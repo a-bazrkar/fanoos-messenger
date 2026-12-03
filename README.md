@@ -1,2 +1,2 @@
-# rocket-backend
-compact simple chat app for my bachelore project
+# love-backend
+a compact, minimal messaging application made as part of my bachelor project

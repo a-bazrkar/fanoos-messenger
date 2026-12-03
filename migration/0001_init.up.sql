@@ -1,18 +1,17 @@
-
 -- ---------------------------- USERS ---------------------------------------
 
 CREATE TABLE users (
-    id                   INTEGER PRIMARY KEY,
+    id                   INTEGER PRIMARY KEY AUTOINCREMENT,
 
     -- user credentials
-    username             TEXT NOT NULL COLLATE NOCASE CHECK (length(username) BETWEEN 3 AND 32),
+    username             TEXT NOT NULL COLLATE NOCASE,
     email                TEXT NOT NULL COLLATE NOCASE,
     password_hash        TEXT NOT NULL,
 
     -- user profile
     display_name         TEXT NOT NULL,
     avatar_file_id       INTEGER REFERENCES files(id),
-    status               TEXT NOT NULL DEFAULT 'default' CHECK (status IN ('default', 'dnd', 'offline')),
+    status               TEXT NOT NULL DEFAULT 'online' CHECK (status IN ('online', 'dnd', 'offline')),
 
     -- common
     created_at           INTEGER NOT NULL,
@@ -29,7 +28,7 @@ CREATE INDEX users_avatar_idx ON users (avatar_file_id) WHERE avatar_file_id IS 
 -- ---------------------------- TOKENS --------------------------------------
 
 CREATE TABLE tokens (
-    id          INTEGER PRIMARY KEY,
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id     INTEGER NOT NULL REFERENCES users(id),
     token_hash  TEXT NOT NULL UNIQUE,
     device_name TEXT,
@@ -45,21 +44,22 @@ CREATE INDEX tokens_expires_idx ON tokens (expires_at);
 
 -- ---------------------------- FRIENDSHIPS --------------------------------
 
-CREATE TABLE friends (
+CREATE TABLE friendships (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
     requester_id INTEGER NOT NULL REFERENCES users(id),
     addressee_id INTEGER NOT NULL REFERENCES users(id),
     status       TEXT NOT NULL CHECK (status IN ('pending', 'accepted')),
     created_at   INTEGER NOT NULL,
     updated_at   INTEGER NOT NULL,
 
-    PRIMARY KEY (requester_id, addressee_id),
     CHECK (requester_id <> addressee_id)
 
-) STRICT, WITHOUT ROWID;
+) STRICT;
 
-CREATE UNIQUE INDEX friends_pair_uq
-    ON friends (min(requester_id, addressee_id), max(requester_id, addressee_id));
-CREATE INDEX friends_addressee_idx ON friends (addressee_id);
+CREATE UNIQUE INDEX friendships_pair_uq
+    ON friendships (min(requester_id, addressee_id), max(requester_id, addressee_id));
+CREATE INDEX friendships_requester_idx ON friendships (requester_id);
+CREATE INDEX friendships_addressee_idx ON friendships (addressee_id);
 
 
 -- ---------------------------- BLOCKS --------------------------------------
@@ -80,7 +80,7 @@ CREATE INDEX blocks_blocked_idx ON blocks (blocked_id);
 -- ---------------------------- FILES ---------------------------------------
 
 CREATE TABLE files (
-    id           INTEGER PRIMARY KEY,
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
     uploader_id  INTEGER NOT NULL REFERENCES users(id),
     storage_key  TEXT NOT NULL UNIQUE,
 
@@ -109,130 +109,154 @@ CREATE INDEX files_pending_idx ON files (created_at) WHERE status = 'pending';
 -- ---------------------------- CONVERSATIONS --------------------------------
 
 CREATE TABLE conversations (
-    id              INTEGER PRIMARY KEY,
-    type            TEXT NOT NULL CHECK (type IN ('self', 'direct', 'group')),
-
-    -- direct conversation (user_a_id < user_b_id)
-    user_a_id       INTEGER REFERENCES users(id),
-    user_b_id       INTEGER REFERENCES users(id),
-
-    -- group conversation
-    name            TEXT,
-    description     TEXT,
-    avatar_file_id  INTEGER REFERENCES files(id),
-    view_history    INTEGER NOT NULL CHECK (view_history IN (0, 1)),
-
-    -- common
-    created_by      INTEGER NOT NULL REFERENCES users(id),
-    created_at      INTEGER NOT NULL,
-    updated_at      INTEGER NOT NULL,
-    deleted_at      INTEGER,
-
-    CHECK (
-        (type = 'group' AND user_a_id IS NULL AND user_b_id IS NULL AND name IS NOT NULL) OR
-        (type = 'direct' AND user_a_id IS NOT NULL AND user_b_id IS NOT NULL AND user_a_id < user_b_id
-            AND created_by IN (user_a_id, user_b_id)
-            AND name IS NULL AND description IS NULL AND avatar_file_id IS NULL) OR
-        (type = 'self' AND user_a_id IS NULL AND user_b_id IS NULL
-            AND name IS NULL AND description IS NULL AND avatar_file_id IS NULL)
-    )
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    type       TEXT NOT NULL CHECK (type IN ('self', 'direct', 'group')),
+    created_by INTEGER NOT NULL REFERENCES users(id),
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    deleted_at INTEGER
 
 ) STRICT;
 
-CREATE UNIQUE INDEX conversations_pair_uq
-    ON conversations (user_a_id, user_b_id) WHERE type = 'direct' AND deleted_at IS NULL;
 CREATE UNIQUE INDEX conversations_self_uq
     ON conversations (created_by) WHERE type = 'self' AND deleted_at IS NULL;
-CREATE INDEX conversations_avatar_idx
-    ON conversations (avatar_file_id) WHERE avatar_file_id IS NOT NULL;
+
+
+-- ---------------------------- DIRECT CONVERSATIONS ------------------------
+
+CREATE TABLE direct_conversations (
+    conversation_id INTEGER PRIMARY KEY REFERENCES conversations(id),
+    user_a_id       INTEGER NOT NULL REFERENCES users(id),
+    user_b_id       INTEGER NOT NULL REFERENCES users(id),
+
+    CHECK (user_a_id < user_b_id)
+
+) STRICT;
+
+CREATE UNIQUE INDEX direct_conversations_pair_uq
+    ON direct_conversations (user_a_id, user_b_id);
+CREATE INDEX direct_conversations_user_b_idx
+    ON direct_conversations (user_b_id);
+
+
+-- ---------------------------- GROUP CONVERSATIONS -------------------------
+
+CREATE TABLE group_conversations (
+    conversation_id INTEGER PRIMARY KEY REFERENCES conversations(id),
+    name            TEXT NOT NULL,
+    description     TEXT,
+    avatar_file_id  INTEGER REFERENCES files(id),
+    view_history    INTEGER NOT NULL CHECK (view_history IN (0, 1))
+
+) STRICT;
+
+CREATE INDEX group_conversations_avatar_idx
+    ON group_conversations (avatar_file_id) WHERE avatar_file_id IS NOT NULL;
 
 
 -- ---------------------------- MEMBERS -------------------------------------
 
 CREATE TABLE members (
+    id                        INTEGER PRIMARY KEY AUTOINCREMENT,
     conversation_id           INTEGER NOT NULL REFERENCES conversations(id),
     user_id                   INTEGER NOT NULL REFERENCES users(id),
-
-    -- direct conversation
-    is_hidden                 INTEGER NOT NULL CHECK (is_hidden IN (0, 1)),
-
-    -- group conversation
-    role                      TEXT NOT NULL CHECK (role IN ('owner', 'admin', 'member')),
-    notification_level        TEXT NOT NULL CHECK (notification_level IN ('all', 'mentions', 'none')),
-    left_at                   INTEGER,
-    left_reason               TEXT CHECK (left_reason IN ('left', 'kicked', 'banned')),
-    is_muted                  INTEGER NOT NULL CHECK (is_muted IN (0, 1)),
-    muted_until               INTEGER,
-
-    -- common
-    joined_at                 INTEGER NOT NULL,
     last_read_at              INTEGER NOT NULL,
     last_read_message_id      INTEGER REFERENCES messages(id),
     cleared_before_message_id INTEGER REFERENCES messages(id),
-
     updated_at                INTEGER NOT NULL,
 
-    PRIMARY KEY (conversation_id, user_id),
+    UNIQUE (conversation_id, user_id)
+
+) STRICT;
+
+CREATE INDEX members_user_idx ON members (user_id, conversation_id);
+
+
+-- ---------------------------- DIRECT MEMBERS ------------------------------
+
+CREATE TABLE direct_members (
+    member_id  INTEGER PRIMARY KEY REFERENCES members(id),
+    has_closed INTEGER NOT NULL CHECK (has_closed IN (0, 1)),
+    has_muted  INTEGER NOT NULL CHECK (has_muted IN (0, 1))
+
+) STRICT;
+
+
+-- ---------------------------- GROUP MEMBERS -------------------------------
+
+CREATE TABLE group_members (
+    member_id                 INTEGER PRIMARY KEY REFERENCES members(id),
+    role                      TEXT NOT NULL CHECK (role IN ('owner', 'admin', 'member')),
+    notification_level        TEXT NOT NULL CHECK (notification_level IN ('all', 'mentions', 'none')),
+    notifications_muted_until INTEGER,
+    joined_at                 INTEGER NOT NULL,
+    left_at                   INTEGER,
+    left_reason               TEXT CHECK (left_reason IN ('left', 'kicked', 'banned')),
+    is_member_muted           INTEGER NOT NULL CHECK (is_member_muted IN (0, 1)),
+    member_muted_until        INTEGER,
+
     CHECK ((left_at IS NULL) = (left_reason IS NULL)),
-    CHECK (is_muted = 1 OR muted_until IS NULL)
+    CHECK (is_member_muted = 1 OR member_muted_until IS NULL)
 
-) STRICT, WITHOUT ROWID;
-
-CREATE INDEX members_user_idx ON members (user_id) WHERE left_at IS NULL;
+) STRICT;
 
 
 -- ---------------------------- MESSAGES ------------------------------------
 
 CREATE TABLE messages (
-    id                     INTEGER PRIMARY KEY AUTOINCREMENT,
-    conversation_id        INTEGER NOT NULL REFERENCES conversations(id),
-    sender_id              INTEGER NOT NULL REFERENCES users(id),
-    public_id              TEXT,
-
-    -- message kind
-    kind                   TEXT NOT NULL CHECK (kind IN ('text', 'system')),
-
-    -- text message
-    content                TEXT,
-
-    -- system message
-    system_event           TEXT,
-    system_data            TEXT,
-
-    -- message references
-    reply_to_message_id    INTEGER REFERENCES messages(id),
-    forwarded_from_user_id INTEGER REFERENCES users(id),
-
-    -- common
-    created_at             INTEGER NOT NULL,
-    updated_at             INTEGER NOT NULL,
-    edited_at              INTEGER,
-    deleted_at             INTEGER,
-
-    CHECK (
-        (kind = 'text' AND system_event IS NULL AND system_data IS NULL) OR
-        (kind = 'system' AND system_event IS NOT NULL)
-    )
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    conversation_id INTEGER NOT NULL REFERENCES conversations(id),
+    sender_id       INTEGER NOT NULL REFERENCES users(id),
+    idempotency_key TEXT,
+    kind            TEXT NOT NULL CHECK (kind IN ('text', 'system')),
+    created_at      INTEGER NOT NULL,
+    updated_at      INTEGER NOT NULL,
+    deleted_at      INTEGER
 
 ) STRICT;
 
-CREATE INDEX messages_conv_id_idx      ON messages (conversation_id, id);          -- history paging, unread counts
-CREATE INDEX messages_conv_updated_idx ON messages (conversation_id, updated_at, id);  -- client sync
-CREATE UNIQUE INDEX messages_public_id_uq  ON messages (sender_id, public_id) WHERE public_id IS NOT NULL;
+CREATE INDEX messages_conv_id_idx
+    ON messages (conversation_id, id);                 -- history paging, unread counts
+CREATE INDEX messages_conv_updated_idx
+    ON messages (conversation_id, updated_at, id);     -- client sync
+CREATE UNIQUE INDEX messages_idempotency_uq
+    ON messages (sender_id, idempotency_key) WHERE idempotency_key IS NOT NULL;
+
+
+-- ---------------------------- TEXT MESSAGES -------------------------------
+
+CREATE TABLE text_messages (
+    message_id             INTEGER PRIMARY KEY REFERENCES messages(id),
+    content                TEXT,
+    reply_to_message_id    INTEGER REFERENCES messages(id),
+    forwarded_from_user_id INTEGER REFERENCES users(id),
+    edited_at              INTEGER
+
+) STRICT;
+
+
+-- ---------------------------- SYSTEM MESSAGES -----------------------------
+
+CREATE TABLE system_messages (
+    message_id INTEGER PRIMARY KEY REFERENCES messages(id),
+    event      TEXT NOT NULL,
+    data       TEXT
+
+) STRICT;
 
 
 -- ---------------------------- ATTACHMENTS ---------------------------------
 
 CREATE TABLE attachments (
-    message_id INTEGER NOT NULL REFERENCES messages(id),
-    file_id    INTEGER NOT NULL REFERENCES files(id),
-    position   INTEGER NOT NULL,
+    text_message_id INTEGER NOT NULL REFERENCES text_messages(message_id),
+    file_id         INTEGER NOT NULL REFERENCES files(id),
+    position        INTEGER NOT NULL CHECK (position >= 0),
 
-    PRIMARY KEY (message_id, file_id)
+    PRIMARY KEY (text_message_id, file_id)
 
 ) STRICT, WITHOUT ROWID;
 
-CREATE UNIQUE INDEX attachments_position_uq ON attachments (message_id, position);
+CREATE UNIQUE INDEX attachments_position_uq ON attachments (text_message_id, position);
 CREATE INDEX attachments_file_idx ON attachments (file_id);
 
 
@@ -241,7 +265,7 @@ CREATE INDEX attachments_file_idx ON attachments (file_id);
 CREATE TABLE reactions (
     message_id INTEGER NOT NULL REFERENCES messages(id),
     user_id    INTEGER NOT NULL REFERENCES users(id),
-    emoji      TEXT NOT NULL CHECK (length(emoji) BETWEEN 1 AND 32),
+    emoji      TEXT NOT NULL,
     created_at INTEGER NOT NULL,
 
     PRIMARY KEY (message_id, user_id, emoji)
@@ -252,17 +276,17 @@ CREATE TABLE reactions (
 -- ---------------------------- INVITES -------------------------------------
 
 CREATE TABLE invites (
-    code            TEXT PRIMARY KEY,
-    conversation_id INTEGER NOT NULL REFERENCES conversations(id),
-    created_by      INTEGER NOT NULL REFERENCES users(id),
-    max_uses        INTEGER CHECK (max_uses IS NULL OR max_uses > 0),
-    use_count       INTEGER NOT NULL CHECK (use_count >= 0),
-    expires_at      INTEGER,
-    revoked_at      INTEGER,
-    created_at      INTEGER NOT NULL,
+    code                  TEXT PRIMARY KEY,
+    group_conversation_id INTEGER NOT NULL REFERENCES group_conversations(conversation_id),
+    created_by            INTEGER NOT NULL REFERENCES users(id),
+    max_uses              INTEGER CHECK (max_uses IS NULL OR max_uses > 0),
+    use_count             INTEGER NOT NULL CHECK (use_count >= 0),
+    expires_at            INTEGER,
+    revoked_at            INTEGER,
+    created_at            INTEGER NOT NULL,
 
     CHECK (max_uses IS NULL OR use_count <= max_uses)
 
 ) STRICT, WITHOUT ROWID;
 
-CREATE INDEX invites_conversation_idx ON invites (conversation_id);
+CREATE INDEX invites_group_conversation_idx ON invites (group_conversation_id);
