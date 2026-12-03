@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/a-bazrkar/love-backend-go/internal/packages/database"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/hashid"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/logger"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/storage"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/token"
@@ -51,6 +52,10 @@ func Load() (*Config, error) {
 			Secret:    loadString("TOKEN_SECRET"),
 			Issuer:    loadString("TOKEN_ISSUER"),
 			AccessTTL: loadDuration("TOKEN_ACCESS_TTL"),
+		},
+		HashID: hashid.Config{
+			Salt:      loadString("HASHID_SALT"),
+			MinLength: loadInt("HASHID_MIN_LENGTH"),
 		},
 		WebSocket: websocket.Config{
 			WriteWait:        loadDuration("WEBSOCKET_WRITE_WAIT"),

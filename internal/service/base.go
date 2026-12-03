@@ -5,6 +5,8 @@ import (
 
 	"github.com/a-bazrkar/love-backend-go/internal/model"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/database"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/hashid"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/timer"
 )
 
 type UserRepository interface {
@@ -171,9 +173,16 @@ type Repository struct {
 
 type Service struct {
 	transactor *database.Transactor
+	hashid     *hashid.Hash
+	timer      *timer.Timer
 	Repository
 }
 
-func NewService(transactor *database.Transactor, repository Repository) *Service {
-	return &Service{transactor: transactor, Repository: repository}
+func NewService(transactor *database.Transactor, repository Repository, ids *hashid.Hash, clock *timer.Timer) *Service {
+	return &Service{
+		transactor: transactor,
+		hashid:     ids,
+		timer:      clock,
+		Repository: repository,
+	}
 }

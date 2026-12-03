@@ -127,6 +127,14 @@ func TestLogRedactsMetadataAndKeepsContext(t *testing.T) {
 		"token":    "raw-token",
 		"user_id":  "do-not-promote",
 	})
+	plain := Classify(err)
+	if plain.Metadata["password"] != "s3cret" || plain.Metadata["token"] != "raw-token" {
+		t.Fatalf("metadata = %#v", plain.Metadata)
+	}
+
+	Redact("password", "token")
+	t.Cleanup(func() { Redact() })
+
 	class := Classify(err)
 	if class.Metadata["password"] != "[redacted]" || class.Metadata["token"] != "[redacted]" {
 		t.Fatalf("metadata = %#v", class.Metadata)
@@ -199,44 +207,28 @@ func TestLogSkipsNilClassification(t *testing.T) {
 	}
 }
 
-func TestLogRedactsNestedMetadata(t *testing.T) {
+func TestLogUsesRedactorOutput(t *testing.T) {
+	SetMetadataRedactor(func(map[string]any) map[string]any {
+		return map[string]any{"note": "visible", "password": "[gone]"}
+	})
+	t.Cleanup(func() { SetMetadataRedactor(nil) })
+
 	err := errcore.New(nil, errs.UserNotFound).WithMetadata(map[string]any{
-		"items": []any{
-			map[string]any{"password": "nested-secret", "id": 1},
-		},
-		"rows": []map[string]any{
-			{"access_token": "raw-access", "name": "ada"},
-		},
-		"note": "visible",
+		"password": "nested-secret",
+		"note":     "visible",
 	})
 	class := Classify(err)
-	items, ok := class.Metadata["items"].([]any)
-	if !ok || len(items) != 1 {
-		t.Fatalf("items = %#v", class.Metadata["items"])
-	}
-	item, ok := items[0].(map[string]any)
-	if !ok || item["password"] != "[redacted]" || item["id"] != 1 {
-		t.Fatalf("item = %#v", items[0])
-	}
-	rows, ok := class.Metadata["rows"].([]any)
-	if !ok || len(rows) != 1 {
-		t.Fatalf("rows = %#v", class.Metadata["rows"])
-	}
-	row, ok := rows[0].(map[string]any)
-	if !ok || row["access_token"] != "[redacted]" || row["name"] != "ada" {
-		t.Fatalf("row = %#v", rows[0])
-	}
-	if class.Metadata["note"] != "visible" {
-		t.Fatalf("note = %#v", class.Metadata["note"])
+	if class.Metadata["password"] != "[gone]" || class.Metadata["note"] != "visible" {
+		t.Fatalf("metadata = %#v", class.Metadata)
 	}
 
 	var buf bytes.Buffer
 	Log(logger.Writer(&buf), class, context.Background(), Scope{Transport: "http", Component: "http"})
 	line := buf.String()
-	if strings.Contains(line, "nested-secret") || strings.Contains(line, "raw-access") {
-		t.Fatalf("log leaked nested secrets: %s", line)
+	if strings.Contains(line, "nested-secret") {
+		t.Fatalf("log leaked secret: %s", line)
 	}
-	if !strings.Contains(line, "visible") || !strings.Contains(line, "[redacted]") {
+	if !strings.Contains(line, "visible") || !strings.Contains(line, "[gone]") {
 		t.Fatalf("log = %s", line)
 	}
 }

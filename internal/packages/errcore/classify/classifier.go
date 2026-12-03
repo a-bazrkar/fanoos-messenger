@@ -20,14 +20,15 @@ func Classify(err error) Classification {
 	op := app.Operation()
 	def, ok := errcore.Lookup(app.Code)
 	if !ok {
-		meta := redact(app.Metadata)
-		if meta == nil {
-			meta = map[string]any{}
+		meta := applyMetadataRedactor(app.Metadata)
+		out := make(map[string]any, len(meta)+1)
+		for k, v := range meta {
+			out[k] = v
 		}
-		meta["unregistered_code"] = string(app.Code)
-		return fromDefinition(errcore.Fallback(), err, meta, op)
+		out["unregistered_code"] = string(app.Code)
+		return fromDefinition(errcore.Fallback(), err, out, op)
 	}
-	return fromDefinition(def, err, redact(app.Metadata), op)
+	return fromDefinition(def, err, applyMetadataRedactor(app.Metadata), op)
 }
 
 func fromDefinition(def errcore.Definition, cause error, meta map[string]any, op errcore.Operation) Classification {

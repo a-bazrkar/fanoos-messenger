@@ -2,8 +2,6 @@ package classify
 
 import (
 	"context"
-	"reflect"
-	"strings"
 
 	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/logger"
@@ -69,7 +67,7 @@ func Log(log logger.Logger, class Classification, ctx context.Context, scope Sco
 	if scope.Path != "" {
 		ev.Str("path", scope.Path)
 	}
-	if meta := redact(class.Metadata); len(meta) > 0 {
+	if meta := applyMetadataRedactor(class.Metadata); len(meta) > 0 {
 		ev.Interface("metadata", meta)
 	}
 	if class.Stack != "" {
@@ -78,90 +76,6 @@ func Log(log logger.Logger, class Classification, ctx context.Context, scope Sco
 	ev.Bool("alert", class.ShouldAlert)
 	ev.Bool("retryable", class.Retryable)
 	ev.Msg("error")
-}
-
-func redact(in map[string]any) map[string]any {
-	if len(in) == 0 {
-		return nil
-	}
-	out := make(map[string]any, len(in))
-	for k, v := range in {
-		if isSensitive(k) {
-			out[k] = "[redacted]"
-			continue
-		}
-		out[k] = redactValue(v)
-	}
-	return out
-}
-
-func redactValue(v any) any {
-	switch val := v.(type) {
-	case map[string]any:
-		return redact(val)
-	case []any:
-		out := make([]any, len(val))
-		for i := range val {
-			out[i] = redactValue(val[i])
-		}
-		return out
-	default:
-		return redactComposite(v)
-	}
-}
-
-func redactComposite(v any) any {
-	rv := reflect.ValueOf(v)
-	if !rv.IsValid() {
-		return v
-	}
-	switch rv.Kind() {
-	case reflect.Pointer, reflect.Interface:
-		if rv.IsNil() {
-			return v
-		}
-		return redactValue(rv.Elem().Interface())
-	case reflect.Slice, reflect.Array:
-		if rv.Kind() == reflect.Slice && rv.IsNil() {
-			return v
-		}
-		out := make([]any, rv.Len())
-		for i := 0; i < rv.Len(); i++ {
-			out[i] = redactValue(rv.Index(i).Interface())
-		}
-		return out
-	case reflect.Map:
-		if rv.IsNil() || rv.Type().Key().Kind() != reflect.String {
-			return v
-		}
-		out := make(map[string]any, rv.Len())
-		iter := rv.MapRange()
-		for iter.Next() {
-			k := iter.Key().String()
-			item := iter.Value().Interface()
-			if isSensitive(k) {
-				out[k] = "[redacted]"
-				continue
-			}
-			out[k] = redactValue(item)
-		}
-		return out
-	default:
-		return v
-	}
-}
-
-func isSensitive(key string) bool {
-	k := strings.ToLower(strings.TrimSpace(key))
-	k = strings.ReplaceAll(k, "-", "_")
-	switch k {
-	case "password", "password_hash", "passwd", "secret", "session",
-		"token", "access_token", "refresh_token", "id_token",
-		"authorization", "cookie", "set_cookie",
-		"content", "message", "body":
-		return true
-	}
-	return strings.Contains(k, "password") || strings.Contains(k, "secret") || strings.Contains(k, "token")
 }
 
 func firstString(primary, fallback string) string {

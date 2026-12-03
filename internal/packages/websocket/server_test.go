@@ -269,10 +269,12 @@ func startServer(t *testing.T, cfg Config, auth Authenticator, opts ...Option) (
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv, err := NewServer(hub, logger.Nop(), auth, opts...)
+	log := logger.Nop()
+	srv, err := NewServer(hub, log, auth, opts...)
 	if err != nil {
 		t.Fatal(err)
 	}
+	srv.Router().Use(Recovery(log), Access(log), RequireUser)
 	httpSrv := httptest.NewServer(srv)
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)

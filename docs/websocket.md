@@ -234,7 +234,7 @@ Durations use Go's duration syntax (`10s`, `54s`). `WEBSOCKET_PING_PERIOD` must 
 
 `Router` maps `type` to a handler chain. `Use` appends middleware for every handler and rebuilds existing chains. The first middleware passed to `Use` is the outermost. `Handle` replaces an earlier registration of the same method. Method middleware runs after the router middleware. `Group` copies the current middleware list. Later `Use` calls on the parent do not change the group. Registration is safe while `Dispatch` runs. Chains are rebuilt under the write lock. Dispatch reads the chain under the read lock.
 
-`NewServer` installs `Recovery`, `Access`, and `RequireUser` on that router, then `ping`. `RequireUser` returns `auth.unauthorized` when the connection has no user id. The server rejects that identity before upgrade, so this middleware is the backstop. `Router()` returns the same router for product methods. Handlers added later share that middleware.
+`NewServer` registers `ping`. The process mounts `Recovery`, `Access`, and `RequireUser` on `Router()` when it builds the socket. `RequireUser` returns `auth.unauthorized` when the connection has no user id. The server rejects that identity before upgrade, so this middleware is the backstop. `Router()` returns the same router for product methods. Handlers added later share middleware mounted with `Use`.
 
 `Context.Bind` decodes `data` into `dst`. Missing data or JSON `null` leaves `dst` unchanged and returns nil. Invalid JSON is `websocket.invalid_message` wrapped around the decode error. The client still sees only `Invalid message`.
 

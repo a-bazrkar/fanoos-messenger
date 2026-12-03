@@ -22,8 +22,9 @@ Import rules:
 - A handler imports `internal/packages/errcore/transport` and calls `transport.AbortWithError`.
 - Nothing in `internal/errs` imports Gin, Gorilla, or Zerolog.
 - `internal/packages/errcore` does not import `internal/errs`. The catalog does not register itself on import.
-- `rest.New` calls `errs.MustLoad`, which builds one immutable registry with `NewRegistry` and installs it with `SetDefault`.
-- The server calls `errcore.SetDebug(cfg.Debug)` before it accepts traffic. `APP_DEBUG` defaults to false.
+- `cmd/server` calls `errs.MustLoad`, which builds one immutable registry with `NewRegistry` and installs it with `SetDefault`.
+- `cmd/server` calls `errcore.SetDebug(cfg.Debug)` before it accepts traffic. `APP_DEBUG` defaults to false.
+- `cmd/server` calls `classify.Redact("password", "token")`. Those are metadata keys from `WithMetadata`.
 
 ```text
 service or repository
@@ -251,7 +252,7 @@ Domain files: `user.go`, `auth.go`, `friend.go`, `block.go`, `file.go`, `convers
 func Classify(err error) Classification
 ```
 
-`Classification` carries the public code, category, message, and HTTP status, plus log level, `ShouldLog`, `ShouldAlert`, `Retryable`, the original `Cause`, redacted metadata, and an optional stack string.
+`Classification` carries the public code, category, message, and HTTP status, plus log level, `ShouldLog`, `ShouldAlert`, `Retryable`, the original `Cause`, metadata, and an optional stack string.
 
 Rules, in order:
 
@@ -259,7 +260,7 @@ Rules, in order:
 2. `errors.As` finds a `*errors.Error` anywhere in the chain.
 3. A registered code uses that definition's message, status, level, retry flag, and alert flag. The public message is the registry message, never `err.Error()` and never the unexported detail.
 4. A plain error, or an `*errors.Error` whose code was never registered, becomes `internal.unexpected_error`. The original error stays on `Cause` for logs. An unregistered code is also stored as metadata `unregistered_code`.
-5. Metadata is copied and redacted before it is placed on the classification.
+5. Metadata is placed on the classification. When `classify.SetMetadataRedactor` is set, that function's return value is what gets stored. A nil redactor leaves the map unchanged.
 6. `Stack` is empty unless recovery sets it. It is log-only.
 
 `MetricKey(transport)` returns `code`, `category`, and `transport`. Those are the only fields safe to use as Prometheus labels later. User IDs, request IDs, conversation IDs, connection IDs, and raw messages are excluded. Prometheus is not a dependency.
@@ -282,7 +283,7 @@ Fields, when present:
 | `connection_id` | context |
 | `component` | caller, such as `http`, `gin`, or `websocket` |
 | `transport` | `http` or `websocket` |
-| `metadata` | one object, after redaction |
+| `metadata` | one object, after `SetMetadataRedactor` when one is installed |
 | `stack` | recovered panic only |
 | `alert` | `ShouldAlert` |
 | `retryable` | definition flag |
@@ -293,7 +294,7 @@ On a WebSocket method, `websocket.Access` also writes one `websocket request` li
 
 Context keys live on the engine (`WithRequestID`, `RequestID`, and the same pair for trace ID, user ID, conversation ID, and connection ID). `New` and `Wrap` copy those ids onto the error. `classify.Log` prefers that copy and fills any missing id from the context passed at log time. Empty strings are not stored. Integer IDs are stored even when zero if `WithUserID` or `WithConversationID` is called. WebSocket panic recovery treats user ID `0` and conversation ID `0` as absent and does not call those setters.
 
-Redaction applies to metadata keys, case-insensitive, with `-` treated as `_`. Exact keys: `password`, `password_hash`, `passwd`, `secret`, `session`, `token`, `access_token`, `refresh_token`, `id_token`, `authorization`, `cookie`, `set_cookie`, `content`, `message`, `body`. Any key containing `password`, `secret`, or `token` is redacted. The replacement value is `[redacted]`. Nested maps and slices are walked. Metadata is one log object. Its keys are never promoted to logger field names. Redaction is a backstop. Callers still must not put secrets in metadata. Client responses do not include metadata.
+Metadata is one log object. Its keys are never promoted to logger field names. Nothing in the package censors those keys. `classify.SetMetadataRedactor` installs a function for the process. `Classify` and `Log` both call it, so the function may run twice for one error. Nil clears it and leaves the map unchanged. The cause string, `detail`, `Error()`, the stack, and the client message are not passed through that function. Client responses do not include metadata.
 
 Who logs:
 
@@ -419,7 +420,7 @@ recovery.Do(log, conn, recovery.ConnContext{
 
 ## HTTP server wiring
 
-`internal/transport/rest.New` calls `errs.MustLoad`, then registers middleware outermost first:
+`cmd/server` calls `errs.MustLoad`, then `rest.New`, then `Server.Use` outermost first:
 
 1. `recovery.Gin`, so a panic in later middleware is recovered.
 2. `middleware.RequestID`. `X-Request-ID` is reused when it is non-empty, at most 128 characters, and contains no characters below `0x20` or `0x7f`. Otherwise the server generates 16 random bytes, hex-encoded. The id is stored with `errcore.WithRequestID` and echoed on the response. It still runs before the handler, so a handler panic log includes it.
@@ -484,7 +485,7 @@ return errcore.New(ctx, errs.UserNotFound).WithMetadata(map[string]any{
 })
 ```
 
-Do not put passwords, tokens, or message bodies in metadata. Redaction is a backstop for known key names, not a guarantee for every secret.
+Do not put passwords, tokens, or message bodies in metadata. A redactor runs only after `classify.SetMetadataRedactor` is called.
 
 ## Tests
 
@@ -492,7 +493,7 @@ Do not put passwords, tokens, or message bodies in metadata. Redaction is a back
 |---|---|
 | `internal/packages/errcore` | construct, wrap, unwrap, `errors.Is`, `errors.As`, metadata copy, lookup, fallback, duplicate registration, invalid definitions |
 | `internal/errs` | every constant is registered, and each definition matches its category, status, message, log level, retry flag, alert flag, and socket policy |
-| `internal/packages/errcore/classify` | known, wrapped, unknown, nil, status, public message, log level, redaction, context fields, metric key |
+| `internal/packages/errcore/classify` | known, wrapped, unknown, nil, status, public message, log level, optional metadata redactor, context fields, metric key |
 | `internal/packages/errcore/transport` | HTTP status and JSON, unknown 500, no second write, already-written body, middleware, WebSocket event, auth close `4001`, write failure |
 | `internal/packages/errcore/recovery` | HTTP panic body has no panic text, already-written body kept, WebSocket panic close `4000`, nil connection still logs, close beside a data writer |
 | `internal/transport/rest/middleware` | request id reuse and replacement, leftover handler errors |

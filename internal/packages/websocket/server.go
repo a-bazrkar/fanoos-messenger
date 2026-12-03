@@ -59,7 +59,8 @@ func WithAuthorizer(fn Authorizer) Option {
 	}
 }
 
-// NewServer builds a server that requires auth, recovers handler panics, and answers ping.
+// NewServer builds a server that requires auth and answers ping.
+// The caller mounts Recovery, Access, and RequireUser on Router.
 func NewServer(hub *Hub, log logger.Logger, auth Authenticator, opts ...Option) (*Server, error) {
 	if hub == nil {
 		return nil, errors.New("websocket: nil hub")
@@ -81,7 +82,6 @@ func NewServer(hub *Hub, log logger.Logger, auth Authenticator, opts ...Option) 
 			opt(s)
 		}
 	}
-	s.router.Use(Recovery(s.log), Access(s.log), RequireUser)
 	s.router.Handle("ping", ping)
 	if s.authorizer != nil {
 		s.router.Handle("room.join", s.joinRoom)

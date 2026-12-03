@@ -1,0 +1,16 @@
+package rest
+
+import (
+	"github.com/a-bazrkar/love-backend-go/internal/packages/validation"
+	"github.com/a-bazrkar/love-backend-go/internal/service"
+)
+
+// Handler is the HTTP API. Methods use h.validator.Validate and h.service.
+type Handler struct {
+	validator *validation.Validator
+	service   *service.Service
+}
+
+func NewHandler(v *validation.Validator, svc *service.Service) *Handler {
+	return &Handler{validator: v, service: svc}
+}

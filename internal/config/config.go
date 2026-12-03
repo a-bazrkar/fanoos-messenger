@@ -2,6 +2,7 @@ package config
 
 import (
 	"github.com/a-bazrkar/love-backend-go/internal/packages/database"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/hashid"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/logger"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/storage"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/token"
@@ -18,5 +19,6 @@ type Config struct {
 	Storage   storage.Config
 	HTTP      rest.Config
 	Token     token.Config
+	HashID    hashid.Config
 	WebSocket websocket.Config
 }

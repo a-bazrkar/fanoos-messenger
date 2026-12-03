@@ -8,11 +8,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/a-bazrkar/love-backend-go/internal/errs"
-	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore/recovery"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/logger"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/metrics"
-	"github.com/a-bazrkar/love-backend-go/internal/transport/rest/middleware"
 )
 
 type Server struct {
@@ -20,17 +17,20 @@ type Server struct {
 	log    logger.Logger
 }
 
-// New creates the engine and the base middleware. Routes are added with SetupRoutes.
+// New creates an engine with no middleware. The process mounts handlers with Use.
 func New(log logger.Logger) *Server {
 	if log == nil {
 		log = logger.Nop()
 	}
-	errs.MustLoad()
+	return &Server{log: log, engine: gin.New()}
+}
 
-	engine := gin.New()
-	engine.Use(recovery.Gin(log), middleware.RequestID(), middleware.Access(log), middleware.Errors(log))
-
-	return &Server{log: log, engine: engine}
+// Use mounts Gin middleware. The first handler is the outermost.
+func (s *Server) Use(handlers ...gin.HandlerFunc) {
+	if s == nil || s.engine == nil {
+		return
+	}
+	s.engine.Use(handlers...)
 }
 
 // MountMetrics registers the Prometheus collectors, the Gin and route middleware, and GET /metrics.
