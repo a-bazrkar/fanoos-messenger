@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/spf13/viper"
@@ -31,16 +32,16 @@ func loadBool(envName string) bool {
 	return viper.GetBool(envName)
 }
 
+func loadSliceString(envName string) []string {
+	validate(envName)
+
+	return strings.Fields(strings.ReplaceAll(viper.GetString(envName), ",", " "))
+}
+
 func loadDuration(envName string) time.Duration {
 	validate(envName)
 
-	value := viper.GetString(envName)
-	duration, err := time.ParseDuration(value)
-	if err != nil {
-		panic(fmt.Sprintf("environment variable [%s] is not a valid duration: %s", envName, err.Error()))
-	}
-
-	return duration
+	return viper.GetDuration(envName)
 }
 
 func validate(envName string) {

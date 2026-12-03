@@ -1,6 +1,8 @@
 # Error handling
 
-Specification and implementation notes for the Rocket backend error system.
+Specification and implementation notes for the love-backend error system.
+
+The WebSocket server that consumes this system is described in [websocket.md](websocket.md).
 
 Services return ordinary Go errors. One registry decides the public code, the public message, the HTTP status, and the log severity. HTTP and WebSocket only render that decision. They do not invent a second error model.
 
@@ -181,10 +183,10 @@ Severity defaults used by the current definitions:
 | Forbidden, access denied, disabled account | 403 | warn |
 | Rate limit | 429 | warn |
 | Database failure, `message.send_failed` | 500 | error |
-| External service unavailable | 503 | error |
+| External service unavailable, too many WebSocket connections | 503 | error for the external code, warn for `websocket.connection_limit` |
 | Unexpected error, recovered panic | 500 | error |
 
-`Retryable` is set on `rate_limit.exceeded`, `database.connection_failed`, and `external.service_unavailable`.
+`Retryable` is set on `rate_limit.exceeded`, `database.connection_failed`, `external.service_unavailable`, and `websocket.connection_limit`.
 
 `ShouldAlert` is set on `database.connection_failed`, `internal.unexpected_error`, and `internal.panic_recovered`. Nothing sends an alert yet. The flag is stored so a later hook can.
 
@@ -223,6 +225,9 @@ Severity defaults used by the current definitions:
 | `InviteNotFound` | `invite.not_found` | `NOT_FOUND` | Invite not found |
 | `InviteAlreadyExists` | `invite.already_exists` | `CONFLICT` | Invite already exists |
 | `InviteAccessDenied` | `invite.access_denied` | `AUTHORIZATION` | Access denied |
+| `WebsocketMethodNotFound` | `websocket.method_not_found` | `NOT_FOUND` | Unknown method |
+| `WebsocketInvalidMessage` | `websocket.invalid_message` | `VALIDATION` | Invalid message |
+| `WebsocketConnectionLimit` | `websocket.connection_limit` | `EXTERNAL` | Too many connections |
 | `ValidationInvalidInput` | `validation.invalid_input` | `VALIDATION` | Invalid input |
 | `ValidationMissingField` | `validation.missing_field` | `VALIDATION` | A required field is missing |
 | `RateLimitExceeded` | `rate_limit.exceeded` | `RATE_LIMIT` | Rate limit exceeded |
@@ -234,7 +239,11 @@ Severity defaults used by the current definitions:
 
 Login failure is `user.invalid_credentials`. There is no `auth.invalid_credentials`.
 
-Domain files: `user.go`, `auth.go`, `friend.go`, `block.go`, `file.go`, `conversation.go`, `member.go`, `message.go`, `reaction.go`, `invite.go`, `validation.go`, `platform.go`, `internal.go`. Codes live in `code.go`. Shared helpers live in `def.go`.
+`websocket.method_not_found`, `websocket.invalid_message`, and `websocket.connection_limit` keep the connection open. `websocket.connection_limit` is HTTP 503, log warn, and retryable. It is the only warn-level 503.
+
+Socket close, code `4001`, is limited to `user.invalid_credentials`, `auth.unauthorized`, `auth.token_expired`, and `auth.invalid_token`. Not-found, validation, and authorization codes stay open. No catalog code uses `event_close`.
+
+Domain files: `user.go`, `auth.go`, `friend.go`, `block.go`, `file.go`, `conversation.go`, `member.go`, `message.go`, `reaction.go`, `invite.go`, `validation.go`, `platform.go`, `websocket.go`, `internal.go`. Codes live in `code.go`. Shared helpers live in `def.go`.
 
 ## Classification
 
@@ -279,6 +288,8 @@ Fields, when present:
 | `retryable` | definition flag |
 
 The event message is `error`.
+
+On a WebSocket method, `websocket.Access` also writes one `websocket request` line after the handler returns. That line is the access log. The error event above is written once by `errorOutbound`, unless `websocket.Recovery` already logged the panic and marked the error. A recovered handler panic is therefore not logged a second time as `error`.
 
 Context keys live on the engine (`WithRequestID`, `RequestID`, and the same pair for trace ID, user ID, conversation ID, and connection ID). `New` and `Wrap` copy those ids onto the error. `classify.Log` prefers that copy and fills any missing id from the context passed at log time. Empty strings are not stored. Integer IDs are stored even when zero if `WithUserID` or `WithConversationID` is called. WebSocket panic recovery treats user ID `0` and conversation ID `0` as absent and does not call those setters.
 
@@ -363,7 +374,7 @@ Recoverable errors are one text frame. The connection stays open.
 
 `Respond` reads the socket policy on the classification. The default sends the error event and leaves the connection open. `auth.forbidden` and other authorization errors use that default. `SocketClose` sends a close frame and no event. `user.invalid_credentials`, `auth.unauthorized`, `auth.token_expired`, and `auth.invalid_token` use `SocketClose` with code `4001`. `SocketEventClose` sends the event and then the close frame. The close reason is the public message, cut to 123 bytes on a UTF-8 boundary.
 
-`Respond` runs on the caller's goroutine. That caller must already be the only data-frame writer. This package does not take a write mutex.
+`Respond` runs on the caller's goroutine. That caller must already be the only data-frame writer. This package does not take a write mutex. The live server uses it only before the pumps start, in `failRaw` and `failConn`, when upgrade succeeded but the connection cannot be kept.
 
 `WriteConn` and `WriteEvent` use `WriteJSON`. The caller must be the only goroutine writing data frames. A write error is returned. The function does not write a second frame.
 
@@ -371,14 +382,16 @@ Recoverable errors are one text frame. The connection stays open.
 
 | Code | Meaning |
 |---|---|
-| 4000 | Recovered panic |
-| 4001 | Authentication failure |
+| 4000 | Recovered panic in a pump goroutine |
+| 4001 | Authentication failure whose definition uses `SocketClose` |
 
-There is no WebSocket server in this repository yet. The write pump, when it exists, should classify and then choose:
+After the pumps are running, a handler error does not call `Respond`. `Conn.errorOutbound` classifies it, logs it once, and queues one frame for the write loop:
 
-```go
-return transport.Respond(conn, classify.Classify(err))
-```
+- `SocketClose` queues a close frame and no event. The four authentication codes above use this and close with `4001`.
+- `SocketEventClose` queues the error event and then the close frame. The application catalog does not use this policy. The write loop still honors it.
+- Any other policy queues the error event and leaves the socket open. `auth.forbidden` and `message.send_failed` take this path.
+
+The write loop is the only goroutine that calls `WriteMessage`. A close from that queue uses `transport.WriteClose`. Details of frames, rooms, and startup are in [websocket.md](websocket.md).
 
 ## Panic recovery
 
@@ -388,19 +401,21 @@ Both paths build `internal.panic_recovered`, keep the panic value as the cause, 
 
 HTTP: `recovery.Gin` is `gin.CustomRecoveryWithWriter(nil, ...)`. The nil writer skips Gin's logger. The callback logs the panic once, including the method and the URL path, then writes that JSON with status 500 when the body is not already written. A body that was written before the panic is left as it is, and the context is aborted. `gin.Recovery()` is not installed.
 
-WebSocket:
+WebSocket has two recovery paths.
+
+A panic inside a handler is caught by `websocket.Recovery`. That middleware logs `internal.panic_recovered` once, including the stack, then returns the error marked as already logged. The write loop sends the generic error event and leaves the socket open. The panic text is not in the frame. A later method on the same connection still runs.
+
+A panic inside the read, write, or dispatch goroutine is caught by `recovery.Do`. `Conn.start` wraps each of those three functions in its own `Do`. On panic, `Do` logs and, when the raw connection is non-nil, sends close code `4000` through `WriteControl`. It does not call `WriteJSON` after a panic. A nil connection is only logged. If the close write fails, that failure is a second log line, `websocket close after panic failed`, and the goroutine ends. The panic itself was already logged.
+
+`recovery.Go` is `go Do(...)`. A panic inside one pump is not caught by a `Do` wrapped around a different function.
 
 ```go
-recovery.Go(log, conn, recovery.ConnContext{
+recovery.Do(log, conn, recovery.ConnContext{
     RequestID:    requestID,
     ConnectionID: connectionID,
     UserID:       userID,
-}, client.ReadPump)
+}, readLoop)
 ```
-
-`Go` starts `fn` on a new goroutine with its own `defer recover`. On panic it logs and, when `conn` is non-nil, sends close code `4000` through `WriteControl`. It does not call `WriteJSON` after a panic. A nil connection is only logged. If the close write fails, that failure is a second log line, `websocket close after panic failed`, and the goroutine ends. The panic itself was already logged.
-
-Every independently launched pump needs its own `recovery.Go`. A panic inside `ReadPump` is not caught by a `Go` wrapped around a different function.
 
 ## HTTP server wiring
 
@@ -408,7 +423,7 @@ Every independently launched pump needs its own `recovery.Go`. A panic inside `R
 
 1. `recovery.Gin`, so a panic in later middleware is recovered.
 2. `middleware.RequestID`. `X-Request-ID` is reused when it is non-empty, at most 128 characters, and contains no characters below `0x20` or `0x7f`. Otherwise the server generates 16 random bytes, hex-encoded. The id is stored with `errcore.WithRequestID` and echoed on the response. It still runs before the handler, so a handler panic log includes it.
-3. `gin-contrib/logger` access log.
+3. `middleware.Access`, one info line per request after `c.Next` returns. It records method, path, status, and latency. It does not replace `classify.Log`.
 4. `middleware.Errors` for leftover `c.Errors`.
 
 Future auth middleware can store the user id with `errcore.WithUserID` on the request context. The error logger reads it from there. No auth middleware exists yet.
@@ -476,25 +491,25 @@ Do not put passwords, tokens, or message bodies in metadata. Redaction is a back
 | Package | What it locks |
 |---|---|
 | `internal/packages/errcore` | construct, wrap, unwrap, `errors.Is`, `errors.As`, metadata copy, lookup, fallback, duplicate registration, invalid definitions |
-| `internal/errs` | every constant is registered, and every registered code has a constant |
+| `internal/errs` | every constant is registered, and each definition matches its category, status, message, log level, retry flag, alert flag, and socket policy |
 | `internal/packages/errcore/classify` | known, wrapped, unknown, nil, status, public message, log level, redaction, context fields, metric key |
 | `internal/packages/errcore/transport` | HTTP status and JSON, unknown 500, no second write, already-written body, middleware, WebSocket event, auth close `4001`, write failure |
 | `internal/packages/errcore/recovery` | HTTP panic body has no panic text, already-written body kept, WebSocket panic close `4000`, nil connection still logs, close beside a data writer |
-| `internal/transport/rest` | request id reuse and replacement, server panic stays internal and sets `X-Request-ID` |
-| `internal/transport/rest/middleware` | request id and leftover handler errors |
+| `internal/transport/rest/middleware` | request id reuse and replacement, leftover handler errors |
+| `internal/packages/websocket` | frames, rooms, connection caps, buffer drops, close policies, debug stack, handler panic stays open |
 
 Run:
 
 ```text
-go test ./internal/errs/... ./internal/packages/errcore/... ./internal/transport/rest/
-go test -race ./internal/packages/errcore/transport ./internal/packages/errcore/recovery ./internal/transport/rest
+go test ./internal/errs/... ./internal/packages/errcore/... ./internal/packages/websocket/... ./internal/transport/rest/...
+go test -race ./internal/errs/... ./internal/packages/errcore/... ./internal/packages/websocket/... ./internal/transport/rest/...
 ```
 
 ## Current limits
 
-- Routes, handlers, and business services are not written. They call `transport.AbortWithError` or return `errcore.Wrap` when they appear.
+- Product routes and business services are not written. HTTP handlers call `transport.AbortWithError`. Services return `errcore.Wrap`.
 - Repositories still return raw GORM errors. Wrapping them is a service decision.
-- There is no WebSocket server or read/write pump. `transport` and `recovery.Go` are ready for that pump.
+- The WebSocket server, hub, and pumps live in `internal/packages/websocket`. Product methods and room membership rules do not. Those belong in a realtime layer that registers handlers and publishes after a database write.
 - `ShouldAlert` is recorded and logged. No notifier is attached.
-- `MetricKey` is the Prometheus-shaped value. No counter is registered.
+- `MetricKey` is the Prometheus-shaped value for an error. The WebSocket package counts connections, frames, and dropped sends separately. No error counter is registered from `MetricKey`.
 - Trace ID is read when present. This process does not create traces.

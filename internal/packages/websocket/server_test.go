@@ -384,12 +384,17 @@ func getOrigin(t *testing.T, url, origin string) httpResult {
 
 func waitCount(t *testing.T, hub *Hub, n int) {
 	t.Helper()
+	waitUntil(t, func() bool { return hub.count() >= n })
+}
+
+func waitUntil(t *testing.T, done func() bool) {
+	t.Helper()
 	deadline := time.Now().Add(time.Second)
 	for time.Now().Before(deadline) {
-		if hub.count() >= n {
+		if done() {
 			return
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	t.Fatalf("connections = %d, want %d", hub.count(), n)
+	t.Fatal("condition not met")
 }

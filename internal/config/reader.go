@@ -8,6 +8,7 @@ import (
 	"github.com/a-bazrkar/love-backend-go/internal/packages/logger"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/storage"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/token"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/websocket"
 	"github.com/a-bazrkar/love-backend-go/internal/transport/rest"
 	"github.com/spf13/viper"
 )
@@ -50,6 +51,18 @@ func Load() (*Config, error) {
 			Secret:    loadString("TOKEN_SECRET"),
 			Issuer:    loadString("TOKEN_ISSUER"),
 			AccessTTL: loadDuration("TOKEN_ACCESS_TTL"),
+		},
+		WebSocket: websocket.Config{
+			WriteWait:        loadDuration("WEBSOCKET_WRITE_WAIT"),
+			PongWait:         loadDuration("WEBSOCKET_PONG_WAIT"),
+			PingPeriod:       loadDuration("WEBSOCKET_PING_PERIOD"),
+			MaxMessageSize:   loadInt64("WEBSOCKET_MAX_MESSAGE_SIZE"),
+			SendBuffer:       loadInt("WEBSOCKET_SEND_BUFFER"),
+			InboundBuffer:    loadInt("WEBSOCKET_INBOUND_BUFFER"),
+			MaxConnections:   loadInt("WEBSOCKET_MAX_CONNECTIONS"),
+			MaxConnsPerUser:  loadInt("WEBSOCKET_MAX_CONNS_PER_USER"),
+			AllowedOrigins:   loadSliceString("WEBSOCKET_ALLOWED_ORIGINS"),
+			HandshakeTimeout: loadDuration("WEBSOCKET_HANDSHAKE_TIMEOUT"),
 		},
 	}, nil
 }

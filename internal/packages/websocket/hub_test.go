@@ -2,10 +2,14 @@ package websocket
 
 import (
 	"context"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/a-bazrkar/love-backend-go/internal/errs"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore/classify"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/logger"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/metrics"
 )
@@ -67,6 +71,99 @@ func TestHubRoomsUsersAndDrop(t *testing.T) {
 	}
 	if metrics.DroppedSends() <= before {
 		t.Fatal("full buffer was not counted as a drop")
+	}
+	if hub.conn(first.id) == nil {
+		t.Fatal("a dropped publish removed the connection")
+	}
+	if takePayload(t, first) == nil {
+		t.Fatal("the queued frame was lost")
+	}
+	hub.PublishRoom(RoomOf("conversation", 3), Event{Type: "message.created", Data: map[string]int{"n": 2}})
+	if got := takePayload(t, first); !strings.Contains(string(got), `"n":2`) {
+		t.Fatalf("connection was not usable after the drop: %s", got)
+	}
+}
+
+func TestHubConnectionCapAndClosedCode(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.MaxConnections = 1
+	hub, err := NewHub(cfg, logger.Nop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := hub.Add(newConn(nil, hub, "a", Identity{UserID: 1}, context.Background(), nil)); err != nil {
+		t.Fatal(err)
+	}
+	err = hub.Add(newConn(nil, hub, "b", Identity{UserID: 2}, context.Background(), nil))
+	if classify.Classify(err).Code != errs.WebsocketConnectionLimit {
+		t.Fatalf("cap = %v", err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	_ = hub.Close(ctx)
+	err = hub.Add(newConn(nil, hub, "c", Identity{UserID: 3}, context.Background(), nil))
+	if classify.Classify(err).Code != errs.ExternalServiceUnavailable {
+		t.Fatalf("closed = %v", err)
+	}
+}
+
+func TestHubUsersDedupAndInvalidRooms(t *testing.T) {
+	hub, err := NewHub(DefaultConfig(), logger.Nop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn := newConn(nil, hub, "a", Identity{UserID: 7}, context.Background(), nil)
+	if err := hub.Add(conn); err != nil {
+		t.Fatal(err)
+	}
+	hub.PublishUsers([]int64{7, 7}, Event{Type: "typing.start"})
+	if takePayload(t, conn) == nil {
+		t.Fatal("duplicate user id was not delivered")
+	}
+	if got := takePayload(t, conn); got != nil {
+		t.Fatalf("duplicate user id delivered twice: %s", got)
+	}
+
+	if RoomOf("", 4) != "" {
+		t.Fatal("empty kind produced a room")
+	}
+	if err := hub.Join(conn.id, RoomOf("", 4)); classify.Classify(err).Code != errs.ValidationInvalidInput {
+		t.Fatalf("empty room = %v", err)
+	}
+	if err := hub.Join(conn.id, Room("bad\nroom")); classify.Classify(err).Code != errs.ValidationInvalidInput {
+		t.Fatalf("control room = %v", err)
+	}
+}
+
+func TestHubPublishRacesDisconnect(t *testing.T) {
+	hub, err := NewHub(DefaultConfig(), logger.Nop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	for i := 0; i < 32; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			conn := newConn(nil, hub, strconv.Itoa(i), Identity{UserID: int64(i%4 + 1)}, context.Background(), nil)
+			if err := hub.Add(conn); err != nil {
+				return
+			}
+			room := RoomOf("conversation", int64(i%3))
+			_ = hub.Join(conn.id, room)
+			hub.PublishRoom(room, Event{Type: "message.created", Data: map[string]int{"n": i}})
+			hub.PublishUsers([]int64{conn.userID, conn.userID}, Event{Type: "typing.start"})
+			hub.Leave(conn.id, room)
+			if i%2 == 0 {
+				hub.Kick(conn.id)
+			}
+			hub.remove(conn)
+		}(i)
+	}
+	wg.Wait()
+	if hub.count() != 0 {
+		t.Fatalf("connections = %d", hub.count())
 	}
 }
 
