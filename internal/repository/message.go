@@ -3,8 +3,8 @@ package repository
 import (
 	"context"
 
-	"github.com/a-bazrkar/rocket-backend/internal/model"
-	"github.com/a-bazrkar/rocket-backend/internal/packages/database"
+	"github.com/a-bazrkar/love-backend-go/internal/model"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/database"
 	"gorm.io/gorm/clause"
 )
 
@@ -26,10 +26,10 @@ func (r *Message) GetByID(ctx context.Context, id int64) (model.Message, error) 
 	return row, err
 }
 
-func (r *Message) GetByPublicID(ctx context.Context, senderID int64, publicID string) (model.Message, error) {
+func (r *Message) GetByIdempotencyKey(ctx context.Context, senderID int64, key string) (model.Message, error) {
 	var row model.Message
 	err := r.db.GORM(ctx).
-		Where("sender_id = ? AND public_id = ?", senderID, publicID).
+		Where("sender_id = ? AND idempotency_key = ?", senderID, key).
 		First(&row).Error
 	return row, err
 }
@@ -55,14 +55,6 @@ func (r *Message) ListUpdatedSince(ctx context.Context, conversationID, updatedA
 		Limit(limit).
 		Find(&rows).Error
 	return rows, err
-}
-
-func (r *Message) UpdateContent(ctx context.Context, id int64, content *string, editedAt, updatedAt int64) error {
-	return r.db.GORM(ctx).Model(&model.Message{}).Where("id = ?", id).Updates(map[string]any{
-		"content":    content,
-		"edited_at":  editedAt,
-		"updated_at": updatedAt,
-	}).Error
 }
 
 func (r *Message) SoftDelete(ctx context.Context, id, deletedAt, updatedAt int64) error {

@@ -1,6 +1,6 @@
 package errs
 
-import "github.com/a-bazrkar/rocket-backend/internal/packages/errcore"
+import "github.com/a-bazrkar/love-backend-go/internal/packages/errcore"
 
 const (
 	UserNotFound           errcore.Code = "user.not_found"

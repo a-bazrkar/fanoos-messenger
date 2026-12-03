@@ -10,7 +10,7 @@ const (
 type UserStatus string
 
 const (
-	UserStatusDefault UserStatus = "default"
+	UserStatusOnline  UserStatus = "online"
 	UserStatusDND     UserStatus = "dnd"
 	UserStatusOffline UserStatus = "offline"
 )

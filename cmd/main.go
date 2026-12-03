@@ -3,8 +3,8 @@ package main
 import (
 	"os"
 
-	"github.com/a-bazrkar/rocket-backend/cmd/migrate"
-	"github.com/a-bazrkar/rocket-backend/cmd/server"
+	"github.com/a-bazrkar/love-backend-go/cmd/migrate"
+	"github.com/a-bazrkar/love-backend-go/cmd/server"
 	"github.com/spf13/cobra"
 )
 

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/a-bazrkar/rocket-backend/internal/packages/errcore"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore"
 	"github.com/gin-gonic/gin"
 )
 

@@ -1,6 +1,6 @@
 package errs
 
-import "github.com/a-bazrkar/rocket-backend/internal/packages/errcore"
+import "github.com/a-bazrkar/love-backend-go/internal/packages/errcore"
 
 func def(code errcore.Code, category errcore.Category, message string, status int, level errcore.LogLevel, retryable, alert bool) errcore.Definition {
 	return errcore.Definition{

@@ -1,4 +1,4 @@
-module github.com/a-bazrkar/rocket-backend
+module github.com/a-bazrkar/love-backend-go
 
 go 1.26.2
 

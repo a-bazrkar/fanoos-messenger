@@ -4,8 +4,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/a-bazrkar/rocket-backend/internal/packages/errcore"
-	"github.com/a-bazrkar/rocket-backend/internal/packages/errcore/classify"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore/classify"
 )
 
 const closeReasonLimit = 123

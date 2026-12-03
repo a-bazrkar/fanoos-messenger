@@ -215,10 +215,12 @@ CREATE TABLE messages (
 
 ) STRICT;
 
+-- history paging, unread counts
 CREATE INDEX messages_conv_id_idx
-    ON messages (conversation_id, id);                 -- history paging, unread counts
+    ON messages (conversation_id, id);
+-- client sync
 CREATE INDEX messages_conv_updated_idx
-    ON messages (conversation_id, updated_at, id);     -- client sync
+    ON messages (conversation_id, updated_at, id);
 CREATE UNIQUE INDEX messages_idempotency_uq
     ON messages (sender_id, idempotency_key) WHERE idempotency_key IS NOT NULL;
 

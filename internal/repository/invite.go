@@ -3,8 +3,8 @@ package repository
 import (
 	"context"
 
-	"github.com/a-bazrkar/rocket-backend/internal/model"
-	"github.com/a-bazrkar/rocket-backend/internal/packages/database"
+	"github.com/a-bazrkar/love-backend-go/internal/model"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/database"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -27,9 +27,9 @@ func (r *Invite) GetByCode(ctx context.Context, code string) (model.Invite, erro
 	return row, err
 }
 
-func (r *Invite) ListByConversation(ctx context.Context, conversationID int64) ([]model.Invite, error) {
+func (r *Invite) ListByGroup(ctx context.Context, groupConversationID int64) ([]model.Invite, error) {
 	var rows []model.Invite
-	err := r.db.GORM(ctx).Where("conversation_id = ?", conversationID).Find(&rows).Error
+	err := r.db.GORM(ctx).Where("group_conversation_id = ?", groupConversationID).Find(&rows).Error
 	return rows, err
 }
 

@@ -1,8 +1,8 @@
 package middleware
 
 import (
-	"github.com/a-bazrkar/rocket-backend/internal/packages/errcore/transport"
-	"github.com/a-bazrkar/rocket-backend/internal/packages/logger"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore/transport"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/logger"
 	"github.com/gin-gonic/gin"
 )
 

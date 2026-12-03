@@ -1,6 +1,6 @@
 package errs
 
-import "github.com/a-bazrkar/rocket-backend/internal/packages/errcore"
+import "github.com/a-bazrkar/love-backend-go/internal/packages/errcore"
 
 // Definitions is the full application catalog.
 // MustLoad installs it. Nothing in this package registers definitions on import.

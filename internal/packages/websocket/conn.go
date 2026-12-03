@@ -7,12 +7,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/a-bazrkar/rocket-backend/internal/packages/errcore"
-	"github.com/a-bazrkar/rocket-backend/internal/packages/errcore/classify"
-	"github.com/a-bazrkar/rocket-backend/internal/packages/errcore/recovery"
-	"github.com/a-bazrkar/rocket-backend/internal/packages/errcore/transport"
-	"github.com/a-bazrkar/rocket-backend/internal/packages/logger"
-	"github.com/a-bazrkar/rocket-backend/internal/packages/metrics"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore/classify"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore/recovery"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore/transport"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/logger"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/metrics"
 	gorillaws "github.com/gorilla/websocket"
 	"golang.org/x/time/rate"
 )

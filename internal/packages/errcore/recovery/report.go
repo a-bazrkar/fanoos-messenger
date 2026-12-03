@@ -4,9 +4,9 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/a-bazrkar/rocket-backend/internal/packages/errcore"
-	"github.com/a-bazrkar/rocket-backend/internal/packages/errcore/classify"
-	"github.com/a-bazrkar/rocket-backend/internal/packages/logger"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore/classify"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/logger"
 )
 
 func report(log logger.Logger, value any, stack []byte, ctx context.Context, scope classify.Scope) classify.Classification {

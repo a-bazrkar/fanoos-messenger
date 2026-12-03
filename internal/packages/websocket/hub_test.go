@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/a-bazrkar/rocket-backend/internal/packages/logger"
-	"github.com/a-bazrkar/rocket-backend/internal/packages/metrics"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/logger"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/metrics"
 )
 
 func TestHubRoomsUsersAndDrop(t *testing.T) {

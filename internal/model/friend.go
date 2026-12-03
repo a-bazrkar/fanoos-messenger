@@ -1,6 +1,7 @@
 package model
 
-type Friend struct {
+type Friendship struct {
+	ID          int64
 	RequesterID int64
 	AddresseeID int64
 	Status      string
@@ -8,10 +9,10 @@ type Friend struct {
 	UpdatedAt   int64
 
 	// relations
-	Requester *User
-	Addressee *User
+	Requester *User `gorm:"foreignKey:RequesterID"`
+	Addressee *User `gorm:"foreignKey:AddresseeID"`
 }
 
-func (Friend) TableName() string {
-	return "friends"
+func (Friendship) TableName() string {
+	return "friendships"
 }

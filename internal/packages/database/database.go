@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/a-bazrkar/rocket-backend/internal/packages/metrics"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/metrics"
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
 )

@@ -8,11 +8,11 @@ func TestShortFunc(t *testing.T) {
 		want string
 	}{
 		{
-			in:   "github.com/a-bazrkar/rocket-backend/internal/repository.(*Repository).GetByID",
+			in:   "github.com/a-bazrkar/love-backend-go/internal/repository.(*Repository).GetByID",
 			want: "Repository.GetByID",
 		},
 		{
-			in:   "github.com/a-bazrkar/rocket-backend/internal/repository.GetByID",
+			in:   "github.com/a-bazrkar/love-backend-go/internal/repository.GetByID",
 			want: "GetByID",
 		},
 	}

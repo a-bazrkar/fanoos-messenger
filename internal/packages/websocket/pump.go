@@ -3,10 +3,10 @@ package websocket
 import (
 	"time"
 
-	"github.com/a-bazrkar/rocket-backend/internal/errs"
-	"github.com/a-bazrkar/rocket-backend/internal/packages/errcore"
-	"github.com/a-bazrkar/rocket-backend/internal/packages/errcore/transport"
-	"github.com/a-bazrkar/rocket-backend/internal/packages/metrics"
+	"github.com/a-bazrkar/love-backend-go/internal/errs"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore/transport"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/metrics"
 	gorillaws "github.com/gorilla/websocket"
 )
 

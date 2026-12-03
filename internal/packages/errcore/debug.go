@@ -72,8 +72,8 @@ func skipFrame(fn string) bool {
 
 func formatFrame(frame runtime.Frame) string {
 	file := frame.File
-	if i := strings.Index(file, "rocket-backend/"); i >= 0 {
-		file = file[i+len("rocket-backend/"):]
+	if i := strings.Index(file, "love-backend-go/"); i >= 0 {
+		file = file[i+len("love-backend-go/"):]
 	}
 	return fmt.Sprintf("%s:%d %s", file, frame.Line, shortFunc(frame.Function))
 }

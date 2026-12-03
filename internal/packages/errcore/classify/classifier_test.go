@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/a-bazrkar/rocket-backend/internal/errs"
-	"github.com/a-bazrkar/rocket-backend/internal/packages/errcore"
-	"github.com/a-bazrkar/rocket-backend/internal/packages/logger"
+	"github.com/a-bazrkar/love-backend-go/internal/errs"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/logger"
 )
 
 func TestMain(m *testing.M) {

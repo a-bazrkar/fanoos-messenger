@@ -9,10 +9,10 @@ import (
 	"strconv"
 	"syscall"
 
-	"github.com/a-bazrkar/rocket-backend/internal/config"
-	"github.com/a-bazrkar/rocket-backend/internal/packages/errcore"
-	"github.com/a-bazrkar/rocket-backend/internal/packages/logger"
-	"github.com/a-bazrkar/rocket-backend/internal/transport/rest"
+	"github.com/a-bazrkar/love-backend-go/internal/config"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/logger"
+	"github.com/a-bazrkar/love-backend-go/internal/transport/rest"
 	"github.com/spf13/cobra"
 )
 

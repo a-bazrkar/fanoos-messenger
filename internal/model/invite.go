@@ -1,18 +1,18 @@
 package model
 
 type Invite struct {
-	Code           string
-	ConversationID int64
-	CreatorID      int64
-	MaxUses        *int64
-	UseCount       int64
-	ExpiresAt      *int64
-	RevokedAt      *int64
-	CreatedAt      int64
+	Code                string `gorm:"primaryKey"`
+	GroupConversationID int64
+	CreatedBy           int64
+	MaxUses             *int64
+	UseCount            int64
+	ExpiresAt           *int64
+	RevokedAt           *int64
+	CreatedAt           int64
 
 	// relations
-	Conversation *Conversation
-	Creator      *User
+	Group   *GroupConversation `gorm:"foreignKey:GroupConversationID"`
+	Creator *User              `gorm:"foreignKey:CreatedBy"`
 }
 
 func (Invite) TableName() string {

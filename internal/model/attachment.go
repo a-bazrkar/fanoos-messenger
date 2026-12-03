@@ -1,12 +1,12 @@
 package model
 
 type Attachment struct {
-	MessageID int64
-	FileID    int64
-	Position  int64
+	TextMessageID int64 `gorm:"primaryKey"`
+	FileID        int64 `gorm:"primaryKey"`
+	Position      int64
 
 	// relations
-	File *File
+	File *File `gorm:"foreignKey:FileID"`
 }
 
 func (Attachment) TableName() string {

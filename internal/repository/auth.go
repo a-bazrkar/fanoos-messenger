@@ -3,8 +3,8 @@ package repository
 import (
 	"context"
 
-	"github.com/a-bazrkar/rocket-backend/internal/model"
-	"github.com/a-bazrkar/rocket-backend/internal/packages/database"
+	"github.com/a-bazrkar/love-backend-go/internal/model"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/database"
 	"gorm.io/gorm/clause"
 )
 

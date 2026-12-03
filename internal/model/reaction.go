@@ -1,13 +1,14 @@
 package model
 
 type Reaction struct {
-	MessageID int64
-	UserID    int64
-	Emoji     string
+	MessageID int64  `gorm:"primaryKey"`
+	UserID    int64  `gorm:"primaryKey"`
+	Emoji     string `gorm:"primaryKey"`
 	CreatedAt int64
 
 	// relations
-	User *User
+	Message *Message `gorm:"foreignKey:MessageID"`
+	User    *User    `gorm:"foreignKey:UserID"`
 }
 
 func (Reaction) TableName() string {

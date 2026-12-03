@@ -4,8 +4,8 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/a-bazrkar/rocket-backend/internal/errs"
-	"github.com/a-bazrkar/rocket-backend/internal/packages/errcore"
+	"github.com/a-bazrkar/love-backend-go/internal/errs"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore"
 )
 
 // Context is one inbound frame plus the connection it arrived on.

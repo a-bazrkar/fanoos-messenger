@@ -1,7 +1,7 @@
 package classify
 
 import (
-	"github.com/a-bazrkar/rocket-backend/internal/packages/errcore"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore"
 )
 
 // Classification is the transport-neutral result of inspecting an error.

@@ -3,7 +3,7 @@ package classify
 import (
 	stderrors "errors"
 
-	"github.com/a-bazrkar/rocket-backend/internal/packages/errcore"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore"
 )
 
 // Classify maps any error to a public classification.

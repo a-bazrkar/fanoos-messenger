@@ -8,11 +8,11 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/a-bazrkar/rocket-backend/internal/errs"
-	"github.com/a-bazrkar/rocket-backend/internal/packages/errcore/recovery"
-	"github.com/a-bazrkar/rocket-backend/internal/packages/logger"
-	"github.com/a-bazrkar/rocket-backend/internal/packages/metrics"
-	"github.com/a-bazrkar/rocket-backend/internal/transport/rest/middleware"
+	"github.com/a-bazrkar/love-backend-go/internal/errs"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore/recovery"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/logger"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/metrics"
+	"github.com/a-bazrkar/love-backend-go/internal/transport/rest/middleware"
 )
 
 type Server struct {

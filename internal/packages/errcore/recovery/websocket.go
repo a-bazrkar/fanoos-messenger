@@ -4,10 +4,10 @@ import (
 	"context"
 	"runtime/debug"
 
-	"github.com/a-bazrkar/rocket-backend/internal/packages/errcore"
-	"github.com/a-bazrkar/rocket-backend/internal/packages/errcore/classify"
-	"github.com/a-bazrkar/rocket-backend/internal/packages/errcore/transport"
-	"github.com/a-bazrkar/rocket-backend/internal/packages/logger"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore/classify"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore/transport"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/logger"
 	"github.com/gorilla/websocket"
 )
 

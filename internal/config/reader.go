@@ -4,11 +4,11 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/a-bazrkar/rocket-backend/internal/packages/database"
-	"github.com/a-bazrkar/rocket-backend/internal/packages/logger"
-	"github.com/a-bazrkar/rocket-backend/internal/packages/storage"
-	"github.com/a-bazrkar/rocket-backend/internal/packages/token"
-	"github.com/a-bazrkar/rocket-backend/internal/transport/rest"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/database"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/logger"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/storage"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/token"
+	"github.com/a-bazrkar/love-backend-go/internal/transport/rest"
 	"github.com/spf13/viper"
 )
 

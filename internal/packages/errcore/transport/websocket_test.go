@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/a-bazrkar/rocket-backend/internal/errs"
-	"github.com/a-bazrkar/rocket-backend/internal/packages/errcore"
-	"github.com/a-bazrkar/rocket-backend/internal/packages/errcore/classify"
+	"github.com/a-bazrkar/love-backend-go/internal/errs"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore/classify"
 	"github.com/gorilla/websocket"
 )
 
