@@ -1,12 +1,25 @@
 package errs
 
-import "github.com/a-bazrkar/love-backend-go/internal/packages/errcore"
+import (
+	"net/http"
 
-func userDefinitions() []errcore.Definition {
-	return []errcore.Definition{
-		def(UserNotFound, errcore.CategoryNotFound, "User not found", 404, errcore.LogInfo, false, false),
-		def(UserAlreadyExists, errcore.CategoryConflict, "User already exists", 409, errcore.LogInfo, false, false),
-		defClose(UserInvalidCredentials, errcore.CategoryAuthentication, "Invalid credentials", 401, errcore.LogWarn, false, false, errcore.CloseCodeAuth),
-		def(UserAccountDisabled, errcore.CategoryAuthorization, "Account is disabled", 403, errcore.LogWarn, false, false),
-	}
+	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore"
+)
+
+type User struct{}
+
+func (User) NotFound() errcore.Definition {
+	return errcore.Def(UserNotFound, errcore.CategoryNotFound, "User not found", http.StatusNotFound, errcore.LogInfo, false, false)
+}
+
+func (User) AlreadyExists() errcore.Definition {
+	return errcore.Def(UserAlreadyExists, errcore.CategoryConflict, "User already exists", http.StatusConflict, errcore.LogInfo, false, false)
+}
+
+func (User) InvalidCredentials() errcore.Definition {
+	return errcore.DefClose(UserInvalidCredentials, errcore.CategoryAuthentication, "Invalid credentials", http.StatusUnauthorized, errcore.LogWarn, false, false, errcore.CloseCodeAuth)
+}
+
+func (User) AccountDisabled() errcore.Definition {
+	return errcore.Def(UserAccountDisabled, errcore.CategoryAuthorization, "Account is disabled", http.StatusForbidden, errcore.LogWarn, false, false)
 }

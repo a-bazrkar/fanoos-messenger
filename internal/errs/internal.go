@@ -1,10 +1,17 @@
 package errs
 
-import "github.com/a-bazrkar/love-backend-go/internal/packages/errcore"
+import (
+	"net/http"
 
-func internalDefinitions() []errcore.Definition {
-	return []errcore.Definition{
-		def(InternalUnexpectedError, errcore.CategoryInternal, "An unexpected error occurred", 500, errcore.LogError, false, true),
-		def(InternalPanicRecovered, errcore.CategoryInternal, "An unexpected error occurred", 500, errcore.LogError, false, true),
-	}
+	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore"
+)
+
+type Internal struct{}
+
+func (Internal) UnexpectedError() errcore.Definition {
+	return errcore.Def(InternalUnexpectedError, errcore.CategoryInternal, "An unexpected error occurred", http.StatusInternalServerError, errcore.LogError, false, true)
+}
+
+func (Internal) PanicRecovered() errcore.Definition {
+	return errcore.Def(InternalPanicRecovered, errcore.CategoryInternal, "An unexpected error occurred", http.StatusInternalServerError, errcore.LogError, false, true)
 }

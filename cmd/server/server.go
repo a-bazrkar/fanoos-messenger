@@ -18,6 +18,7 @@ import (
 	"github.com/a-bazrkar/love-backend-go/internal/packages/hashid"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/logger"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/timer"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/token"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/validation"
 	"github.com/a-bazrkar/love-backend-go/internal/repository"
 	"github.com/a-bazrkar/love-backend-go/internal/service"
@@ -47,14 +48,23 @@ func Command() *cobra.Command {
 				return err
 			}
 
-			ids, err := hashid.New(cfg.HashID)
+			// create hashid
+			hashid, err := hashid.New(cfg.HashID)
 			if err != nil {
 				fmt.Fprintln(os.Stderr, err)
 				return err
 			}
-			clock := timer.New()
-			valid := validation.New()
 
+			// create clock
+			clock := timer.New()
+
+			// create access-token signer
+			signer := token.New(cfg.Token)
+
+			// create validator
+			validator := validation.New()
+
+			// create database connection
 			db, transactor, err := database.New(cfg.Database)
 			if err != nil {
 				fmt.Fprintln(os.Stderr, err)
@@ -62,34 +72,40 @@ func Command() *cobra.Command {
 			}
 			defer db.Close()
 
+			// create service
 			svc := service.NewService(transactor, service.Repository{
 				User:       repository.NewUser(db),
 				Auth:       repository.NewAuth(db),
 				Friendship: repository.NewFriendship(db),
 				Block:      repository.NewBlock(db),
 				File:       repository.NewFile(db),
-				Conversation: service.Conversation{
-					ConversationRepository: repository.NewConversation(db),
-					Direct:                 repository.NewConversationDirect(db),
-					Group:                  repository.NewConversationGroup(db),
+				Conversation: service.ConversationRepository{
+					Core:   repository.NewConversation(db),
+					Direct: repository.NewConversationDirect(db),
+					Group:  repository.NewConversationGroup(db),
 				},
-				Member: service.Member{
-					MemberRepository: repository.NewMember(db),
-					Direct:           repository.NewMemberDirect(db),
-					Group:            repository.NewMemberGroup(db),
+				Member: service.MemberRepository{
+					Core:   repository.NewMember(db),
+					Direct: repository.NewMemberDirect(db),
+					Group:  repository.NewMemberGroup(db),
 				},
-				Message: service.Message{
-					MessageRepository: repository.NewMessage(db),
-					Text:              repository.NewMessageText(db),
-					System:            repository.NewMessageSystem(db),
+				Message: service.MessageRepository{
+					Core:   repository.NewMessage(db),
+					Text:   repository.NewMessageText(db),
+					System: repository.NewMessageSystem(db),
 				},
 				Attachment: repository.NewAttachment(db),
 				Reaction:   repository.NewReaction(db),
 				Invite:     repository.NewInvite(db),
-			}, ids, clock)
+			}, service.Utility{
+				HashID: hashid,
+				Clock:  clock,
+				Token:  signer,
+			})
 
-			httpHandler := rest.NewHandler(valid, svc)
-			socketHandler := ws.NewHandler(valid, svc)
+			// create HTTP and WebSocket handlers
+			httpHandler := rest.NewHandler(validator, svc)
+			socketHandler := ws.NewHandler(validator, svc)
 
 			// handle os signals
 			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -99,10 +115,14 @@ func Command() *cobra.Command {
 			addr := net.JoinHostPort(cfg.HTTP.Host, strconv.Itoa(cfg.HTTP.Port))
 			log.WithLevel(logger.Info).Str("addr", addr).Msg("server listening")
 
-			errs.MustLoad()
+			// load error catalogs and set debug mode for error handling
+			errcore.MustLoad(errs.Catalogs()...)
 			errcore.SetDebug(cfg.Debug)
+
+			// redact sensitive data from error logs
 			classify.Redact("password", "token")
 
+			// create HTTP server
 			srv := rest.New(log)
 			srv.Use(
 				recovery.Gin(log),

@@ -1,11 +1,21 @@
 package errs
 
-import "github.com/a-bazrkar/love-backend-go/internal/packages/errcore"
+import (
+	"net/http"
 
-func friendDefinitions() []errcore.Definition {
-	return []errcore.Definition{
-		def(FriendNotFound, errcore.CategoryNotFound, "Friend not found", 404, errcore.LogInfo, false, false),
-		def(FriendAlreadyExists, errcore.CategoryConflict, "Friend already exists", 409, errcore.LogInfo, false, false),
-		def(FriendAccessDenied, errcore.CategoryAuthorization, "Access denied", 403, errcore.LogWarn, false, false),
-	}
+	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore"
+)
+
+type Friend struct{}
+
+func (Friend) NotFound() errcore.Definition {
+	return errcore.Def(FriendNotFound, errcore.CategoryNotFound, "Friend not found", http.StatusNotFound, errcore.LogInfo, false, false)
+}
+
+func (Friend) AlreadyExists() errcore.Definition {
+	return errcore.Def(FriendAlreadyExists, errcore.CategoryConflict, "Friend already exists", http.StatusConflict, errcore.LogInfo, false, false)
+}
+
+func (Friend) AccessDenied() errcore.Definition {
+	return errcore.Def(FriendAccessDenied, errcore.CategoryAuthorization, "Access denied", http.StatusForbidden, errcore.LogWarn, false, false)
 }

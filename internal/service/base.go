@@ -7,6 +7,7 @@ import (
 	"github.com/a-bazrkar/love-backend-go/internal/packages/database"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/hashid"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/timer"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/token"
 )
 
 type UserRepository interface {
@@ -53,7 +54,7 @@ type FileRepository interface {
 	UpdateStatus(ctx context.Context, id int64, status string, updatedAt int64) error
 }
 
-type ConversationRepository interface {
+type ConversationCoreRepository interface {
 	Create(ctx context.Context, row *model.Conversation) error
 	GetByID(ctx context.Context, id int64) (model.Conversation, error)
 	GetSelf(ctx context.Context, createdBy int64) (model.Conversation, error)
@@ -72,13 +73,13 @@ type ConversationGroupRepository interface {
 	Update(ctx context.Context, conversationID int64, name string, description *string, avatarFileID *int64, viewHistory bool) error
 }
 
-type Conversation struct {
-	ConversationRepository
+type ConversationRepository struct {
+	Core   ConversationCoreRepository
 	Direct ConversationDirectRepository
 	Group  ConversationGroupRepository
 }
 
-type MemberRepository interface {
+type MemberCoreRepository interface {
 	Create(ctx context.Context, row *model.Member) error
 	Get(ctx context.Context, conversationID, userID int64) (model.Member, error)
 	GetByID(ctx context.Context, id int64) (model.Member, error)
@@ -105,13 +106,13 @@ type MemberGroupRepository interface {
 	SetMemberMuted(ctx context.Context, memberID int64, muted bool, until *int64) error
 }
 
-type Member struct {
-	MemberRepository
+type MemberRepository struct {
+	Core   MemberCoreRepository
 	Direct MemberDirectRepository
 	Group  MemberGroupRepository
 }
 
-type MessageRepository interface {
+type MessageCoreRepository interface {
 	Create(ctx context.Context, row *model.Message) error
 	GetByID(ctx context.Context, id int64) (model.Message, error)
 	GetByIdempotencyKey(ctx context.Context, senderID int64, key string) (model.Message, error)
@@ -131,8 +132,8 @@ type MessageSystemRepository interface {
 	Get(ctx context.Context, messageID int64) (model.SystemMessage, error)
 }
 
-type Message struct {
-	MessageRepository
+type MessageRepository struct {
+	Core   MessageCoreRepository
 	Text   MessageTextRepository
 	System MessageSystemRepository
 }
@@ -163,26 +164,30 @@ type Repository struct {
 	Friendship   FriendshipRepository
 	Block        BlockRepository
 	File         FileRepository
-	Conversation Conversation
-	Member       Member
-	Message      Message
+	Conversation ConversationRepository
+	Member       MemberRepository
+	Message      MessageRepository
 	Attachment   AttachmentRepository
 	Reaction     ReactionRepository
 	Invite       InviteRepository
 }
 
-type Service struct {
-	transactor *database.Transactor
-	hashid     *hashid.Hash
-	timer      *timer.Timer
-	Repository
+type Utility struct {
+	HashID *hashid.HashID
+	Clock  *timer.Timer
+	Token  *token.Signer
 }
 
-func NewService(transactor *database.Transactor, repository Repository, ids *hashid.Hash, clock *timer.Timer) *Service {
+type Service struct {
+	transactor *database.Transactor
+	utils      Utility
+	repo       Repository
+}
+
+func NewService(transactor *database.Transactor, repo Repository, utils Utility) *Service {
 	return &Service{
 		transactor: transactor,
-		hashid:     ids,
-		timer:      clock,
-		Repository: repository,
+		utils:      utils,
+		repo:       repo,
 	}
 }

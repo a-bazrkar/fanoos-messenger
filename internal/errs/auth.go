@@ -1,12 +1,25 @@
 package errs
 
-import "github.com/a-bazrkar/love-backend-go/internal/packages/errcore"
+import (
+	"net/http"
 
-func authDefinitions() []errcore.Definition {
-	return []errcore.Definition{
-		defClose(AuthUnauthorized, errcore.CategoryAuthentication, "Authentication required", 401, errcore.LogWarn, false, false, errcore.CloseCodeAuth),
-		def(AuthForbidden, errcore.CategoryAuthorization, "You do not have permission", 403, errcore.LogWarn, false, false),
-		defClose(AuthTokenExpired, errcore.CategoryAuthentication, "Token has expired", 401, errcore.LogWarn, false, false, errcore.CloseCodeAuth),
-		defClose(AuthInvalidToken, errcore.CategoryAuthentication, "Invalid token", 401, errcore.LogWarn, false, false, errcore.CloseCodeAuth),
-	}
+	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore"
+)
+
+type Auth struct{}
+
+func (Auth) Unauthorized() errcore.Definition {
+	return errcore.DefClose(AuthUnauthorized, errcore.CategoryAuthentication, "Authentication required", http.StatusUnauthorized, errcore.LogWarn, false, false, errcore.CloseCodeAuth)
+}
+
+func (Auth) Forbidden() errcore.Definition {
+	return errcore.Def(AuthForbidden, errcore.CategoryAuthorization, "You do not have permission", http.StatusForbidden, errcore.LogWarn, false, false)
+}
+
+func (Auth) TokenExpired() errcore.Definition {
+	return errcore.DefClose(AuthTokenExpired, errcore.CategoryAuthentication, "Token has expired", http.StatusUnauthorized, errcore.LogWarn, false, false, errcore.CloseCodeAuth)
+}
+
+func (Auth) InvalidToken() errcore.Definition {
+	return errcore.DefClose(AuthInvalidToken, errcore.CategoryAuthentication, "Invalid token", http.StatusUnauthorized, errcore.LogWarn, false, false, errcore.CloseCodeAuth)
 }

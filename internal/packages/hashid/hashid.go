@@ -3,17 +3,17 @@ package hashid
 import (
 	"errors"
 	"fmt"
-	"math"
 
 	"github.com/speps/go-hashids/v2"
 )
 
-// Hash encodes one positive SQLite row id.
-type Hash struct {
+// HashID encodes one positive SQLite row id.
+type HashID struct {
 	hash *hashids.HashID
 }
 
-func New(cfg Config) (*Hash, error) {
+// New creates a new HashID encoder.
+func New(cfg Config) (*HashID, error) {
 	if cfg.Salt == "" {
 		return nil, errors.New("hashid: empty salt")
 	}
@@ -27,29 +27,25 @@ func New(cfg Config) (*Hash, error) {
 	if err != nil {
 		return nil, fmt.Errorf("hashid: %w", err)
 	}
-	return &Hash{hash: h}, nil
+	return &HashID{hash: h}, nil
 }
 
-func (h *Hash) Encode(id int64) (string, error) {
-	if h == nil || h.hash == nil {
-		return "", errors.New("hashid: nil hash")
+// Encode encodes a positive SQLite row id into a hashid.
+func (h *HashID) Encode(id int64) (string, error) {
+	if id <= 0 {
+		return "", errors.New("hashid: id must be positive")
 	}
-	if id <= 0 || id > math.MaxInt {
-		return "", errors.New("hashid: id must be a positive int")
-	}
-	return h.hash.Encode([]int{int(id)})
+	return h.hash.EncodeInt64([]int64{id})
 }
 
-func (h *Hash) Decode(s string) (int64, error) {
-	if h == nil || h.hash == nil {
-		return 0, errors.New("hashid: nil hash")
-	}
-	nums, err := h.hash.DecodeWithError(s)
+// Decode decodes a hashid into a positive SQLite row id.
+func (h *HashID) Decode(s string) (int64, error) {
+	nums, err := h.hash.DecodeInt64WithError(s)
 	if err != nil {
 		return 0, fmt.Errorf("hashid: %w", err)
 	}
 	if len(nums) != 1 || nums[0] <= 0 {
 		return 0, errors.New("hashid: invalid id")
 	}
-	return int64(nums[0]), nil
+	return nums[0], nil
 }

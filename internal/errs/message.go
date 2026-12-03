@@ -1,12 +1,25 @@
 package errs
 
-import "github.com/a-bazrkar/love-backend-go/internal/packages/errcore"
+import (
+	"net/http"
 
-func messageDefinitions() []errcore.Definition {
-	return []errcore.Definition{
-		def(MessageNotFound, errcore.CategoryNotFound, "Message not found", 404, errcore.LogInfo, false, false),
-		def(MessageSendFailed, errcore.CategoryInternal, "Unable to send message", 500, errcore.LogError, false, false),
-		def(MessageInvalidContent, errcore.CategoryValidation, "Invalid message content", 400, errcore.LogInfo, false, false),
-		def(MessageAccessDenied, errcore.CategoryAuthorization, "Access denied", 403, errcore.LogWarn, false, false),
-	}
+	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore"
+)
+
+type Message struct{}
+
+func (Message) NotFound() errcore.Definition {
+	return errcore.Def(MessageNotFound, errcore.CategoryNotFound, "Message not found", http.StatusNotFound, errcore.LogInfo, false, false)
+}
+
+func (Message) SendFailed() errcore.Definition {
+	return errcore.Def(MessageSendFailed, errcore.CategoryInternal, "Unable to send message", http.StatusInternalServerError, errcore.LogError, false, false)
+}
+
+func (Message) InvalidContent() errcore.Definition {
+	return errcore.Def(MessageInvalidContent, errcore.CategoryValidation, "Invalid message content", http.StatusBadRequest, errcore.LogInfo, false, false)
+}
+
+func (Message) AccessDenied() errcore.Definition {
+	return errcore.Def(MessageAccessDenied, errcore.CategoryAuthorization, "Access denied", http.StatusForbidden, errcore.LogWarn, false, false)
 }

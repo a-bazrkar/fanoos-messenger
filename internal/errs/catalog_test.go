@@ -8,7 +8,7 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	MustLoad()
+	errcore.MustLoad(Catalogs()...)
 	os.Exit(m.Run())
 }
 

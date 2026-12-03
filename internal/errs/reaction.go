@@ -1,11 +1,21 @@
 package errs
 
-import "github.com/a-bazrkar/love-backend-go/internal/packages/errcore"
+import (
+	"net/http"
 
-func reactionDefinitions() []errcore.Definition {
-	return []errcore.Definition{
-		def(ReactionNotFound, errcore.CategoryNotFound, "Reaction not found", 404, errcore.LogInfo, false, false),
-		def(ReactionAlreadyExists, errcore.CategoryConflict, "Reaction already exists", 409, errcore.LogInfo, false, false),
-		def(ReactionAccessDenied, errcore.CategoryAuthorization, "Access denied", 403, errcore.LogWarn, false, false),
-	}
+	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore"
+)
+
+type Reaction struct{}
+
+func (Reaction) NotFound() errcore.Definition {
+	return errcore.Def(ReactionNotFound, errcore.CategoryNotFound, "Reaction not found", http.StatusNotFound, errcore.LogInfo, false, false)
+}
+
+func (Reaction) AlreadyExists() errcore.Definition {
+	return errcore.Def(ReactionAlreadyExists, errcore.CategoryConflict, "Reaction already exists", http.StatusConflict, errcore.LogInfo, false, false)
+}
+
+func (Reaction) AccessDenied() errcore.Definition {
+	return errcore.Def(ReactionAccessDenied, errcore.CategoryAuthorization, "Access denied", http.StatusForbidden, errcore.LogWarn, false, false)
 }

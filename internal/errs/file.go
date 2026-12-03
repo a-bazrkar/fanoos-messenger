@@ -1,11 +1,21 @@
 package errs
 
-import "github.com/a-bazrkar/love-backend-go/internal/packages/errcore"
+import (
+	"net/http"
 
-func fileDefinitions() []errcore.Definition {
-	return []errcore.Definition{
-		def(FileNotFound, errcore.CategoryNotFound, "File not found", 404, errcore.LogInfo, false, false),
-		def(FileAlreadyExists, errcore.CategoryConflict, "File already exists", 409, errcore.LogInfo, false, false),
-		def(FileAccessDenied, errcore.CategoryAuthorization, "Access denied", 403, errcore.LogWarn, false, false),
-	}
+	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore"
+)
+
+type File struct{}
+
+func (File) NotFound() errcore.Definition {
+	return errcore.Def(FileNotFound, errcore.CategoryNotFound, "File not found", http.StatusNotFound, errcore.LogInfo, false, false)
+}
+
+func (File) AlreadyExists() errcore.Definition {
+	return errcore.Def(FileAlreadyExists, errcore.CategoryConflict, "File already exists", http.StatusConflict, errcore.LogInfo, false, false)
+}
+
+func (File) AccessDenied() errcore.Definition {
+	return errcore.Def(FileAccessDenied, errcore.CategoryAuthorization, "Access denied", http.StatusForbidden, errcore.LogWarn, false, false)
 }

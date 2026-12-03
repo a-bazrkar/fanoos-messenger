@@ -44,7 +44,7 @@ if errors.Is(err, errcore.New(nil, errs.UserNotFound)) { /* codes match */ }
 err = err.WithMetadata(map[string]any{"conversation_id": id}) // log field, not JSON
 ```
 
-`cmd/server` calls `errs.MustLoad`, `errcore.SetDebug`, and `classify.Redact("password", "token")` before it mounts HTTP middleware with `srv.Use`. `Redact` replaces those exact `WithMetadata` keys with `[redacted]` in the log. The cause, `detail`, and the client message are not passed through it. `classify.Redact()` with no keys clears it.
+`cmd/server` calls `errcore.MustLoad(errs.Catalogs()...)`, `errcore.SetDebug`, and `classify.Redact("password", "token")` before it mounts HTTP middleware with `srv.Use`. `Redact` replaces those exact `WithMetadata` keys with `[redacted]` in the log. The cause, `detail`, and the client message are not passed through it. `classify.Redact()` with no keys clears it.
 
 `APP_DEBUG=true` adds `error.stack` to the JSON. The cause and `detail` stay out of it.
 
@@ -60,23 +60,25 @@ In `internal/errs/code.go`:
 MessageEditExpired errcore.Code = "message.edit_expired"
 ```
 
-In the domain file, inside the existing definitions function:
+On the domain struct, one method is one error:
 
 ```go
-def(MessageEditExpired, errcore.CategoryValidation, "This message can no longer be edited", 400, errcore.LogInfo, false, false)
+func (Message) EditExpired() errcore.Definition {
+    return errcore.Def(MessageEditExpired, errcore.CategoryValidation, "This message can no longer be edited", http.StatusBadRequest, errcore.LogInfo, false, false)
+}
 ```
 
-Arguments: code, category, client sentence, HTTP status, log level, retryable, alert. `errs.MustLoad` already installs the catalog at startup.
+Arguments: code, category, client sentence, HTTP status, log level, retryable, alert. The status is an `http.Status*` constant. `errcore.MustLoad(errs.Catalogs()...)` calls every exported method that returns `errcore.Definition`.
 
-`defClose` is the same, plus a close code. The socket then gets a close frame and no error event. Gin still returns the JSON.
+`errcore.DefClose` is the same, plus a close code. The socket then gets a close frame and no error event. Gin still returns the JSON.
 
 ```go
-defClose(AuthTokenExpired, errcore.CategoryAuthentication, "Token has expired", 401, errcore.LogWarn, false, false, errcore.CloseCodeAuth)
+return errcore.DefClose(AuthTokenExpired, errcore.CategoryAuthentication, "Token has expired", http.StatusUnauthorized, errcore.LogWarn, false, false, errcore.CloseCodeAuth)
 ```
 
 | Close | When |
 |---|---|
-| none (`def`) | Error event, socket stays open. This is the normal case, including `auth.forbidden`. |
+| none (`Def`) | Error event, socket stays open. This is the normal case, including `auth.forbidden`. |
 | `4001` `CloseCodeAuth` | `user.invalid_credentials`, `auth.unauthorized`, `auth.token_expired`, `auth.invalid_token`. Close frame only. |
 | `4000` | Panic in the read, write, or dispatch goroutine. No JSON body. |
 | `1000` | `Hub.Close`, `Kick`, `KickUser`. Reason `server shutting down`. |
@@ -181,11 +183,12 @@ The server builds one validator and passes it to the HTTP and WebSocket handlers
 
 ## Tokens
 
+The server builds one signer with `token.New(cfg.Token)` (`TOKEN_SECRET`, `TOKEN_ISSUER`, `TOKEN_ACCESS_TTL`) and passes it on `service.Utility`. Service methods use `s.utils.Token`.
+
 ```go
-signer := token.New(cfg.Token)              // TOKEN_SECRET, TOKEN_ISSUER, TOKEN_ACCESS_TTL
-raw, expiresAt, err := signer.Sign(userID)  // HS256 access token
-userID, err := signer.Parse(raw)             // signature, issuer, expiry
-plain, hash, err := token.NewRefresh()       // send plain once, store hash
+raw, expiresAt, err := s.utils.Token.Sign(userID) // HS256 access token
+userID, err := s.utils.Token.Parse(raw)           // signature, issuer, expiry
+plain, hash, err := token.NewRefresh()            // send plain once, store hash
 ```
 
 Put `expiresAt` on `Identity.ExpiresAt` when the socket opens. A parse failure is a plain Go error. Wrap it as `errs.AuthInvalidToken`.

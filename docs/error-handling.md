@@ -22,7 +22,7 @@ Import rules:
 - A handler imports `internal/packages/errcore/transport` and calls `transport.AbortWithError`.
 - Nothing in `internal/errs` imports Gin, Gorilla, or Zerolog.
 - `internal/packages/errcore` does not import `internal/errs`. The catalog does not register itself on import.
-- `cmd/server` calls `errs.MustLoad`, which builds one immutable registry with `NewRegistry` and installs it with `SetDefault`.
+- `cmd/server` calls `errcore.MustLoad(errs.Catalogs()...)`, which calls each catalog method, builds one immutable registry with `NewRegistry`, and installs it with `SetDefault`.
 - `cmd/server` calls `errcore.SetDebug(cfg.Debug)` before it accepts traffic. `APP_DEBUG` defaults to false.
 - `cmd/server` calls `classify.Redact("password", "token")`. Those are metadata keys from `WithMetadata`.
 
@@ -31,7 +31,7 @@ service or repository
         |
         |  errcore.Wrap(ctx, errs.UserNotFound, err)
         v
-internal/errs  --MustLoad-->  packages/errcore registry
+internal/errs structs  --MustLoad-->  packages/errcore registry
         |
         |  classify.Classify
         v
@@ -420,7 +420,7 @@ recovery.Do(log, conn, recovery.ConnContext{
 
 ## HTTP server wiring
 
-`cmd/server` calls `errs.MustLoad`, then `rest.New`, then `Server.Use` outermost first:
+`cmd/server` calls `errcore.MustLoad(errs.Catalogs()...)`, then `rest.New`, then `Server.Use` outermost first:
 
 1. `recovery.Gin`, so a panic in later middleware is recovered.
 2. `middleware.RequestID`. `X-Request-ID` is reused when it is non-empty, at most 128 characters, and contains no characters below `0x20` or `0x7f`. Otherwise the server generates 16 random bytes, hex-encoded. The id is stored with `errcore.WithRequestID` and echoed on the response. It still runs before the handler, so a handler panic log includes it.
@@ -434,8 +434,8 @@ Future auth middleware can store the user id with `errcore.WithUserID` on the re
 Edit only `internal/errs`.
 
 1. Add a constant in `code.go`. The value must match the code format and must be new.
-2. Add one `def(...)` line in the domain file's definition function. Use `defClose` when the WebSocket transport should close.
-3. The function is already included from `Definitions`. Add it there only if the domain file is new.
+2. Add one exported method on the domain struct. It returns `errcore.Def`. Use `errcore.DefClose` when the WebSocket transport should close. The status is an `http.Status*` constant.
+3. Add the struct to `Catalogs` only when the domain file is new.
 4. Add the constant to `catalog` in `catalog_test.go`.
 
 Example, inside `internal/errs/code.go` and `internal/errs/user.go`:
@@ -443,11 +443,8 @@ Example, inside `internal/errs/code.go` and `internal/errs/user.go`:
 ```go
 const UserSuspended errcore.Code = "user.suspended"
 
-func userDefinitions() []errcore.Definition {
-    return []errcore.Definition{
-        // existing rows...
-        def(UserSuspended, errcore.CategoryAuthorization, "Account is suspended", 403, errcore.LogWarn, false, false),
-    }
+func (User) Suspended() errcore.Definition {
+    return errcore.Def(UserSuspended, errcore.CategoryAuthorization, "Account is suspended", http.StatusForbidden, errcore.LogWarn, false, false)
 }
 ```
 

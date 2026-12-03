@@ -259,7 +259,7 @@ func TestInboundBufferRateLimits(t *testing.T) {
 
 func TestEventCloseWritesThenCloses(t *testing.T) {
 	const code errcore.Code = "test.event_close"
-	defs := append(errs.Definitions(), errcore.Definition{
+	defs := append(errcore.Definitions(), errcore.Definition{
 		Code:       code,
 		Category:   errcore.CategoryAuthorization,
 		Message:    "Session ended",
@@ -273,7 +273,7 @@ func TestEventCloseWritesThenCloses(t *testing.T) {
 		t.Fatal(err)
 	}
 	errcore.SetDefault(reg)
-	t.Cleanup(errs.MustLoad)
+	t.Cleanup(func() { errcore.MustLoad(errs.Catalogs()...) })
 
 	httpSrv, _, srv := startServer(t, DefaultConfig(), nil)
 	srv.Router().Handle("end", func(c *Context) (any, error) {

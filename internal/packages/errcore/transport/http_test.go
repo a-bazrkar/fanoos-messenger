@@ -17,7 +17,7 @@ import (
 
 func TestMain(m *testing.M) {
 	gin.SetMode(gin.TestMode)
-	errs.MustLoad()
+	errcore.MustLoad(errs.Catalogs()...)
 	os.Exit(m.Run())
 }
 

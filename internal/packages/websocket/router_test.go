@@ -16,7 +16,7 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	errs.MustLoad()
+	errcore.MustLoad(errs.Catalogs()...)
 	os.Exit(m.Run())
 }
 
