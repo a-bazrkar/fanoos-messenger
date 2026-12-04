@@ -34,13 +34,13 @@ func TestRateLimitRejectsSecondHit(t *testing.T) {
 	if second.Code != http.StatusTooManyRequests || hits != 1 {
 		t.Fatalf("second = %d hits = %d body = %+v", second.Code, hits, body)
 	}
-	if body.Error.Key != "rate_limit.exceeded" || !body.Error.Retryable || body.Error.RetryAfterMs < 1 {
+	if body.Error.Key != "rate_limit.exceeded" || !body.Error.Retryable || body.Error.RetryAfterMs < 1000 {
 		t.Fatalf("body = %+v", body)
 	}
-	if strings.Count(second.Body.String(), `"key":"rate_limit.exceeded"`) != 1 {
+	if strings.Count(second.Body.String(), `"key":"rate_limit.exceeded"`) != 1 || !strings.Contains(second.Body.String(), `"retry_after_ms":`) {
 		t.Fatalf("body written twice: %s", second.Body.String())
 	}
-	if strings.Count(buf.String(), `"error_key":"rate_limit.exceeded"`) != 1 {
+	if strings.Count(buf.String(), `"error_key":"rate_limit.exceeded"`) != 1 || !strings.Contains(buf.String(), `"retry_after_ms":`) {
 		t.Fatalf("log = %s", buf.String())
 	}
 }

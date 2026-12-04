@@ -139,8 +139,13 @@ func TestRateLimitStacks(t *testing.T) {
 	}
 	second := &Context{Context: context.Background(), Conn: conn, in: inbound{Type: "tick", ID: "2"}}
 	_, err := router.Dispatch(second)
-	if !errors.Is(err, errcore.New(nil, errs.RateLimitExceededKey)) {
-		t.Fatalf("err = %v", err)
+	var app *errcore.Error
+	if !errors.As(err, &app) || app.RetryAfter() < 1000 || !errors.Is(err, errcore.New(nil, errs.RateLimitExceededKey)) {
+		retry := 0
+		if app != nil {
+			retry = app.RetryAfter()
+		}
+		t.Fatalf("err = %v retry = %d", err, retry)
 	}
 	other := &Context{Context: context.Background(), Conn: conn, in: inbound{Type: "other", ID: "3"}}
 	if _, err := router.Dispatch(other); err != nil {

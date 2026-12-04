@@ -102,7 +102,8 @@ func TestServerFramesRoomsAndShutdown(t *testing.T) {
 	writeFrame(t, owner, `{"type":"tick","id":"t2"}`)
 	got = readFrame(t, owner)
 	errObj, _ = got["error"].(map[string]any)
-	if errObj["key"] != "rate_limit.exceeded" {
+	wait, _ := errObj["retry_after_ms"].(float64)
+	if errObj["key"] != "rate_limit.exceeded" || errObj["retryable"] != true || wait < 1000 {
 		t.Fatalf("rate limit = %#v", got)
 	}
 
