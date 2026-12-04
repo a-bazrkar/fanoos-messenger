@@ -13,7 +13,7 @@ func (User) AlreadyExists() errcore.Definition {
 }
 
 func (User) InvalidCredentials() errcore.Definition {
-	return errcore.Def(UserInvalidCredentialsCode, UserInvalidCredentialsKey, AuthenticationCategory, "Invalid credentials").CloseSocket(errcore.SocketClose)
+	return errcore.Def(UserInvalidCredentialsCode, UserInvalidCredentialsKey, AuthenticationCategory, "Invalid credentials").CloseSocket(errcore.CloseWithoutEvent)
 }
 
 func (User) AccountDisabled() errcore.Definition {

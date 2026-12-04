@@ -57,6 +57,8 @@ func Do(log logger.Logger, conn *websocket.Conn, cc ConnContext, fn func()) {
 	fn()
 }
 
+// context copies the connection ids onto a context for the panic log.
+// A zero user id or conversation id is left unset.
 func (cc ConnContext) context() context.Context {
 	ctx := context.Background()
 	ctx = errcore.WithRequestID(ctx, cc.RequestID)

@@ -6,8 +6,9 @@ import (
 	"strings"
 )
 
-// MustLoad reads each catalog struct, calls every exported method that returns a Definition, and installs the registry.
-// The catalog name is the struct type name in lower case. A bad or duplicate definition panics.
+// MustLoad reads each catalog struct, calls every exported method, and installs the registry.
+// Each exported method must be func() Definition. The catalog name is the struct type name in lower case.
+// A bad or duplicate definition panics. The two reserved internal keys must be present.
 func MustLoad(catalogs ...any) {
 	defs := make([]Definition, 0)
 	seen := make(map[string]struct{}, len(catalogs))
@@ -37,14 +38,16 @@ func Definitions() []Definition {
 	if reg == nil {
 		return nil
 	}
-	codes := reg.Codes()
-	out := make([]Definition, len(codes))
-	for i, code := range codes {
-		out[i], _ = reg.Lookup(code)
+	keys := reg.Keys()
+	out := make([]Definition, len(keys))
+	for i, key := range keys {
+		out[i], _ = reg.Lookup(key)
 	}
 	return out
 }
 
+// readCatalog calls every exported method. Each one must be func() Definition.
+// The catalog name is the struct type name in lower case, used only to reject duplicates.
 func readCatalog(catalog any) (string, []Definition) {
 	if catalog == nil {
 		panic("errcore: nil catalog")
@@ -59,19 +62,21 @@ func readCatalog(catalog any) (string, []Definition) {
 	if v.Kind() != reflect.Struct {
 		panic(fmt.Sprintf("errcore: catalog %T is not a struct", catalog))
 	}
-	name := strings.ToLower(v.Type().Name())
+	typ := v.Type()
+	name := strings.ToLower(typ.Name())
 	if name == "" {
 		panic(fmt.Sprintf("errcore: catalog %T has no name", catalog))
 	}
 	defType := reflect.TypeFor[Definition]()
 	var defs []Definition
-	for i := 0; i < v.NumMethod(); i++ {
-		method := v.Method(i)
-		mt := method.Type()
-		if mt.NumIn() != 0 || mt.NumOut() != 1 || mt.Out(0) != defType {
-			continue
+	for i := 0; i < typ.NumMethod(); i++ {
+		method := typ.Method(i)
+		bound := v.Method(i)
+		bt := bound.Type()
+		if bt.NumIn() != 0 || bt.NumOut() != 1 || bt.Out(0) != defType {
+			panic(fmt.Sprintf("errcore: catalog %s method %s must be func() Definition", name, method.Name))
 		}
-		defs = append(defs, method.Call(nil)[0].Interface().(Definition))
+		defs = append(defs, bound.Call(nil)[0].Interface().(Definition))
 	}
 	if len(defs) == 0 {
 		panic("errcore: catalog " + name + " has no definitions")

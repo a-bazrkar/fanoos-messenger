@@ -42,6 +42,7 @@ func (c Category) Level() LogLevel { return c.level }
 // HasRateLimit reports whether this category fills retry_after_ms from a limiter.
 func (c Category) HasRateLimit() bool { return c.rateLimit }
 
+// checkCategory reports a name, status, or log level that cannot be registered.
 func checkCategory(c Category) error {
 	if !categoryName.MatchString(c.name) {
 		return fmt.Errorf("invalid name %q", c.name)

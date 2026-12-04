@@ -1,513 +1,1096 @@
 # Error handling
 
-Specification and implementation notes for the love-backend error system.
+This is the mechanism in `internal/packages/errcore`. Application catalogs register categories, numeric codes, keys, and client messages. Those catalogs change. This guide does not list them.
 
-The WebSocket server that consumes this system is described in [websocket.md](websocket.md).
+Two keys are reserved by the package. The application registers their message, category, HTTP status, and alert flag:
 
-Services return ordinary Go errors. One registry decides the public code, the public message, the HTTP status, and the log severity. HTTP and WebSocket only render that decision. They do not invent a second error model.
+- `internal.unexpected_error` (`errcore.InternalUnexpectedErrorKey`, code `10161`)
+- `internal.panic_recovered` (`errcore.InternalPanicRecoveredKey`, code `10162`)
 
-## Boundaries
-
-| Path | Role |
-|---|---|
-| `internal/errs` | Application catalog. This is the only place to add a product error. |
-| `internal/packages/errcore` | Engine: types, registry, constructors, request context. No Gin, Gorilla, or Zerolog. |
-| `internal/packages/errcore/classify` | `Classify` turns any `error` into a classification and does not log. `Log` writes one event through `logger.Logger`. |
-| `internal/packages/errcore/transport` | HTTP JSON and WebSocket frames. |
-| `internal/packages/errcore/recovery` | Panic recovery for Gin handlers and WebSocket goroutines. |
-
-Import rules:
-
-- A service imports `internal/errs` for codes and `internal/packages/errcore` for `New` and `Wrap`. It does not write an HTTP body or a WebSocket frame.
-- A handler imports `internal/packages/errcore/transport` and calls `transport.AbortWithError`.
-- Nothing in `internal/errs` imports Gin, Gorilla, or Zerolog.
-- `internal/packages/errcore` does not import `internal/errs`. The catalog does not register itself on import.
-- `cmd/server` calls `errcore.MustLoad(errs.Catalogs()...)`, which calls each catalog method, builds one immutable registry with `NewRegistry`, and installs it with `SetDefault`.
-- `cmd/server` calls `errcore.SetDebug(cfg.Debug)` before it accepts traffic. `APP_DEBUG` defaults to false.
-- `cmd/server` calls `classify.Redact("password", "token")`. Those are metadata keys from `WithMetadata`.
-
-```text
-service or repository
-        |
-        |  errcore.Wrap(ctx, errs.UserNotFound, err)
-        v
-internal/errs structs  --MustLoad-->  packages/errcore registry
-        |
-        |  classify.Classify
-        v
-classification
-        |
-        +--> application logger (once)
-        +--> HTTP JSON  or  WebSocket event / close frame
-```
-
-## Codes
-
-A code is a stable public identifier.
+`SetDefault` panics when either key is missing. `Fallback` returns the registered `internal.unexpected_error` definition. The package does not invent a message or a status for it.
 
 ```go
-type Code string
+func SetDefault(r *Registry) {
+    if r == nil {
+        panic("errcore: nil registry")
+    }
+    if _, ok := r.Lookup(InternalUnexpectedErrorKey); !ok {
+        panic("errcore: " + string(InternalUnexpectedErrorKey) + " is not registered")
+    }
+    if _, ok := r.Lookup(InternalPanicRecoveredKey); !ok {
+        panic("errcore: " + string(InternalPanicRecoveredKey) + " is not registered")
+    }
+    defaultRegistry.Store(r)
+}
+
+func Fallback() Definition {
+    def, ok := Lookup(InternalUnexpectedErrorKey)
+    if !ok {
+        panic("errcore: " + string(InternalUnexpectedErrorKey) + " is not registered")
+    }
+    return def
+}
 ```
 
-Format, enforced by the registry:
+## Concepts
 
-```text
-^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$
-```
+### Code and key
 
-Examples: `user.not_found`, `rate_limit.exceeded`, `database.query_failed`.
+`Code` is the number sent to clients. Valid codes are `10000` through `19999`.
 
-Rules:
-
-1. Every code is unique.
-2. A code keeps its meaning after a client has seen it. Changing the meaning requires a new code.
-3. Clients branch on `code`. They do not branch on `message`.
-4. Messages are for people. They are not identifiers.
-5. There are no numeric error IDs and no service-name prefixes.
-
-`internal.unexpected_error` and `internal.panic_recovered` are declared on the engine because recovery and the unknown-error fallback refer to those strings. Their public messages are still registered from `internal/errs/internal.go`.
-
-## Categories
-
-A category describes the kind of failure. The code identifies which failure.
+`Key` is the stable identifier, lowercase segments separated by dots, such as `user.not_found`. Call sites and clients match on the key. The public message is text for a person. It is not a branch condition.
 
 ```go
-type Category string
+// Code is the numeric identifier sent to clients.
+type Code int
+
+// Key is the stable, lowercase, dot-separated identifier.
+// Call sites match on a key. They must not branch on the public message.
+type Key string
 
 const (
-    CategoryValidation     Category = "VALIDATION"
-    CategoryAuthentication Category = "AUTHENTICATION"
-    CategoryAuthorization  Category = "AUTHORIZATION"
-    CategoryNotFound       Category = "NOT_FOUND"
-    CategoryConflict       Category = "CONFLICT"
-    CategoryRateLimit      Category = "RATE_LIMIT"
-    CategoryExternal       Category = "EXTERNAL"
-    CategoryDatabase       Category = "DATABASE"
-    CategoryInternal       Category = "INTERNAL"
+    InternalUnexpectedErrorCode Code = 10161
+    InternalPanicRecoveredCode  Code = 10162
+
+    InternalUnexpectedErrorKey Key = "internal.unexpected_error"
+    InternalPanicRecoveredKey  Key = "internal.panic_recovered"
 )
 ```
 
-A category does not decide whether a WebSocket connection closes. That is the optional socket policy on the definition. See [WebSocket](#websocket).
+`errors.Is` on an `*errcore.Error` matches the key. Two errors with the same key match. The numeric code is not compared.
 
-## Definitions
+```go
+func (e *Error) Is(target error) bool {
+    if e == nil || target == nil || e.Key == "" {
+        return false
+    }
+    other, ok := target.(*Error)
+    if !ok || other == nil || other.Key == "" {
+        return false
+    }
+    return e.Key == other.Key
+}
+```
+
+### Category
+
+A category binds three facts that many definitions share:
+
+- a public name, uppercase words and underscores, such as `NOT_FOUND`
+- an HTTP status from 400 through 599
+- a log level: `debug`, `info`, `warn`, or `error`
+
+```go
+type Category struct {
+    name      string
+    status    int
+    level     LogLevel
+    rateLimit bool
+}
+
+func NewCategory(name string, status int, level LogLevel) Category {
+    return Category{name: name, status: status, level: level}
+}
+
+// WithRateLimit marks the category so a retry policy other than SendNone fills
+// retry_after_ms from the limiter that rejected the call.
+func (c Category) WithRateLimit() Category {
+    c.rateLimit = true
+    return c
+}
+```
+
+`WithRateLimit` marks the category so a retry policy can fill `retry_after_ms` from the wait stored on the error. The flag does not send retry fields and does not compute the wait. The caller computes the milliseconds, usually from a limiter, and stores them with `WithRetryAfter`. `Classify` copies that number only when the definition's `RetrySend` is not `SendNone` and the definition's own `RetryAfter` is zero. A positive `RetryAfterMillis` on the definition replaces the limiter wait. `SendClientAndServer` puts the number in the client JSON. `SendServerOnly` puts it only on the log line.
+
+`Def` copies the category status onto `HTTPStatus` and the category level onto `LogLevel`.
+
+### Definition
+
+A definition is the contract for one key.
 
 ```go
 type Definition struct {
     Code        Code
+    Key         Key
     Category    Category
-    Message     string // client-facing
-    HTTPStatus  int    // 400–599, plain int, no net/http import
+    Message     string
+    HTTPStatus  int
+    RetrySend   RetrySend
+    RetryAfter  int
     Retryable   bool
-    LogLevel    LogLevel // debug, info, warn, error
+    LogLevel    LogLevel
     ShouldAlert bool
-    Socket      SocketPolicy // empty, close, or event_close
-    CloseCode   int          // 4000–4999 when Socket closes
+    Socket      SocketPolicy
+    CloseCode   int
 }
 ```
 
-`Message` is the only string a client may see for that code. `HTTPStatus` is stored as an integer so the engine does not depend on `net/http`.
+Build it with `Def`, then chain the setters you need. `Def` itself sets `Socket` to the unexported default `sendEvent` (send an error event, leave the connection open), `RetrySend` to `SendNone` (write retry fields nowhere), `Retryable` to false, and `ShouldAlert` to false. Status and level come from the category. Callers do not set `sendEvent`.
 
-`Socket` is empty unless that error should close a WebSocket. `close` sends only a close frame. `event_close` sends the error event and then the close frame. `CloseCode` is a private-use code in 4000–4999. The engine does not import Gorilla.
+```go
+func Def(code Code, key Key, category Category, message string) Definition {
+    return Definition{
+        Code:       code,
+        Key:        key,
+        Category:   category,
+        Message:    message,
+        HTTPStatus: category.Status(),
+        LogLevel:   category.Level(),
+        Socket:     sendEvent,
+        RetrySend:  SendNone,
+        Retryable:  false,
+    }
+}
+```
 
-`NewRegistry` returns an error when any of these are true:
+The policies are real strings. An empty string is not a policy. `Validate` rejects it.
 
-- the code fails the format above
-- the category is not one of the constants
-- the message is empty
-- the HTTP status is outside 400–599
-- the log level is not `debug`, `info`, `warn`, or `error`
-- the code is duplicated inside the slice
-- `Socket` is not empty, `close`, or `event_close`
-- a close policy has no close code in 4000–4999
-- a close code is set on the default (open) policy
+```go
+const (
+    sendEvent        SocketPolicy = "event"       // unexported default
+    CloseWithoutEvent  SocketPolicy = "close"
+    CloseWithEvent     SocketPolicy = "event_close"
+)
 
-`MustLoad` panics when `NewRegistry` returns an error. The registry map is not modified after `NewRegistry` returns. `SetDefault` publishes it. `Lookup` and `Codes` read that pointer. `Validate` checks a slice without writing a registry.
+const (
+    SendNone            RetrySend = "none"
+    SendServerOnly      RetrySend = "server"
+    SendClientAndServer RetrySend = "client_server"
+)
+```
 
-Unknown errors use `Fallback()`:
+Setters return a copy:
 
-| Field | Value |
-|---|---|
-| Code | `internal.unexpected_error` |
-| Category | `INTERNAL` |
-| Message | `An unexpected error occurred` |
-| HTTP status | 500 |
-| Log level | error |
-| ShouldAlert | true |
+```go
+func (d Definition) SetRetryable(policy RetrySend) Definition {
+    switch policy {
+    case SendNone, SendServerOnly, SendClientAndServer:
+    default:
+        panic("errcore: invalid retry policy " + string(policy))
+    }
+    d.RetrySend = policy
+    d.Retryable = policy != SendNone
+    return d
+}
 
-If that code has been registered, `Fallback` uses the registered definition. The hardcoded row above is what the engine returns before registration.
+func (d Definition) CloseSocket(policy SocketPolicy) Definition {
+    if policy != CloseWithoutEvent && policy != CloseWithEvent {
+        panic("errcore: CloseSocket requires a closing policy")
+    }
+    d.Socket = policy
+    d.CloseCode = WSCloseCode(d.HTTPStatus)
+    return d
+}
 
-## Application error
+func WSCloseCode(httpStatus int) int {
+    return 4000 + httpStatus
+}
+```
+
+- `OverrideLogLevel` replaces the level the category bound
+- `WithAlert` sets `ShouldAlert`. The flag is written on the log line
+- `SetRetryable` chooses where retry fields are written. `SendServerOnly` writes them on the log line. `SendClientAndServer` writes them on the log line and in the client JSON. `Retryable` is true for every policy other than `SendNone`
+- `RetryAfterMillis` sets a fixed wait in milliseconds. A negative value is stored as zero. A positive value replaces the wait taken from a limiter
+- `CloseSocket` requires `CloseWithoutEvent` or `CloseWithEvent`. It sets `CloseCode` to `4000 + HTTP status`. A 401 definition closes with `4401`
+
+One definition that closes the socket, and one that tells the client to retry:
+
+```go
+errcore.Def(code, key, authCategory, "Invalid token").CloseSocket(errcore.CloseWithoutEvent)
+
+errcore.Def(code, key, rateLimitCategory, "Rate limit exceeded").
+    SetRetryable(errcore.SendClientAndServer)
+```
+
+`Validate` rejects a definition whose `Retryable` flag disagrees with `RetrySend`, an empty socket policy, a close code without a closing policy, a protocol close code outside `4000`–`4999`, a status that does not match the category, an empty message, a bad key, or a code outside `10000`–`19999`.
+
+### Registry
+
+The registry is an immutable map from key to definition. `NewRegistry` validates and returns one. `SetDefault` publishes it for the process. `Lookup`, `New`, `Wrap`, `Classify`, and `Fallback` read that registry. Later calls do not mutate the map.
+
+```go
+type Registry struct {
+    byKey map[Key]Definition
+}
+
+func (r *Registry) Lookup(key Key) (Definition, bool) {
+    if r == nil {
+        return Definition{}, false
+    }
+    def, ok := r.byKey[key]
+    return def, ok
+}
+```
+
+`MustRegisterCategories` installs the only categories `MustLoad` accepts. A definition whose category value is not exactly one of those values panics at load. The match includes the rate-limit flag.
+
+```go
+func RegisteredCategory(c Category) bool {
+    table := categorySet.Load()
+    if table == nil {
+        return false
+    }
+    got, ok := table.byName[c.name]
+    return ok && got == c
+}
+```
+
+### Error and client message
+
+`*errcore.Error` is the value handlers return.
 
 ```go
 type Error struct {
     Code     Code
+    Key      Key
     Category Category
-    Message  string // registry message copied at construction
+    Message  string
     Cause    error
     Metadata map[string]any
-    detail   string // unexported, logs only
+
+    detail     string
+    op         Operation
+    retryAfter int
+}
+
+type Operation struct {
+    RequestID         string
+    TraceID           string
+    UserID            int64
+    HasUserID         bool
+    ConversationID    int64
+    HasConversationID bool
+    ConnectionID      string
+    Method            string
+    Path              string
+    Frames            []string
 }
 ```
 
-Behavior:
-
-- `Error()` is an internal description. It includes the code, the registry message, the internal detail, and `Cause.Error()`. Logs may use it. Clients must not.
-- `Unwrap()` returns `Cause`, so `errors.Is` and `errors.As` walk the chain.
-- `Is` matches another `*Error` with the same non-empty code. `errors.Is(err, errcore.New(ctx, errs.UserNotFound))` is true for any wrap of that code.
-- `WithMetadata` returns a copy. The receiver is unchanged. Empty keys are dropped.
-- Construction copies request, trace, user, conversation, and connection ids from `ctx`. A nil context records nothing. The `context.Context` value is not stored. `classify.Log` prefers those ids and fills gaps from the context passed at log time.
-
-Constructors live on `errcore`. Codes live on `errs`.
+`Message` is the registry text captured at construction. `detail` is an internal note. It is included in `Error()` so a log can show it. It is never copied into the client JSON. `Cause` stays on the unwrap chain for `errors.Is` and `errors.As`. Its text is logged. It is not a client field.
 
 ```go
-func New(ctx context.Context, code Code) *Error
-func Wrap(ctx context.Context, code Code, cause error) *Error
-func WrapWithMessage(ctx context.Context, code Code, cause error, detail string) *Error
+func (e *Error) Error() string {
+    if e == nil {
+        return ""
+    }
+    msg := string(e.Key)
+    if e.Message != "" {
+        msg += ": " + e.Message
+    }
+    if e.detail != "" {
+        msg += ": " + e.detail
+    }
+    if e.Cause != nil {
+        msg += ": " + e.Cause.Error()
+    }
+    return msg
+}
+
+func (e *Error) Unwrap() error {
+    if e == nil {
+        return nil
+    }
+    return e.Cause
+}
 ```
 
-`New` and `Wrap` copy the category and the public message from the registry. An unknown code still produces an `*Error` with category `INTERNAL` and an empty message. `Classify` then hides it behind `internal.unexpected_error`. When `errcore.Debug` is on, they also record a short caller stack.
+`Error()` returns `key: message: detail: cause` with empty parts omitted. That string is for logs. Client responses use the registry message.
 
-`WrapWithMessage` stores `detail` for logs. It does not change the client message. Passing `err.Error()` here cannot leak that string to a client.
+### Classification
 
-There is no package-level mutable sentinel. Each call returns a new value.
-
-## Catalog
-
-Severity defaults used by the current definitions:
-
-| Situation | HTTP | Log level |
-|---|---|---|
-| Validation | 400 | info |
-| Not found | 404 | info |
-| Conflict | 409 | info |
-| Invalid credentials, unauthorized, expired or invalid token | 401 | warn |
-| Forbidden, access denied, disabled account | 403 | warn |
-| Rate limit | 429 | warn |
-| Database failure, `message.send_failed` | 500 | error |
-| External service unavailable, too many WebSocket connections | 503 | error for the external code, warn for `websocket.connection_limit` |
-| Unexpected error, recovered panic | 500 | error |
-
-`Retryable` is set on `rate_limit.exceeded`, `database.connection_failed`, `external.service_unavailable`, and `websocket.connection_limit`.
-
-`ShouldAlert` is set on `database.connection_failed`, `internal.unexpected_error`, and `internal.panic_recovered`. Nothing sends an alert yet. The flag is stored so a later hook can.
-
-| Constant | Code | Category | Message |
-|---|---|---|---|
-| `UserNotFound` | `user.not_found` | `NOT_FOUND` | User not found |
-| `UserAlreadyExists` | `user.already_exists` | `CONFLICT` | User already exists |
-| `UserInvalidCredentials` | `user.invalid_credentials` | `AUTHENTICATION` | Invalid credentials |
-| `UserAccountDisabled` | `user.account_disabled` | `AUTHORIZATION` | Account is disabled |
-| `AuthUnauthorized` | `auth.unauthorized` | `AUTHENTICATION` | Authentication required |
-| `AuthForbidden` | `auth.forbidden` | `AUTHORIZATION` | You do not have permission |
-| `AuthTokenExpired` | `auth.token_expired` | `AUTHENTICATION` | Token has expired |
-| `AuthInvalidToken` | `auth.invalid_token` | `AUTHENTICATION` | Invalid token |
-| `FriendNotFound` | `friend.not_found` | `NOT_FOUND` | Friend not found |
-| `FriendAlreadyExists` | `friend.already_exists` | `CONFLICT` | Friend already exists |
-| `FriendAccessDenied` | `friend.access_denied` | `AUTHORIZATION` | Access denied |
-| `BlockNotFound` | `block.not_found` | `NOT_FOUND` | Block not found |
-| `BlockAlreadyExists` | `block.already_exists` | `CONFLICT` | Block already exists |
-| `BlockAccessDenied` | `block.access_denied` | `AUTHORIZATION` | Access denied |
-| `FileNotFound` | `file.not_found` | `NOT_FOUND` | File not found |
-| `FileAlreadyExists` | `file.already_exists` | `CONFLICT` | File already exists |
-| `FileAccessDenied` | `file.access_denied` | `AUTHORIZATION` | Access denied |
-| `ConversationNotFound` | `conversation.not_found` | `NOT_FOUND` | Conversation not found |
-| `ConversationAlreadyExists` | `conversation.already_exists` | `CONFLICT` | Conversation already exists |
-| `ConversationAccessDenied` | `conversation.access_denied` | `AUTHORIZATION` | Access denied |
-| `MemberNotFound` | `member.not_found` | `NOT_FOUND` | Member not found |
-| `MemberAlreadyExists` | `member.already_exists` | `CONFLICT` | Member already exists |
-| `MemberAccessDenied` | `member.access_denied` | `AUTHORIZATION` | Access denied |
-| `MessageNotFound` | `message.not_found` | `NOT_FOUND` | Message not found |
-| `MessageSendFailed` | `message.send_failed` | `INTERNAL` | Unable to send message |
-| `MessageInvalidContent` | `message.invalid_content` | `VALIDATION` | Invalid message content |
-| `MessageAccessDenied` | `message.access_denied` | `AUTHORIZATION` | Access denied |
-| `ReactionNotFound` | `reaction.not_found` | `NOT_FOUND` | Reaction not found |
-| `ReactionAlreadyExists` | `reaction.already_exists` | `CONFLICT` | Reaction already exists |
-| `ReactionAccessDenied` | `reaction.access_denied` | `AUTHORIZATION` | Access denied |
-| `InviteNotFound` | `invite.not_found` | `NOT_FOUND` | Invite not found |
-| `InviteAlreadyExists` | `invite.already_exists` | `CONFLICT` | Invite already exists |
-| `InviteAccessDenied` | `invite.access_denied` | `AUTHORIZATION` | Access denied |
-| `WebsocketMethodNotFound` | `websocket.method_not_found` | `NOT_FOUND` | Unknown method |
-| `WebsocketInvalidMessage` | `websocket.invalid_message` | `VALIDATION` | Invalid message |
-| `WebsocketConnectionLimit` | `websocket.connection_limit` | `EXTERNAL` | Too many connections |
-| `ValidationInvalidInput` | `validation.invalid_input` | `VALIDATION` | Invalid input |
-| `ValidationMissingField` | `validation.missing_field` | `VALIDATION` | A required field is missing |
-| `RateLimitExceeded` | `rate_limit.exceeded` | `RATE_LIMIT` | Rate limit exceeded |
-| `DatabaseQueryFailed` | `database.query_failed` | `DATABASE` | A database operation failed |
-| `DatabaseConnectionFailed` | `database.connection_failed` | `DATABASE` | The database is unavailable |
-| `ExternalServiceUnavailable` | `external.service_unavailable` | `EXTERNAL` | The service is temporarily unavailable |
-| `InternalUnexpectedError` | `internal.unexpected_error` | `INTERNAL` | An unexpected error occurred |
-| `InternalPanicRecovered` | `internal.panic_recovered` | `INTERNAL` | An unexpected error occurred |
-
-Login failure is `user.invalid_credentials`. There is no `auth.invalid_credentials`.
-
-`websocket.method_not_found`, `websocket.invalid_message`, and `websocket.connection_limit` keep the connection open. `websocket.connection_limit` is HTTP 503, log warn, and retryable. It is the only warn-level 503.
-
-Socket close, code `4001`, is limited to `user.invalid_credentials`, `auth.unauthorized`, `auth.token_expired`, and `auth.invalid_token`. Not-found, validation, and authorization codes stay open. No catalog code uses `event_close`.
-
-Domain files: `user.go`, `auth.go`, `friend.go`, `block.go`, `file.go`, `conversation.go`, `member.go`, `message.go`, `reaction.go`, `invite.go`, `validation.go`, `platform.go`, `websocket.go`, `internal.go`. Codes live in `code.go`. Shared helpers live in `def.go`.
-
-## Classification
+`classify.Classify` turns any `error` into one struct the transports share. `Classify` does not log and does not write a response. The caller does that.
 
 ```go
-func Classify(err error) Classification
+type Classification struct {
+    Code       errcore.Code
+    Key        errcore.Key
+    Category   errcore.Category
+    Message    string
+    HTTPStatus int
+
+    LogLevel     errcore.LogLevel
+    ShouldLog    bool
+    ShouldAlert  bool
+    Retryable    bool
+    RetrySend    errcore.RetrySend
+    RetryAfterMs int
+
+    Socket    errcore.SocketPolicy
+    CloseCode int
+
+    Cause     error
+    Metadata  map[string]any
+    Stack     string
+    Operation errcore.Operation
+}
 ```
 
-`Classification` carries the public code, category, message, and HTTP status, plus log level, `ShouldLog`, `ShouldAlert`, `Retryable`, the original `Cause`, metadata, and an optional stack string.
+`Message` is safe for clients. `Cause`, `Metadata`, and `Stack` are for logs. `Socket` and `CloseCode` are copied from the definition. Classify does not open or close a connection.
 
-Rules, in order:
+A nil error becomes a zero classification with `ShouldLog` false. `classify.Log` writes nothing for it.
 
-1. `nil` returns the zero value. `ShouldLog` is false. Callers must not write a response for it.
-2. `errors.As` finds a `*errors.Error` anywhere in the chain.
-3. A registered code uses that definition's message, status, level, retry flag, and alert flag. The public message is the registry message, never `err.Error()` and never the unexported detail.
-4. A plain error, or an `*errors.Error` whose code was never registered, becomes `internal.unexpected_error`. The original error stays on `Cause` for logs. An unregistered code is also stored as metadata `unregistered_code`.
-5. Metadata is placed on the classification. When `classify.SetMetadataRedactor` is set, that function's return value is what gets stored. A nil redactor leaves the map unchanged.
-6. `Stack` is empty unless recovery sets it. It is log-only.
+### What is internal, what is public
 
-`MetricKey(transport)` returns `code`, `category`, and `transport`. Those are the only fields safe to use as Prometheus labels later. User IDs, request IDs, conversation IDs, connection IDs, and raw messages are excluded. Prometheus is not a dependency.
+The only object a client receives is `PublicError`.
 
-## Logging
+```go
+type PublicError struct {
+    Code         int      `json:"code"`
+    Key          string   `json:"key"`
+    Message      string   `json:"message"`
+    Stack        []string `json:"stack,omitempty"`
+    Retryable    bool     `json:"retryable,omitempty"`
+    RetryAfterMs int      `json:"retry_after_ms,omitempty"`
+}
 
-`classify.Log` writes one structured event through `logger.Logger` when `ShouldLog` is true and the logger level allows the event. Zerolog is the current implementation of that interface and is imported only by `internal/packages/logger`.
+type HTTPBody struct {
+    Error PublicError `json:"error"`
+}
 
-Fields, when present:
+type Event struct {
+    Type  string      `json:"type"`
+    Error PublicError `json:"error"`
+}
+```
 
-| Field | Source |
-|---|---|
-| `error_code` | classification code |
-| `error_category` | classification category |
-| `error` | original cause, via the logger `Err` field |
-| `request_id` | context |
-| `trace_id` | context |
-| `user_id` | context |
-| `conversation_id` | context |
-| `connection_id` | context |
-| `component` | caller, such as `http`, `gin`, or `websocket` |
-| `transport` | `http` or `websocket` |
-| `metadata` | one object, after `SetMetadataRedactor` when one is installed |
-| `stack` | recovered panic only |
-| `alert` | `ShouldAlert` |
-| `retryable` | definition flag |
+Internal, server only:
 
-The event message is `error`.
-
-On a WebSocket method, `websocket.Access` also writes one `websocket request` line after the handler returns. That line is the access log. The error event above is written once by `errorOutbound`, unless `websocket.Recovery` already logged the panic and marked the error. A recovered handler panic is therefore not logged a second time as `error`.
-
-Context keys live on the engine (`WithRequestID`, `RequestID`, and the same pair for trace ID, user ID, conversation ID, and connection ID). `New` and `Wrap` copy those ids onto the error. `classify.Log` prefers that copy and fills any missing id from the context passed at log time. Empty strings are not stored. Integer IDs are stored even when zero if `WithUserID` or `WithConversationID` is called. WebSocket panic recovery treats user ID `0` and conversation ID `0` as absent and does not call those setters.
-
-Metadata is one log object. Its keys are never promoted to logger field names. Nothing in the package censors those keys. `classify.SetMetadataRedactor` installs a function for the process. `Classify` and `Log` both call it, so the function may run twice for one error. Nil clears it and leaves the map unchanged. The cause string, `detail`, `Error()`, the stack, and the client message are not passed through that function. Client responses do not include metadata.
-
-Who logs:
-
-- `transport.AbortWithError` logs once, then writes.
-- `middleware.Errors` logs only a leftover `c.Errors` entry, by calling `transport.AbortWithError`, when the body has not been written and `AbortWithError` has not already handled the request.
-- `transport.WriteHTTPError` does not log. Panic recovery logs first, then calls it.
-- A second `AbortWithError` on the same request does not log again and does not replace a written body.
-
-Validation and not-found stay at info. Authentication and authorization stay at warn. Database, external, and internal failures are error. A disabled logger level drops the event.
-
-## Public responses
-
-Clients receive only `code` and `message` from a registered definition.
-
-They never receive:
-
-- stack traces, except when `APP_DEBUG=true`, which adds a `stack` array for local debugging
-- `Cause` or `err.Error()`
-- SQL, driver text, or connection strings
-- file paths
-- passwords, tokens, or message bodies
+- the Go cause, including driver text
+- `detail`
+- metadata, after the redactor
 - the panic value
+- the Go stack on the log line
+- request id, trace id, user id, conversation id, connection id
+- category name, log level, alert flag
 
-### HTTP
+Public, client JSON:
+
+- `code` (number)
+- `key` (string)
+- `message` (registry text)
+- `stack`, only when `SetDebug(true)` is on at response time
+- `retryable` and `retry_after_ms`, only when the definition uses `SendClientAndServer`
+
+`Public` is the function that drops everything else:
+
+```go
+func Public(class classify.Classification) PublicError {
+    class = prepare(class)
+    out := PublicError{Code: int(class.Code), Key: string(class.Key), Message: class.Message}
+    if class.RetrySend == errcore.SendClientAndServer {
+        out.Retryable = class.Retryable
+        if class.RetryAfterMs > 0 {
+            out.RetryAfterMs = class.RetryAfterMs
+        }
+    }
+    if !errcore.Debug() {
+        return out
+    }
+    if class.Stack != "" {
+        out.Stack = splitStack(class.Stack)
+        return out
+    }
+    if len(class.Operation.Frames) > 0 {
+        out.Stack = class.Operation.Frames
+    }
+    return out
+}
+```
+
+## Components
+
+### errcore
+
+Types and constructors live in the root package. Each constructor calls `build`.
+
+```go
+func New(ctx context.Context, key Key) *Error {
+    return build(ctx, key, nil, "")
+}
+
+func Wrap(ctx context.Context, key Key, cause error) *Error {
+    return build(ctx, key, cause, "")
+}
+
+func WrapWithMessage(ctx context.Context, key Key, cause error, detail string) *Error {
+    return build(ctx, key, cause, detail)
+}
+```
+
+`WithMetadata` returns a copy that merges log fields. An empty key is skipped. The receiver is unchanged. `WithRetryAfter` returns a copy with a computed wait in milliseconds. A non-positive wait returns the same pointer.
+
+```go
+func (e *Error) WithRetryAfter(ms int) *Error {
+    if e == nil || ms <= 0 {
+        return e
+    }
+    cp := *e
+    cp.retryAfter = ms
+    return &cp
+}
+```
+
+`Operation()` returns the ids copied at construction, and caller frames when debug was on at construction.
+
+Context helpers store those ids. An empty string is not stored. A nil context is treated as `context.Background` on the `With*` side and as missing on the getter side. The context value itself is not stored on the error.
+
+```go
+func WithRequestID(ctx context.Context, id string) context.Context {
+    return withString(ctx, keyRequestID, id)
+}
+
+func withString(ctx context.Context, k ctxKey, id string) context.Context {
+    if ctx == nil {
+        ctx = context.Background()
+    }
+    if id == "" {
+        return ctx
+    }
+    return context.WithValue(ctx, k, id)
+}
+
+func WithUserID(ctx context.Context, id int64) context.Context {
+    return withInt(ctx, keyUserID, id)
+}
+```
+
+The same pair exists for trace id, conversation id, connection id, method, and path. `UserID` of `0` is stored. `HasUserID` is then true. A missing user id and a stored `0` are different.
+
+Startup is `MustRegisterCategories`, `MustLoad`, `SetDebug`, and `classify.Redact` or `classify.SetMetadataRedactor`. `Debug` reports the flag. `Keys` and `Definitions` read the process registry. `Definitions` returns a copy.
+
+### classify
+
+`Classify(err)` reads the process registry and the redactor. The four branches are the whole function:
+
+```go
+func Classify(err error) Classification {
+    if err == nil {
+        return Classification{}
+    }
+    var app *errcore.Error
+    if !stderrors.As(err, &app) || app == nil {
+        return fromDefinition(errcore.Fallback(), err, nil, errcore.Operation{})
+    }
+    op := app.Operation()
+    def, ok := errcore.Lookup(app.Key)
+    if !ok {
+        meta := applyMetadataRedactor(app.Metadata)
+        out := make(map[string]any, len(meta)+1)
+        for k, v := range meta {
+            out[k] = v
+        }
+        out["unregistered_code"] = string(app.Key)
+        return fromDefinition(errcore.Fallback(), err, out, op)
+    }
+    return fromDefinition(def, err, applyMetadataRedactor(app.Metadata), op)
+}
+```
+
+`fromDefinition` copies the contract onto the classification and sets `ShouldLog` because `Classify` is only called with a non-nil error. The wait is resolved here:
+
+```go
+func retryAfter(def errcore.Definition, cause error) int {
+    if def.RetrySend == errcore.SendNone {
+        return 0
+    }
+    if def.RetryAfter > 0 {
+        return def.RetryAfter
+    }
+    if !def.Category.HasRateLimit() {
+        return 0
+    }
+    var app *errcore.Error
+    if !stderrors.As(cause, &app) || app == nil {
+        return 0
+    }
+    return app.RetryAfter()
+}
+```
+
+`Log(log, class, ctx, scope)` writes one structured line. A nil logger writes nothing. A disabled level writes nothing. `Classify` does not call `Log`.
+
+Field order for ids and routes:
+
+1. the operation snapshot captured when the error was built
+2. the same fields on `ctx`, when the snapshot is empty
+3. `scope.Method` and `scope.Path`, which replace both
+
+```go
+type Scope struct {
+    Transport string
+    Component string
+    Method    string
+    Path      string
+}
+```
+
+`scope.Transport` and `scope.Component` come only from the scope. `component` is omitted when it is empty or equal to `transport`. The writes that implement that order:
+
+```go
+if id := firstString(class.Operation.RequestID, requestID(ctx)); id != "" {
+    ev.Str("request_id", id)
+}
+if class.Operation.HasUserID {
+    ev.Int64("user_id", class.Operation.UserID)
+} else if id, ok := userID(ctx); ok {
+    ev.Int64("user_id", id)
+}
+if scope.Component != "" && scope.Component != scope.Transport {
+    ev.Str("component", scope.Component)
+}
+if method := firstString(scope.Method, firstString(class.Operation.Method, methodOf(ctx))); method != "" {
+    ev.Str("method", method)
+}
+```
+
+`firstString` returns the first non-empty argument. That is why a method on `Scope` replaces the method stored on the operation.
+
+`Redact(keys...)` installs a process redactor that replaces those metadata keys with `"[redacted]"` before classify stores them and again before log writes them. `Redact()` with no keys clears it. `SetMetadataRedactor` installs a custom function. Nil clears it.
+
+```go
+func Redact(keys ...string) {
+    set := make(map[string]struct{}, len(keys))
+    for _, key := range keys {
+        if key == "" {
+            continue
+        }
+        set[key] = struct{}{}
+    }
+    if len(set) == 0 {
+        SetMetadataRedactor(nil)
+        return
+    }
+    SetMetadataRedactor(func(meta map[string]any) map[string]any {
+        if len(meta) == 0 {
+            return meta
+        }
+        out := maps.Clone(meta)
+        for key := range set {
+            if _, ok := out[key]; ok {
+                out[key] = "[redacted]"
+            }
+        }
+        return out
+    })
+}
+```
+
+`MetricKey(transport)` returns the key string, the category name, and the transport. It omits user, request, and conversation ids so a counter stays low-cardinality. Nothing in this package increments a counter.
+
+### transport
+
+`prepare` runs inside `Public`. An empty code, key, message, or an HTTP status outside 400–599 is replaced from `Fallback`. `Classify` already fills these. `prepare` is the last guard before a body is written.
+
+```go
+func prepare(class classify.Classification) classify.Classification {
+    fb := errcore.Fallback()
+    if class.Code == 0 {
+        class.Code = fb.Code
+    }
+    if class.Key == "" {
+        class.Key = fb.Key
+    }
+    if class.Message == "" {
+        class.Message = fb.Message
+    }
+    if class.HTTPStatus < 400 || class.HTTPStatus > 599 {
+        class.HTTPStatus = fb.HTTPStatus
+    }
+    return class
+}
+
+func HTTPBodyFrom(class classify.Classification) HTTPBody {
+    return HTTPBody{Error: Public(class)}
+}
+
+func EventFrom(class classify.Classification) Event {
+    return Event{Type: EventTypeError, Error: Public(class)}
+}
+```
+
+HTTP. `AbortWithError` classifies, logs once through the logger argument, writes the JSON body, and aborts. A nil logger writes no line. A second call on the same request does not log again and does not replace a written body.
+
+```go
+func AbortWithError(c *gin.Context, log logger.Logger, err error) {
+    if c == nil || err == nil {
+        return
+    }
+    class := classify.Classify(err)
+    if !isHandled(c) {
+        markHandled(c)
+        classify.Log(log, class, requestContext(c), httpScope(c))
+    }
+    WriteHTTPError(c, class)
+}
+
+func WriteHTTPError(c *gin.Context, class classify.Classification) {
+    if c == nil {
+        return
+    }
+    if c.Writer.Written() {
+        c.Abort()
+        return
+    }
+    class = prepare(class)
+    c.AbortWithStatusJSON(class.HTTPStatus, HTTPBodyFrom(class))
+}
+```
+
+`WriteHTTPError` does not log. Recovery uses it after the panic line is already written. The scope `AbortWithError` passes is the request method and path, so those replace the method and path on the operation:
+
+```go
+func httpScope(c *gin.Context) classify.Scope {
+    scope := classify.Scope{Transport: "http", Component: "http"}
+    if c == nil || c.Request == nil {
+        return scope
+    }
+    scope.Method = c.Request.Method
+    if c.Request.URL != nil {
+        scope.Path = c.Request.URL.Path
+    }
+    return scope
+}
+```
+
+WebSocket. The caller is the only goroutine writing data frames. This package does not take a write lock. `Respond` applies the socket policy:
+
+```go
+func Respond(conn *websocket.Conn, class classify.Classification) error {
+    if conn == nil {
+        return stderrors.New("transport: nil connection")
+    }
+    switch class.Socket {
+    case errcore.CloseWithoutEvent:
+        decision, _ := CloseDecision(class)
+        return WriteClose(conn, decision.Code, decision.Reason)
+    case errcore.CloseWithEvent:
+        if err := WriteEvent(conn, class); err != nil {
+            return err
+        }
+        decision, _ := CloseDecision(class)
+        return WriteClose(conn, decision.Code, decision.Reason)
+    default:
+        return WriteEvent(conn, class)
+    }
+}
+```
+
+`WriteEvent` returns a write error and does not write again. `CloseConn` sends a close frame when the policy closes. `WriteControl` is safe while another goroutine writes data frames. A policy that keeps the socket open returns an error and writes nothing.
+
+`WriteClose` requires a code in `4000`–`4999`. The reason is truncated to 123 bytes on a UTF-8 boundary. An empty reason becomes `Fallback().Message`.
+
+```go
+const CloseCodePanic = 4000
+```
+
+`CloseCodePanic` is the close code for a recovered panic. `WSCloseCode` never returns it, because `4000 + status` for a real HTTP status is `4400` or higher.
+
+### recovery
+
+`report` is the shared panic path. It wraps the value as `internal.panic_recovered`, classifies it, stores the Go stack on the classification, and logs once.
+
+```go
+func report(log logger.Logger, value any, stack []byte, ctx context.Context, scope classify.Scope) classify.Classification {
+    err := errcore.Wrap(ctx, errcore.InternalPanicRecoveredKey, panicCause(value))
+    class := classify.Classify(err)
+    class.Stack = string(stack)
+    classify.Log(log, class, ctx, scope)
+    return class
+}
+
+func panicCause(value any) error {
+    if err, ok := value.(error); ok && err != nil {
+        return err
+    }
+    return fmt.Errorf("%v", value)
+}
+```
+
+`Gin(log)` is Gin's recovery middleware with Gin's own logger disabled. The panic is logged once through `log`, then `WriteHTTPError` writes the public body. A body that was already written is left unchanged.
+
+```go
+func Gin(log logger.Logger) gin.HandlerFunc {
+    return gin.CustomRecoveryWithWriter(nil, func(c *gin.Context, recovered any) {
+        class := report(log, recovered, debug.Stack(), requestContext(c), classify.Scope{
+            Transport: "http",
+            Component: "gin",
+            Method:    method,
+            Path:      path,
+        })
+        if c.Writer.Written() {
+            c.Abort()
+            return
+        }
+        transport.WriteHTTPError(c, class)
+    })
+}
+```
+
+`Do` runs `fn` on the caller goroutine and recovers a panic there. `Go` does the same in a new goroutine. A nil `fn` returns immediately. When `conn` is set, a close frame is sent with `WriteClose` and `CloseCodePanic`, so it does not share the data-frame writer. A nil `conn` is only logged. The close reason is `class.Message`, the registry text, which does not include the panic value.
+
+```go
+func Do(log logger.Logger, conn *websocket.Conn, cc ConnContext, fn func()) {
+    if fn == nil {
+        return
+    }
+    defer func() {
+        value := recover()
+        if value == nil {
+            return
+        }
+        class := report(log, value, debug.Stack(), cc.context(), classify.Scope{
+            Transport: "websocket",
+            Component: "websocket",
+        })
+        if conn == nil {
+            return
+        }
+        if err := transport.WriteClose(conn, transport.CloseCodePanic, class.Message); err != nil && log != nil {
+            log.WithLevel(logger.Error).Err(err).Str("connection_id", cc.ConnectionID).Msg("websocket close after panic failed")
+        }
+    }()
+    fn()
+}
+```
+
+`ConnContext.context` copies the connection ids. A zero user id or conversation id is left unset.
+
+## Flow
+
+### 1. Startup installs the contract
+
+The process has one registry, one category set, one debug flag, and one metadata redactor. Call these before the server accepts traffic.
+
+```go
+errcore.MustRegisterCategories(categories...)
+errcore.MustLoad(catalogs...)
+errcore.SetDebug(debug)
+classify.Redact("password", "token")
+```
+
+1. `MustRegisterCategories` stores the category values definitions may use.
+   1. An empty list panics.
+   2. A duplicate name panics.
+   3. A name that is not uppercase words and underscores panics.
+   4. A status outside 400–599 panics.
+   5. A log level other than `debug`, `info`, `warn`, or `error` panics.
+2. `MustLoad` reads each catalog struct and installs the registry.
+   1. A nil catalog, a nil pointer, or a value that is not a struct panics.
+   2. An anonymous struct panics because it has no name. The name is the struct type name in lower case, and it is used only to reject a duplicate catalog. It is not sent to clients or logs.
+   3. Every exported method must be `func() Definition`. Any other signature panics with the method name. A catalog with no such methods panics.
+
+```go
+for i := 0; i < typ.NumMethod(); i++ {
+    method := typ.Method(i)
+    bound := v.Method(i)
+    bt := bound.Type()
+    if bt.NumIn() != 0 || bt.NumOut() != 1 || bt.Out(0) != defType {
+        panic(fmt.Sprintf("errcore: catalog %s method %s must be func() Definition", name, method.Name))
+    }
+    defs = append(defs, bound.Call(nil)[0].Interface().(Definition))
+}
+```
+
+   4. Each definition's category must be one of the values from step 1. A lookalike built with `NewCategory` that was not registered panics.
+   5. `NewRegistry` validates keys, codes, messages, status, socket policy, and retry policy. A duplicate key or a duplicate numeric code panics.
+   6. `SetDefault` panics when `internal.unexpected_error` or `internal.panic_recovered` is absent. The check is the function at the top of this guide.
+3. `SetDebug` records whether client responses may include a stack. The flag is process-wide. Frames are captured at `New` / `Wrap` only when the flag is already true.
+
+```go
+func SetDebug(on bool) {
+    debugOn.Store(on)
+}
+```
+
+4. `classify.Redact` or `SetMetadataRedactor` installs the metadata rewrite. Skip the call when no key needs rewriting.
+
+### 2. A call site builds an error
+
+```go
+ctx = errcore.WithRequestID(ctx, requestID)
+err := errcore.WrapWithMessage(ctx, key, cause, "SELECT id FROM users").
+    WithMetadata(map[string]any{"table": "users"})
+```
+
+`build` is what `New`, `Wrap`, and `WrapWithMessage` share:
+
+```go
+func build(ctx context.Context, key Key, cause error, detail string) *Error {
+    e := &Error{
+        Key:    key,
+        Cause:  cause,
+        detail: detail,
+        op:     captureOperation(ctx),
+    }
+    if Debug() {
+        e.op.Frames = captureFrames()
+    }
+    if def, ok := Lookup(key); ok {
+        e.Code = def.Code
+        e.Category = def.Category
+        e.Message = def.Message
+    }
+    return e
+}
+```
+
+1. `captureOperation` copies request id, trace id, user id, conversation id, connection id, method, and path off `ctx`. The context is not retained. Cancelling `ctx` does not clear the snapshot.
+2. When `Debug()` is true, `build` appends up to 32 caller frames. Frames inside `runtime` and inside `errcore` are dropped. The file path is the path `runtime` reported.
+3. `Lookup` fills `Code`, `Category`, and `Message` when the key is registered.
+   1. A known key carries the registry message. `detail` and `cause` stay off that message. They stay on the `Error` value.
+   2. An unknown key still returns an `*Error`. The `if def, ok` branch is skipped, so `Code`, `Category`, and `Message` stay empty. The key, cause, detail, and operation are kept. `Classify` maps it to the fallback.
+4. `Error()` is the string logs use when they print the cause chain. It is not the HTTP or WebSocket body. The client body is `Public`.
+5. `WithMetadata` and `WithRetryAfter` return new values. Handlers can add a limiter wait without changing the definition's fixed wait.
+
+### 3. Classify resolves one public result
+
+`class := classify.Classify(err)`. The function is in the classify section above. Each branch below is one path through it.
+
+#### 3.1 A nil error
+
+```go
+if err == nil {
+    return Classification{}
+}
+```
+
+`ShouldLog` is false. `Log` returns. Transports should not be called with it.
+
+#### 3.2 A known key
+
+`errors.As` finds the `*errcore.Error`, including when it is wrapped with `fmt.Errorf("%w")`. `Lookup` hits.
+
+```go
+return fromDefinition(def, err, applyMetadataRedactor(app.Metadata), op)
+```
+
+1. Code, key, category, message, HTTP status, log level, alert, retry policy, socket policy, and close code are copied from that definition.
+2. `ShouldLog` is set to true inside `fromDefinition`.
+3. Metadata is passed through the redactor. The map on the error is left as the caller built it.
+4. The operation snapshot is copied.
+5. The cause on the classification is the error passed to `Classify`, so the unwrap chain remains intact.
+6. `RetryAfterMs` comes from `retryAfter`:
+   1. `SendNone` yields `0`. A `WithRetryAfter` on the error is ignored.
+   2. A positive `RetryAfterMillis` on the definition wins over `WithRetryAfter`.
+   3. Otherwise a category with `WithRateLimit` uses `Error.RetryAfter`.
+   4. Otherwise the wait is `0`.
+
+#### 3.3 An unknown key
+
+The error is still an `*errcore.Error`, and `Lookup` misses.
+
+```go
+out["unregistered_code"] = string(app.Key)
+return fromDefinition(errcore.Fallback(), err, out, op)
+```
+
+1. The public fields come from `Fallback`, the registered `internal.unexpected_error` definition.
+2. Metadata keeps the redacted caller map and adds `unregistered_code` set to the key that missed.
+3. The operation snapshot is kept, so request ids captured at construction still reach the log.
+
+#### 3.4 A plain error
+
+A database error, `io.EOF`, or any value that is not an `*errcore.Error`.
+
+```go
+if !stderrors.As(err, &app) || app == nil {
+    return fromDefinition(errcore.Fallback(), err, nil, errcore.Operation{})
+}
+```
+
+1. The public fields come from `Fallback`.
+2. The cause on the classification is that plain error. Its text is logged and is not placed in `message`.
+3. The operation is empty. `Log` can still fill ids from the `ctx` argument.
+
+### 4. Log writes one server line
+
+`classify.Log(log, class, ctx, scope)`. The client never sees this line.
+
+```go
+func Log(log logger.Logger, class Classification, ctx context.Context, scope Scope) {
+    if !class.ShouldLog || log == nil {
+        return
+    }
+    ev := log.WithLevel(loggerLevel(class.LogLevel))
+    ev.Int64("error_code", int64(class.Code))
+    ev.Str("error_key", string(class.Key))
+    ev.Str("error_category", class.Category.Name())
+    if class.Cause != nil {
+        ev.Err(class.Cause)
+    }
+    // request_id, trace_id, user_id, conversation_id, connection_id
+    // transport, component, method, path
+    if meta := applyMetadataRedactor(class.Metadata); len(meta) > 0 {
+        ev.Interface("metadata", meta)
+    }
+    if class.Stack != "" {
+        ev.Str("stack", class.Stack)
+    }
+    ev.Bool("alert", class.ShouldAlert)
+    if class.RetrySend == errcore.SendServerOnly || class.RetrySend == errcore.SendClientAndServer {
+        ev.Bool("retryable", class.Retryable)
+        if class.RetryAfterMs > 0 {
+            ev.Int64("retry_after_ms", int64(class.RetryAfterMs))
+        }
+    }
+    ev.Msg("error")
+}
+```
+
+The line is skipped when `ShouldLog` is false, `log` is nil, or the logger's level is above the classification level. The message text is `error`. `ev.Err` writes the cause, which for an `*errcore.Error` is the `Error()` string: key, registry message, detail, and the wrapped cause.
+
+Fields, and when they are omitted:
+
+| Field | When it is written |
+| --- | --- |
+| `error_code` | always |
+| `error_key` | always |
+| `error_category` | always |
+| the cause (`Err`) | the classification has a cause |
+| `request_id` | operation, otherwise `ctx` |
+| `trace_id` | operation, otherwise `ctx` |
+| `user_id` | operation when `HasUserID`, otherwise `ctx` when a user id was stored |
+| `conversation_id` | operation when `HasConversationID`, otherwise `ctx` |
+| `connection_id` | operation, otherwise `ctx` |
+| `transport` | `scope.Transport` is non-empty |
+| `component` | `scope.Component` is non-empty and different from `transport` |
+| `method` | `scope.Method`, otherwise the operation, otherwise `ctx` |
+| `path` | `scope.Path`, otherwise the operation, otherwise `ctx` |
+| `metadata` | the redacted map is non-empty |
+| `stack` | `class.Stack` is non-empty. Panic recovery sets this. Caller frames from `SetDebug` are not copied onto the log line |
+| `alert` | always, true or false |
+| `retryable` | `RetrySend` is `SendServerOnly` or `SendClientAndServer` |
+| `retry_after_ms` | that same policy, and the wait is greater than 0 |
+
+`SendNone` writes neither retry field. That is the `if` around `ev.Bool("retryable", ...)`.
+
+### 5. HTTP writes the client body
+
+`transport.AbortWithError(c, log, err)` is the call a Gin handler or the error middleware uses. The function is in the transport section.
+
+1. `Classify` runs.
+2. When this request has not logged an error yet, the handled flag is set and `Log` runs with transport `http`, component `http`, and the request method and path. Those scope fields replace the method and path on the operation.
+3. A second `AbortWithError` on the same request finds the flag and does not log.
+4. `WriteHTTPError` runs.
+   1. A nil context returns.
+   2. A body that was already written is aborted and left unchanged. `c.Writer.Written()` is that check.
+   3. `prepare` fills any empty public field from `Fallback`.
+   4. The status is `class.HTTPStatus`.
+   5. The body is `HTTPBodyFrom`, which is `{"error": Public(class)}`.
+
+Client object for a database failure whose definition is code `10141`, key `database.query_failed`, HTTP 500, the default open-socket policy, and `SendNone`:
+
+```json
+{"error":{"code":10141,"key":"database.query_failed","message":"A database operation failed"}}
+```
+
+1. `retryable` and `retry_after_ms` are added only for `SendClientAndServer`. A zero wait omits `retry_after_ms`. Both come from the `if class.RetrySend == errcore.SendClientAndServer` branch in `Public`.
+2. `stack` is added only when `Debug()` is true.
+   1. A non-empty `class.Stack` is split into lines, at most 64. Panic recovery sets this.
+   2. Otherwise `Operation.Frames` are sent. Those frames exist only when debug was on at `New` or `Wrap`.
+3. Cause text, detail, metadata, category, and alert are absent because `PublicError` has no fields for them.
+
+`WriteHTTPError` is the same write without the log. Use it when the line was already written.
+
+### 6. WebSocket applies the socket policy
+
+`transport.Respond(conn, class)` switches on `class.Socket`. The switch is in the transport section.
+
+#### 6.1 Default, connection stays open
+
+`Def` selects this by setting `Socket` to the unexported `sendEvent`. Callers do not name it. The `default` branch of `Respond` writes one error event and leaves the connection open.
+
+```json
+{"type":"error","error":{"code":10141,"key":"database.query_failed","message":"A database operation failed"}}
+```
+
+The same public rules as HTTP apply: retry fields only for `SendClientAndServer`, stack only when debug is on. Both transports call `Public`.
+
+#### 6.2 CloseWithoutEvent
+
+`CloseSocket(CloseWithoutEvent)` selects this. `Respond` takes that branch: a close frame, and no error event.
+
+1. The code is `class.CloseCode`, set by `CloseSocket` to `4000 + HTTP status`. A 401 definition closes with `4401`.
+2. The reason is the public message, truncated to 123 bytes on a UTF-8 boundary.
+3. An empty reason is replaced with `Fallback().Message` inside `WriteClose`.
+
+#### 6.3 CloseWithEvent
+
+`CloseSocket(CloseWithEvent)` selects this. `Respond` writes the error event, then the close frame. A failed event write returns before the close. The close code and reason follow 6.2.
+
+#### 6.4 A failed write
+
+`WriteEvent` returns the writer error and does not write a second frame. `Respond` returns that error before the close frame when the event write fails. That is the `if err := WriteEvent` check in the `CloseWithEvent` branch.
+
+#### 6.5 Panic close
+
+A recovered panic on a socket uses `WriteClose(conn, transport.CloseCodePanic, class.Message)`. `CloseCodePanic` is `4000`. It is not `4000 + 500`. The reason is the registry message for `internal.panic_recovered`. The panic value is on the log line, because `report` stored it as the cause, and is not in the reason.
+
+### 7. A panic is recovered and then classified
+
+#### 7.1 HTTP
+
+`recovery.Gin(log)` is installed as middleware. The body of the recovery function is in the recovery section.
+
+1. Gin catches the panic. `CustomRecoveryWithWriter(nil, ...)` disables Gin's own logger, so the line is not duplicated.
+2. `report` wraps the value with `internal.panic_recovered`. An `error` panic stays the cause. Any other value is formatted with `%v` by `panicCause`.
+3. `Classify` loads that definition.
+4. The Go stack is stored on `class.Stack` and `Log` writes it. The log scope is transport `http`, component `gin`, plus the request method and path.
+5. When the response was already written, the body is left unchanged and the request is aborted.
+6. Otherwise `WriteHTTPError` writes the public JSON. The client message is the registry message. The panic text is not in that JSON, because `Public` copies `class.Message`, not the cause.
+7. When `Debug()` is on, the client `stack` is the Go stack from step 4, capped at 64 lines by `splitStack`.
+
+#### 7.2 WebSocket goroutines
+
+`recovery.Do` and `recovery.Go` wrap a read loop, a write loop, or a dispatch loop. `Do` is in the recovery section.
+
+1. A nil function returns before the `defer`.
+2. `recover` runs. A nil recover value means the function returned normally, and the `defer` returns.
+3. `report` classifies and logs with transport `websocket` and component `websocket`. `ConnContext` supplies request id, connection id, and, when non-zero, user id and conversation id.
+4. A nil connection stops there.
+5. Otherwise `WriteClose` sends code `4000` and the registry message. A close error is logged separately when `log` is non-nil. The caller may close the socket after `Do` returns. The close frame is sent first.
+
+Handler panics inside the websocket router use `websocket.Recovery`, which classifies `internal.panic_recovered`, logs it, and returns the error to the connection. That path sends an error event and keeps the socket open, because the panic definition keeps the default open-socket policy unless the catalog calls `CloseSocket`. It is separate from `recovery.Do`, which closes the socket when a pump goroutine panics.
+
+### 8. One failure, two views
+
+A handler hits a driver error and wraps a registered key whose category is HTTP 500, log level `error`, the default open-socket policy, and `SendNone`. The numbers below are that definition: code `10141`, key `database.query_failed`, message `A database operation failed`, category `DATABASE`.
+
+```go
+err := errcore.Wrap(ctx, key, errors.New("UNIQUE constraint failed: users.email"))
+```
+
+`build` fills `Message` from the registry and stores the driver error on `Cause`. `ctx` holds request id `req-1`. Debug is off at construction and at response time, so `e.op.Frames` stays nil. The logger writes one JSON line. The cause is the `error` field, produced by `ev.Err(class.Cause)`, which calls `Error()`. The line's message is `error`, from `ev.Msg("error")`.
 
 ```json
 {
-  "error": {
-    "code": "user.not_found",
-    "message": "User not found"
-  }
+  "level": "error",
+  "error_code": 10141,
+  "error_key": "database.query_failed",
+  "error_category": "DATABASE",
+  "error": "database.query_failed: A database operation failed: UNIQUE constraint failed: users.email",
+  "request_id": "req-1",
+  "transport": "http",
+  "method": "POST",
+  "path": "/v1/users",
+  "alert": false,
+  "message": "error"
 }
 ```
 
-Status comes from the classification. Content type is JSON. The Gin context is aborted.
+`detail` sits between the registry message and the driver text when `WrapWithMessage` was used, because `Error()` concatenates key, message, detail, then cause. `metadata` appears when `WithMetadata` was used, after the redactor. `retryable` is absent because the policy is `SendNone` and the `if` in `Log` skips both retry fields. `stack` is absent because this is not a panic, so `class.Stack` is empty, and caller frames are not copied onto that field.
 
-With `APP_DEBUG=true` the same object also contains `stack`. With `APP_DEBUG=false` that key is absent. The cause text is absent in both modes. WebSocket error events use the same object.
-
-`WriteHTTPError` leaves a response alone when `c.Writer.Written()` is already true, and still aborts. An empty code or a status outside 400–599 is replaced with the fallback before the body is written.
-
-Unknown error body:
+The client `error` object, on HTTP and on a WebSocket event, is `Public`:
 
 ```json
-{
-  "error": {
-    "code": "internal.unexpected_error",
-    "message": "An unexpected error occurred"
-  }
-}
+{"code":10141,"key":"database.query_failed","message":"A database operation failed"}
 ```
 
-Status 500.
+The driver text, the request id, and `alert` are absent. `PublicError` has no fields for them.
 
-Handler usage once routes exist:
+The same error with `SetDebug(true)` before `Wrap`, and still true when the body is written, adds `stack` to the client object. `build` captured `Operation.Frames`, and `Public` copies them when `class.Stack` is empty. The frames are caller locations. They do not include the driver string. The log line still has no `stack` field, because `Log` writes `class.Stack` only.
 
-```go
-if err != nil {
-    transport.AbortWithError(c, err)
-    return
-}
-```
+The same call with debug turned on only after `Wrap` sends no `stack`. Frames are captured at construction, inside `build`, and that call already returned.
 
-`c.Error(err)` without writing a body is also handled. The middleware uses the last attached error. Prefer `AbortWithError` and return, so the handler stops.
-
-### WebSocket
-
-Recoverable errors are one text frame. The connection stays open.
-
-```json
-{
-  "type": "error",
-  "error": {
-    "code": "message.send_failed",
-    "message": "Unable to send message"
-  }
-}
-```
-
-`Respond` reads the socket policy on the classification. The default sends the error event and leaves the connection open. `auth.forbidden` and other authorization errors use that default. `SocketClose` sends a close frame and no event. `user.invalid_credentials`, `auth.unauthorized`, `auth.token_expired`, and `auth.invalid_token` use `SocketClose` with code `4001`. `SocketEventClose` sends the event and then the close frame. The close reason is the public message, cut to 123 bytes on a UTF-8 boundary.
-
-`Respond` runs on the caller's goroutine. That caller must already be the only data-frame writer. This package does not take a write mutex. The live server uses it only before the pumps start, in `failRaw` and `failConn`, when upgrade succeeded but the connection cannot be kept.
-
-`WriteConn` and `WriteEvent` use `WriteJSON`. The caller must be the only goroutine writing data frames. A write error is returned. The function does not write a second frame.
-
-`CloseConn` and `WriteClose` use `WriteControl`. Gorilla allows that beside another data writer. Application close codes are in the private range 4000–4999. `WriteClose` rejects any other code.
-
-| Code | Meaning |
-|---|---|
-| 4000 | Recovered panic in a pump goroutine |
-| 4001 | Authentication failure whose definition uses `SocketClose` |
-
-After the pumps are running, a handler error does not call `Respond`. `Conn.errorOutbound` classifies it, logs it once, and queues one frame for the write loop:
-
-- `SocketClose` queues a close frame and no event. The four authentication codes above use this and close with `4001`.
-- `SocketEventClose` queues the error event and then the close frame. The application catalog does not use this policy. The write loop still honors it.
-- Any other policy queues the error event and leaves the socket open. `auth.forbidden` and `message.send_failed` take this path.
-
-The write loop is the only goroutine that calls `WriteMessage`. A close from that queue uses `transport.WriteClose`. Details of frames, rooms, and startup are in [websocket.md](websocket.md).
-
-## Panic recovery
-
-Recovery is local to the goroutine that panics. Gin middleware does not recover a panic in another goroutine.
-
-Both paths build `internal.panic_recovered`, keep the panic value as the cause, attach `runtime/debug.Stack()`, and log at error. The client text is the registry message, `An unexpected error occurred`.
-
-HTTP: `recovery.Gin` is `gin.CustomRecoveryWithWriter(nil, ...)`. The nil writer skips Gin's logger. The callback logs the panic once, including the method and the URL path, then writes that JSON with status 500 when the body is not already written. A body that was written before the panic is left as it is, and the context is aborted. `gin.Recovery()` is not installed.
-
-WebSocket has two recovery paths.
-
-A panic inside a handler is caught by `websocket.Recovery`. That middleware logs `internal.panic_recovered` once, including the stack, then returns the error marked as already logged. The write loop sends the generic error event and leaves the socket open. The panic text is not in the frame. A later method on the same connection still runs.
-
-A panic inside the read, write, or dispatch goroutine is caught by `recovery.Do`. `Conn.start` wraps each of those three functions in its own `Do`. On panic, `Do` logs and, when the raw connection is non-nil, sends close code `4000` through `WriteControl`. It does not call `WriteJSON` after a panic. A nil connection is only logged. If the close write fails, that failure is a second log line, `websocket close after panic failed`, and the goroutine ends. The panic itself was already logged.
-
-`recovery.Go` is `go Do(...)`. A panic inside one pump is not caught by a `Do` wrapped around a different function.
-
-```go
-recovery.Do(log, conn, recovery.ConnContext{
-    RequestID:    requestID,
-    ConnectionID: connectionID,
-    UserID:       userID,
-}, readLoop)
-```
-
-## HTTP server wiring
-
-`cmd/server` calls `errcore.MustLoad(errs.Catalogs()...)`, then `rest.New`, then `Server.Use` outermost first:
-
-1. `recovery.Gin`, so a panic in later middleware is recovered.
-2. `middleware.RequestID`. `X-Request-ID` is reused when it is non-empty, at most 128 characters, and contains no characters below `0x20` or `0x7f`. Otherwise the server generates 16 random bytes, hex-encoded. The id is stored with `errcore.WithRequestID` and echoed on the response. It still runs before the handler, so a handler panic log includes it.
-3. `middleware.Access`, one info line per request after `c.Next` returns. It records method, path, status, and latency. It does not replace `classify.Log`.
-4. `middleware.Errors` for leftover `c.Errors`.
-
-Future auth middleware can store the user id with `errcore.WithUserID` on the request context. The error logger reads it from there. No auth middleware exists yet.
-
-## Adding an error
-
-Edit only `internal/errs`.
-
-1. Add a constant in `code.go`. The value must match the code format and must be new.
-2. Add one exported method on the domain struct. It returns `errcore.Def`. Use `errcore.DefClose` when the WebSocket transport should close. The status is an `http.Status*` constant.
-3. Add the struct to `Catalogs` only when the domain file is new.
-4. Add the constant to `catalog` in `catalog_test.go`.
-
-Example, inside `internal/errs/code.go` and `internal/errs/user.go`:
-
-```go
-const UserSuspended errcore.Code = "user.suspended"
-
-func (User) Suspended() errcore.Definition {
-    return errcore.Def(UserSuspended, errcore.CategoryAuthorization, "Account is suspended", http.StatusForbidden, errcore.LogWarn, false, false)
-}
-```
-
-Callers:
-
-```go
-return errcore.New(ctx, errs.UserSuspended)
-```
-
-A duplicate code panics when `MustLoad` runs. A bad status, an empty message, a malformed code, or an invalid socket policy does the same.
-
-Do not change `internal/packages/errcore` to add a product error.
-
-## Service and repository use
-
-Repositories may keep returning driver errors. The service decides the public code:
-
-```go
-row, err := s.repository.GetByID(ctx, id)
-if errors.Is(err, gorm.ErrRecordNotFound) {
-    return errcore.Wrap(ctx, errs.UserNotFound, err)
-}
-if err != nil {
-    return errcore.Wrap(ctx, errs.DatabaseQueryFailed, err)
-}
-```
-
-`errcore.Wrap` preserves the driver error for logs. The HTTP body says `A database operation failed` and does not include the driver text.
-
-Safe metadata:
-
-```go
-return errcore.New(ctx, errs.UserNotFound).WithMetadata(map[string]any{
-    "user_id": id,
-})
-```
-
-Do not put passwords, tokens, or message bodies in metadata. A redactor runs only after `classify.SetMetadataRedactor` is called.
-
-## Tests
-
-| Package | What it locks |
-|---|---|
-| `internal/packages/errcore` | construct, wrap, unwrap, `errors.Is`, `errors.As`, metadata copy, lookup, fallback, duplicate registration, invalid definitions |
-| `internal/errs` | every constant is registered, and each definition matches its category, status, message, log level, retry flag, alert flag, and socket policy |
-| `internal/packages/errcore/classify` | known, wrapped, unknown, nil, status, public message, log level, optional metadata redactor, context fields, metric key |
-| `internal/packages/errcore/transport` | HTTP status and JSON, unknown 500, no second write, already-written body, middleware, WebSocket event, auth close `4001`, write failure |
-| `internal/packages/errcore/recovery` | HTTP panic body has no panic text, already-written body kept, WebSocket panic close `4000`, nil connection still logs, close beside a data writer |
-| `internal/transport/rest/middleware` | request id reuse and replacement, leftover handler errors |
-| `internal/packages/websocket` | frames, rooms, connection caps, buffer drops, close policies, debug stack, handler panic stays open |
-
-Run:
-
-```text
-go test ./internal/errs/... ./internal/packages/errcore/... ./internal/packages/websocket/... ./internal/transport/rest/...
-go test -race ./internal/errs/... ./internal/packages/errcore/... ./internal/packages/websocket/... ./internal/transport/rest/...
-```
-
-## Current limits
-
-- Product routes and business services are not written. HTTP handlers call `transport.AbortWithError`. Services return `errcore.Wrap`.
-- Repositories still return raw GORM errors. Wrapping them is a service decision.
-- The WebSocket server, hub, and pumps live in `internal/packages/websocket`. Product methods and room membership rules do not. Those belong in a realtime layer that registers handlers and publishes after a database write.
-- `ShouldAlert` is recorded and logged. No notifier is attached.
-- `MetricKey` is the Prometheus-shaped value for an error. The WebSocket package counts connections, frames, and dropped sends separately. No error counter is registered from `MetricKey`.
-- Trace ID is read when present. This process does not create traces.
+A panic with debug off logs `stack` and the panic text, because `report` sets `class.Stack` before `Log`, and the panic value is the cause. The client still sees only the registry message for `internal.panic_recovered`, because `Debug()` is false and `Public` returns before copying the stack. With debug on at response time, the client also receives that Go stack, capped at 64 lines, and still does not receive the panic text.

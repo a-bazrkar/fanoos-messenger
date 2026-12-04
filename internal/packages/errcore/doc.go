@@ -1,5 +1,6 @@
 // Package errcore is the error engine.
-// Application codes and client messages live in internal/errs.
-// Startup calls errcore.MustLoad with the errs catalog structs and errcore.SetDebug. This package does not register that catalog.
-// Add a new error in internal/errs. This package stays unchanged.
+// Application codes and client messages live outside this package.
+// Startup calls MustRegisterCategories, MustLoad, and SetDebug.
+// MustLoad requires the reserved keys internal.unexpected_error and internal.panic_recovered.
+// This package does not invent their message, category, or alert flag.
 package errcore

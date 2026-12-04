@@ -44,12 +44,13 @@ func TestErrorsWritesLeftoverErrorOnce(t *testing.T) {
 
 func TestErrorsSkipsHandledAbort(t *testing.T) {
 	var buf strings.Builder
+	log := logger.Writer(&buf)
 	r := gin.New()
-	r.Use(Errors(logger.Writer(&buf)))
+	r.Use(Errors(log))
 	r.GET("/", func(c *gin.Context) {
 		ctx := errcore.WithRequestID(c.Request.Context(), "req-7")
 		c.Request = c.Request.WithContext(ctx)
-		transport.AbortWithError(c, errcore.New(nil, errs.UserNotFoundKey))
+		transport.AbortWithError(c, log, errcore.New(nil, errs.UserNotFoundKey))
 		_ = c.Error(stderrors.New("second internal failure"))
 	})
 

@@ -352,7 +352,7 @@ func (c *Conn) errorOutbound(msg inbound, err error) outbound {
 		frame.closeCode = decision.Code
 		frame.closeReason = decision.Reason
 	}
-	if class.Socket == errcore.SocketClose {
+	if class.Socket == errcore.CloseWithoutEvent {
 		return frame
 	}
 	payload, merr := encodeError(msg.ID, class)

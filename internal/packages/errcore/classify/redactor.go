@@ -49,6 +49,7 @@ func Redact(keys ...string) {
 	})
 }
 
+// applyMetadataRedactor runs the process redactor. A nil redactor returns meta unchanged.
 func applyMetadataRedactor(meta map[string]any) map[string]any {
 	fnp := metadataRedactor.Load()
 	if fnp == nil || *fnp == nil {

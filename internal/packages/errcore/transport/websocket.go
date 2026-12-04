@@ -30,7 +30,7 @@ type Close struct {
 // CloseDecision reports whether class ends the connection.
 // The decision comes from the definition's socket policy, not from its category.
 func CloseDecision(class classify.Classification) (Close, bool) {
-	if class.Socket != errcore.SocketClose && class.Socket != errcore.SocketEventClose {
+	if class.Socket != errcore.CloseWithoutEvent && class.Socket != errcore.CloseWithEvent {
 		return Close{}, false
 	}
 	public := Public(class)
@@ -39,17 +39,17 @@ func CloseDecision(class classify.Classification) (Close, bool) {
 
 // Respond applies the definition's socket policy on the caller's goroutine.
 // The caller must already be the only goroutine writing data frames on conn.
-// SocketClose sends a close frame. SocketEventClose sends the error event, then the close frame.
+// CloseWithoutEvent sends a close frame. CloseWithEvent sends the error event, then the close frame.
 // Any other policy sends the error event and leaves the connection open.
 func Respond(conn *websocket.Conn, class classify.Classification) error {
 	if conn == nil {
 		return stderrors.New("transport: nil connection")
 	}
 	switch class.Socket {
-	case errcore.SocketClose:
+	case errcore.CloseWithoutEvent:
 		decision, _ := CloseDecision(class)
 		return WriteClose(conn, decision.Code, decision.Reason)
-	case errcore.SocketEventClose:
+	case errcore.CloseWithEvent:
 		if err := WriteEvent(conn, class); err != nil {
 			return err
 		}

@@ -31,6 +31,8 @@ func Classify(err error) Classification {
 	return fromDefinition(def, err, applyMetadataRedactor(app.Metadata), op)
 }
 
+// fromDefinition copies the public contract and the log fields off def.
+// ShouldLog is set because Classify is only called with a non-nil error.
 func fromDefinition(def errcore.Definition, cause error, meta map[string]any, op errcore.Operation) Classification {
 	return Classification{
 		Code:         def.Code,
@@ -52,6 +54,8 @@ func fromDefinition(def errcore.Definition, cause error, meta map[string]any, op
 	}
 }
 
+// retryAfter resolves the wait in milliseconds.
+// SendNone yields 0. A positive definition wait wins. Otherwise a rate-limit category uses Error.RetryAfter.
 func retryAfter(def errcore.Definition, cause error) int {
 	if def.RetrySend == errcore.SendNone {
 		return 0

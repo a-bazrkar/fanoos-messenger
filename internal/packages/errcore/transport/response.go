@@ -58,6 +58,7 @@ func Public(class classify.Classification) PublicError {
 	return out
 }
 
+// splitStack turns a panic stack into lines and keeps at most 64.
 func splitStack(stack string) []string {
 	lines := strings.Split(strings.TrimRight(stack, "\n"), "\n")
 	if len(lines) > 64 {
@@ -76,6 +77,8 @@ func EventFrom(class classify.Classification) Event {
 	return Event{Type: EventTypeError, Error: Public(class)}
 }
 
+// prepare fills an empty code, key, message, or status from the registered fallback.
+// Classify already fills these. This is the last guard before a client body.
 func prepare(class classify.Classification) classify.Classification {
 	fb := errcore.Fallback()
 	if class.Code == 0 {
@@ -93,6 +96,7 @@ func prepare(class classify.Classification) classify.Classification {
 	return class
 }
 
+// truncateReason limits a close reason to the WebSocket control-frame budget, on a rune boundary.
 func truncateReason(reason string) string {
 	if len(reason) <= closeReasonLimit {
 		return reason

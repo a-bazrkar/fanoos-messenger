@@ -5,7 +5,7 @@ import "github.com/a-bazrkar/love-backend-go/internal/packages/errcore"
 type Auth struct{}
 
 func (Auth) Unauthorized() errcore.Definition {
-	return errcore.Def(AuthUnauthorizedCode, AuthUnauthorizedKey, AuthenticationCategory, "Authentication required").CloseSocket(errcore.SocketClose)
+	return errcore.Def(AuthUnauthorizedCode, AuthUnauthorizedKey, AuthenticationCategory, "Authentication required").CloseSocket(errcore.CloseWithoutEvent)
 }
 
 func (Auth) Forbidden() errcore.Definition {
@@ -13,9 +13,9 @@ func (Auth) Forbidden() errcore.Definition {
 }
 
 func (Auth) TokenExpired() errcore.Definition {
-	return errcore.Def(AuthTokenExpiredCode, AuthTokenExpiredKey, AuthenticationCategory, "Token has expired").CloseSocket(errcore.SocketClose)
+	return errcore.Def(AuthTokenExpiredCode, AuthTokenExpiredKey, AuthenticationCategory, "Token has expired").CloseSocket(errcore.CloseWithoutEvent)
 }
 
 func (Auth) InvalidToken() errcore.Definition {
-	return errcore.Def(AuthInvalidTokenCode, AuthInvalidTokenKey, AuthenticationCategory, "Invalid token").CloseSocket(errcore.SocketClose)
+	return errcore.Def(AuthInvalidTokenCode, AuthInvalidTokenKey, AuthenticationCategory, "Invalid token").CloseSocket(errcore.CloseWithoutEvent)
 }

@@ -10,6 +10,9 @@ func Def(code Code, key Key, category Category, message string) Definition {
 		Message:    message,
 		HTTPStatus: category.Status(),
 		LogLevel:   category.Level(),
+		Socket:     sendEvent,
+		RetrySend:  SendNone,
+		Retryable:  false,
 	}
 }
 
@@ -38,9 +41,9 @@ func (d Definition) SetRetryable(policy RetrySend) Definition {
 	return d
 }
 
-// RetryAfterMili sets a fixed retry wait in milliseconds.
+// RetryAfterMillis sets a fixed retry wait in milliseconds.
 // A positive value replaces the wait computed from a limiter. Zero is omitted.
-func (d Definition) RetryAfterMili(ms int) Definition {
+func (d Definition) RetryAfterMillis(ms int) Definition {
 	if ms < 0 {
 		ms = 0
 	}
@@ -49,9 +52,9 @@ func (d Definition) RetryAfterMili(ms int) Definition {
 }
 
 // CloseSocket closes the WebSocket with WSCloseCode of the definition's HTTP status.
-// SocketClose sends no error event. SocketEventClose sends the error event, then the close frame.
+// CloseWithoutEvent sends no error event. CloseWithEvent sends the error event, then the close frame.
 func (d Definition) CloseSocket(policy SocketPolicy) Definition {
-	if policy != SocketClose && policy != SocketEventClose {
+	if policy != CloseWithoutEvent && policy != CloseWithEvent {
 		panic("errcore: CloseSocket requires a closing policy")
 	}
 	d.Socket = policy

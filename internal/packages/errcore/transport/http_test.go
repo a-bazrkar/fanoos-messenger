@@ -1,6 +1,7 @@
 package transport
 
 import (
+	"bytes"
 	"encoding/json"
 	stderrors "errors"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"github.com/a-bazrkar/love-backend-go/internal/errs"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore/classify"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/logger"
 	"github.com/gin-gonic/gin"
 )
 
@@ -24,7 +26,7 @@ func TestMain(m *testing.M) {
 
 func TestAbortWritesPublicJSON(t *testing.T) {
 	w, c := newContext()
-	AbortWithError(c, errcore.New(nil, errs.UserNotFoundKey))
+	AbortWithError(c, logger.Nop(), errcore.New(nil, errs.UserNotFoundKey))
 
 	if w.Code != http.StatusNotFound {
 		t.Fatalf("status = %d", w.Code)
@@ -43,7 +45,7 @@ func TestAbortWritesPublicJSON(t *testing.T) {
 
 func TestAbortHidesUnknownError(t *testing.T) {
 	w, c := newContext()
-	AbortWithError(c, stderrors.New("sql: password=hunter2 host=/var/lib/db"))
+	AbortWithError(c, logger.Nop(), stderrors.New("sql: password=hunter2 host=/var/lib/db"))
 
 	if w.Code != http.StatusInternalServerError {
 		t.Fatalf("status = %d", w.Code)
@@ -62,7 +64,7 @@ func TestAbortHidesUnknownError(t *testing.T) {
 func TestAbortDatabaseErrorUsesRegistryMessage(t *testing.T) {
 	w, c := newContext()
 	err := errcore.Wrap(nil, errs.DatabaseQueryFailedKey, stderrors.New("UNIQUE constraint failed: users.email"))
-	AbortWithError(c, err)
+	AbortWithError(c, logger.Nop(), err)
 
 	if w.Code != http.StatusInternalServerError {
 		t.Fatalf("status = %d", w.Code)
@@ -79,8 +81,8 @@ func TestAbortDatabaseErrorUsesRegistryMessage(t *testing.T) {
 
 func TestAbortDoesNotWriteTwice(t *testing.T) {
 	w, c := newContext()
-	AbortWithError(c, errcore.New(nil, errs.UserNotFoundKey))
-	AbortWithError(c, errcore.New(nil, errs.UserAlreadyExistsKey))
+	AbortWithError(c, logger.Nop(), errcore.New(nil, errs.UserNotFoundKey))
+	AbortWithError(c, logger.Nop(), errcore.New(nil, errs.UserAlreadyExistsKey))
 
 	body := decodeBody(t, w.Body.Bytes())
 	if body.Error.Key != "user.not_found" {
@@ -105,7 +107,7 @@ func TestAbortWithErrorStopsHandlers(t *testing.T) {
 	r := gin.New()
 	nextCalled := false
 	r.GET("/", func(c *gin.Context) {
-		AbortWithError(c, errcore.New(nil, errs.UserNotFoundKey))
+		AbortWithError(c, logger.Nop(), errcore.New(nil, errs.UserNotFoundKey))
 	}, func(c *gin.Context) {
 		nextCalled = true
 		c.Status(http.StatusOK)
@@ -125,7 +127,7 @@ func TestDebugStackIsOmittedUnlessEnabled(t *testing.T) {
 	errcore.SetDebug(false)
 	w, c := newContext()
 	cause := stderrors.New("UNIQUE constraint failed: users.email")
-	AbortWithError(c, errcore.Wrap(nil, errs.DatabaseQueryFailedKey, cause))
+	AbortWithError(c, logger.Nop(), errcore.Wrap(nil, errs.DatabaseQueryFailedKey, cause))
 	if strings.Contains(w.Body.String(), `"stack"`) || strings.Contains(w.Body.String(), "UNIQUE") {
 		t.Fatalf("body = %s", w.Body.String())
 	}
@@ -133,7 +135,7 @@ func TestDebugStackIsOmittedUnlessEnabled(t *testing.T) {
 	errcore.SetDebug(true)
 	t.Cleanup(func() { errcore.SetDebug(false) })
 	w, c = newContext()
-	AbortWithError(c, errcore.Wrap(nil, errs.DatabaseQueryFailedKey, cause))
+	AbortWithError(c, logger.Nop(), errcore.Wrap(nil, errs.DatabaseQueryFailedKey, cause))
 	raw := w.Body.String()
 	if !strings.Contains(raw, `"stack"`) {
 		t.Fatalf("body = %s", raw)
@@ -152,7 +154,7 @@ func TestAbortWithErrorOmitsMetadata(t *testing.T) {
 		"password": "s3cret",
 		"items":    []any{map[string]any{"token": "raw-token"}},
 	})
-	AbortWithError(c, err)
+	AbortWithError(c, logger.Nop(), err)
 
 	raw := w.Body.String()
 	if strings.Contains(raw, "s3cret") || strings.Contains(raw, "raw-token") || strings.Contains(raw, "password") || strings.Contains(raw, "metadata") {
@@ -175,6 +177,61 @@ func decodeBody(t *testing.T, raw []byte) HTTPBody {
 		t.Fatalf("decode %s: %v", raw, err)
 	}
 	return body
+}
+
+func TestAbortLogsOnce(t *testing.T) {
+	var buf bytes.Buffer
+	log := logger.Writer(&buf)
+	w, c := newContext()
+	AbortWithError(c, log, errcore.New(nil, errs.UserNotFoundKey))
+	AbortWithError(c, log, errcore.New(nil, errs.UserAlreadyExistsKey))
+	if strings.Count(buf.String(), `"error_key"`) != 1 {
+		t.Fatalf("log = %s", buf.String())
+	}
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("status = %d", w.Code)
+	}
+	AbortWithError(nil, log, errcore.New(nil, errs.UserNotFoundKey))
+	AbortWithError(c, nil, errcore.New(nil, errs.UserAlreadyExistsKey))
+	if strings.Count(buf.String(), `"error_key"`) != 1 {
+		t.Fatalf("nil logger wrote a second line: %s", buf.String())
+	}
+}
+
+func TestClientRetryFieldsFollowPolicy(t *testing.T) {
+	w, c := newContext()
+	err := errcore.New(nil, errs.RateLimitExceededKey).WithRetryAfter(1500)
+	AbortWithError(c, logger.Nop(), err)
+	body := decodeBody(t, w.Body.Bytes())
+	if !body.Error.Retryable || body.Error.RetryAfterMs != 1500 {
+		t.Fatalf("body = %+v", body)
+	}
+
+	w, c = newContext()
+	var buf bytes.Buffer
+	AbortWithError(c, logger.Writer(&buf), errcore.New(nil, errs.DatabaseConnectionFailedKey))
+	raw := w.Body.String()
+	if strings.Contains(raw, "retryable") || strings.Contains(raw, "retry_after_ms") {
+		t.Fatalf("server-only retry leaked: %s", raw)
+	}
+	if !strings.Contains(buf.String(), `"retryable":true`) {
+		t.Fatalf("log = %s", buf.String())
+	}
+	if strings.Contains(buf.String(), "retry_after_ms") {
+		t.Fatalf("log invented a wait: %s", buf.String())
+	}
+}
+
+func TestPublicFillsEmptyClassification(t *testing.T) {
+	errcore.SetDebug(false)
+	out := Public(classify.Classification{})
+	fb := errcore.Fallback()
+	if out.Code != int(fb.Code) || out.Key != string(fb.Key) || out.Message != fb.Message || len(out.Stack) != 0 {
+		t.Fatalf("public = %+v", out)
+	}
+	if out.Retryable || out.RetryAfterMs != 0 {
+		t.Fatalf("public retry = %+v", out)
+	}
 }
 
 func assertOnlyPublicKeys(t *testing.T, raw []byte) {

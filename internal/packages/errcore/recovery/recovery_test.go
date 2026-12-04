@@ -139,6 +139,22 @@ func TestGoPanicClosesWithoutLeaking(t *testing.T) {
 	}
 }
 
+func TestDoNilFunction(t *testing.T) {
+	Do(logger.Nop(), nil, ConnContext{}, nil)
+	Go(logger.Nop(), nil, ConnContext{}, nil)
+}
+
+func TestDoRecoversNonErrorPanic(t *testing.T) {
+	var buf strings.Builder
+	Do(logger.Writer(&buf), nil, ConnContext{}, func() {
+		panic(7)
+	})
+	line := buf.String()
+	if !strings.Contains(line, `"error_key":"internal.panic_recovered"`) || !strings.Contains(line, "7") {
+		t.Fatalf("log = %s", line)
+	}
+}
+
 func TestGoNilConnectionLogsPanic(t *testing.T) {
 	logged := make(chan struct{})
 	writer := &notifyWriter{ch: logged}

@@ -266,7 +266,8 @@ func TestEventCloseWritesThenCloses(t *testing.T) {
 		Message:    "Session ended",
 		HTTPStatus: 403,
 		LogLevel:   errcore.LogWarn,
-		Socket:     errcore.SocketEventClose,
+		RetrySend:  errcore.SendNone,
+		Socket:     errcore.CloseWithEvent,
 		CloseCode:  4002,
 	})
 	reg, err := errcore.NewRegistry(defs)

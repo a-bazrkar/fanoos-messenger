@@ -40,8 +40,8 @@ func (r *Registry) Lookup(key Key) (Definition, bool) {
 	return def, ok
 }
 
-// Codes returns the registered keys in lexical order.
-func (r *Registry) Codes() []Key {
+// Keys returns the registered keys in lexical order.
+func (r *Registry) Keys() []Key {
 	if r == nil {
 		return nil
 	}
@@ -58,38 +58,39 @@ func (r *Registry) Codes() []Key {
 var defaultRegistry atomic.Pointer[Registry]
 
 // SetDefault installs r as the process registry used by Lookup, New, and Classify.
-// A nil registry panics. r is not modified by later calls.
+// A nil registry panics. The registry must contain InternalUnexpectedErrorKey and
+// InternalPanicRecoveredKey. r is not modified by later calls.
 func SetDefault(r *Registry) {
 	if r == nil {
-		panic("errors: nil registry")
+		panic("errcore: nil registry")
+	}
+	if _, ok := r.Lookup(InternalUnexpectedErrorKey); !ok {
+		panic("errcore: " + string(InternalUnexpectedErrorKey) + " is not registered")
+	}
+	if _, ok := r.Lookup(InternalPanicRecoveredKey); !ok {
+		panic("errcore: " + string(InternalPanicRecoveredKey) + " is not registered")
 	}
 	defaultRegistry.Store(r)
 }
 
-// Lookup returns the definition for code from the process registry.
+// Lookup returns the definition for key from the process registry.
 func Lookup(key Key) (Definition, bool) {
 	return defaultRegistry.Load().Lookup(key)
 }
 
-// Codes returns the process registry keys in lexical order.
-func Codes() []Key {
-	return defaultRegistry.Load().Codes()
+// Keys returns the process registry keys in lexical order.
+func Keys() []Key {
+	return defaultRegistry.Load().Keys()
 }
 
-// Fallback is the public definition used when an error is unknown.
+// Fallback is the registered definition for an unrecognized failure.
+// It panics when InternalUnexpectedErrorKey is not in the process registry.
 func Fallback() Definition {
-	if def, ok := Lookup(InternalUnexpectedErrorKey); ok {
-		return def
+	def, ok := Lookup(InternalUnexpectedErrorKey)
+	if !ok {
+		panic("errcore: " + string(InternalUnexpectedErrorKey) + " is not registered")
 	}
-	return Definition{
-		Code:        InternalUnexpectedErrorCode,
-		Key:         InternalUnexpectedErrorKey,
-		Category:    NewCategory("INTERNAL", 500, LogError),
-		Message:     "An unexpected error occurred",
-		HTTPStatus:  500,
-		LogLevel:    LogError,
-		ShouldAlert: true,
-	}
+	return def
 }
 
 // Validate reports duplicate codes and definitions that break the public contract.
@@ -99,20 +100,21 @@ func Validate(defs []Definition) error {
 	seenCode := make(map[Code]struct{}, len(defs))
 	for i, def := range defs {
 		if err := validateOne(def); err != nil {
-			return fmt.Errorf("errors: definition %d: %w", i, err)
+			return fmt.Errorf("errcore: definition %d: %w", i, err)
 		}
 		if _, ok := seenKey[def.Key]; ok {
-			return fmt.Errorf("errors: duplicate key %q", def.Key)
+			return fmt.Errorf("errcore: duplicate key %q", def.Key)
 		}
 		seenKey[def.Key] = struct{}{}
 		if _, ok := seenCode[def.Code]; ok {
-			return fmt.Errorf("errors: duplicate code %d", def.Code)
+			return fmt.Errorf("errcore: duplicate code %d", def.Code)
 		}
 		seenCode[def.Code] = struct{}{}
 	}
 	return nil
 }
 
+// validateOne checks one definition against the public contract.
 func validateOne(def Definition) error {
 	if def.Code < 10000 || def.Code > 19999 {
 		return fmt.Errorf("code %d for %s is outside 10000-19999", def.Code, def.Key)
@@ -135,16 +137,33 @@ func validateOne(def Definition) error {
 	if err := validateSocket(def); err != nil {
 		return err
 	}
+	if err := validateRetry(def); err != nil {
+		return err
+	}
 	return nil
 }
 
+// validateRetry rejects an unknown policy and a Retryable flag that disagrees with it.
+func validateRetry(def Definition) error {
+	switch def.RetrySend {
+	case SendNone, SendServerOnly, SendClientAndServer:
+	default:
+		return fmt.Errorf("invalid retry policy %q for %s", def.RetrySend, def.Key)
+	}
+	if def.Retryable != (def.RetrySend != SendNone) {
+		return fmt.Errorf("retryable %v does not match policy %q for %s", def.Retryable, def.RetrySend, def.Key)
+	}
+	return nil
+}
+
+// validateSocket requires a private-use close code only when the policy closes the socket.
 func validateSocket(def Definition) error {
 	switch def.Socket {
-	case SocketEvent:
+	case sendEvent:
 		if def.CloseCode != 0 {
 			return fmt.Errorf("close code %d set without a close policy for %s", def.CloseCode, def.Key)
 		}
-	case SocketClose, SocketEventClose:
+	case CloseWithoutEvent, CloseWithEvent:
 		if def.CloseCode < 4000 || def.CloseCode > 4999 {
 			return fmt.Errorf("close code %d for %s is outside 4000-4999", def.CloseCode, def.Key)
 		}
@@ -154,6 +173,7 @@ func validateSocket(def Definition) error {
 	return nil
 }
 
+// validLevel reports whether level is one of the four definition levels.
 func validLevel(level LogLevel) bool {
 	switch level {
 	case LogDebug, LogInfo, LogWarn, LogError:

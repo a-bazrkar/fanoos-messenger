@@ -111,7 +111,7 @@ func TestEventCloseWritesThenCloses(t *testing.T) {
 	class := classify.Classification{
 		Key:       errs.MessageSendFailedKey,
 		Message:   "Unable to send message",
-		Socket:    errcore.SocketEventClose,
+		Socket:    errcore.CloseWithEvent,
 		CloseCode: 4002,
 	}
 	if err := Respond(server, class); err != nil {
@@ -191,6 +191,54 @@ func TestWriteCloseRejectsProtocolCodes(t *testing.T) {
 	server, _ := wsPair(t)
 	if err := WriteClose(server, websocket.CloseInternalServerErr, "hidden"); err == nil {
 		t.Fatal("protocol close code was accepted")
+	}
+}
+
+func TestNilWriterAndConnection(t *testing.T) {
+	if err := WriteEvent(nil, classify.Classification{}); err == nil {
+		t.Fatal("nil writer was accepted")
+	}
+	if err := WriteConn(nil, classify.Classification{}); err == nil {
+		t.Fatal("nil connection was accepted")
+	}
+	if err := Respond(nil, classify.Classification{}); err == nil {
+		t.Fatal("nil respond connection was accepted")
+	}
+	if err := WriteClose(nil, 4500, "gone"); err == nil {
+		t.Fatal("nil close connection was accepted")
+	}
+}
+
+func TestWriteCloseTruncatesAndFillsReason(t *testing.T) {
+	server, client := wsPair(t)
+	reason := strings.Repeat("a", 122) + "é"
+	if err := WriteClose(server, 4500, reason); err != nil {
+		t.Fatal(err)
+	}
+	_ = client.SetReadDeadline(time.Now().Add(2 * time.Second))
+	_, _, err := client.ReadMessage()
+	var closed *websocket.CloseError
+	if !stderrors.As(err, &closed) {
+		t.Fatalf("err = %v", err)
+	}
+	if len(closed.Text) > 123 || !strings.HasPrefix(reason, closed.Text) {
+		t.Fatalf("close text = %q len=%d", closed.Text, len(closed.Text))
+	}
+	if strings.Contains(closed.Text, "é") {
+		t.Fatalf("close text kept a partial rune: %q", closed.Text)
+	}
+
+	server, client = wsPair(t)
+	if err := WriteClose(server, 4501, ""); err != nil {
+		t.Fatal(err)
+	}
+	_ = client.SetReadDeadline(time.Now().Add(2 * time.Second))
+	_, _, err = client.ReadMessage()
+	if !stderrors.As(err, &closed) {
+		t.Fatalf("err = %v", err)
+	}
+	if closed.Text != errcore.Fallback().Message {
+		t.Fatalf("close text = %q", closed.Text)
 	}
 }
 

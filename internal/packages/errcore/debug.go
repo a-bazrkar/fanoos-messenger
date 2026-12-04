@@ -21,6 +21,7 @@ func Debug() bool {
 	return debugOn.Load()
 }
 
+// captureOperation copies the ids stored on ctx. The context itself is not retained.
 func captureOperation(ctx context.Context) Operation {
 	if ctx == nil {
 		return Operation{}
@@ -52,6 +53,7 @@ func captureOperation(ctx context.Context) Operation {
 	return op
 }
 
+// captureFrames records caller frames outside this package, up to 32.
 func captureFrames() []string {
 	var pcs [64]uintptr
 	n := runtime.Callers(1, pcs[:])
@@ -72,18 +74,17 @@ func captureFrames() []string {
 	return out
 }
 
+// skipFrame drops runtime frames and frames inside this package.
 func skipFrame(fn string) bool {
 	return fn == "" || strings.HasPrefix(fn, "runtime.") || strings.Contains(fn, "/errcore.") || strings.Contains(fn, "/errcore/")
 }
 
+// formatFrame keeps the path runtime reported. It only shortens the function name.
 func formatFrame(frame runtime.Frame) string {
-	file := frame.File
-	if i := strings.Index(file, "love-backend-go/"); i >= 0 {
-		file = file[i+len("love-backend-go/"):]
-	}
-	return fmt.Sprintf("%s:%d %s", file, frame.Line, shortFunc(frame.Function))
+	return fmt.Sprintf("%s:%d %s", frame.File, frame.Line, shortFunc(frame.Function))
 }
 
+// shortFunc keeps the last package element and the function name.
 func shortFunc(fn string) string {
 	if i := strings.LastIndex(fn, "/"); i >= 0 {
 		fn = fn[i+1:]

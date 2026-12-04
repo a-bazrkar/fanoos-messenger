@@ -111,11 +111,11 @@ func TestClassifyLevels(t *testing.T) {
 	}
 
 	credentials := Classify(errcore.New(nil, errs.UserInvalidCredentialsKey))
-	if credentials.Socket != errcore.SocketClose || credentials.CloseCode != errcore.WSCloseCode(401) {
+	if credentials.Socket != errcore.CloseWithoutEvent || credentials.CloseCode != errcore.WSCloseCode(401) {
 		t.Fatalf("credentials socket = %q code=%d", credentials.Socket, credentials.CloseCode)
 	}
 	forbidden := Classify(errcore.New(nil, errs.AuthForbiddenKey))
-	if forbidden.Socket != errcore.SocketEvent || forbidden.CloseCode != 0 {
+	if forbidden.Socket == errcore.CloseWithoutEvent || forbidden.Socket == errcore.CloseWithEvent || forbidden.CloseCode != 0 {
 		t.Fatalf("forbidden socket = %q code=%d", forbidden.Socket, forbidden.CloseCode)
 	}
 }
@@ -232,5 +232,88 @@ func TestLogUsesRedactorOutput(t *testing.T) {
 	}
 	if !strings.Contains(line, "visible") || !strings.Contains(line, "[gone]") {
 		t.Fatalf("log = %s", line)
+	}
+}
+
+func TestClassifyRetryAfter(t *testing.T) {
+	t.Cleanup(func() { errcore.MustLoad(errs.Catalogs()...) })
+	reg, err := errcore.NewRegistry([]errcore.Definition{
+		errcore.Def(errcore.InternalUnexpectedErrorCode, errcore.InternalUnexpectedErrorKey, errs.InternalCategory, "An unexpected error occurred").WithAlert(),
+		errcore.Def(errcore.InternalPanicRecoveredCode, errcore.InternalPanicRecoveredKey, errs.InternalCategory, "An unexpected error occurred").WithAlert(),
+		errcore.Def(19001, "test.fixed_retry", errs.RateLimitCategory, "Wait").SetRetryable(errcore.SendClientAndServer).RetryAfterMillis(1500),
+		errcore.Def(19002, "test.limit_retry", errs.RateLimitCategory, "Wait").SetRetryable(errcore.SendClientAndServer),
+		errcore.Def(19003, "test.no_retry", errs.NotFoundCategory, "Missing"),
+		errcore.Def(19004, "test.server_retry", errs.ExternalCategory, "Down").SetRetryable(errcore.SendServerOnly).RetryAfterMillis(250),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	errcore.SetDefault(reg)
+
+	fixed := Classify(errcore.New(nil, "test.fixed_retry").WithRetryAfter(10))
+	if fixed.RetryAfterMs != 1500 || fixed.RetrySend != errcore.SendClientAndServer {
+		t.Fatalf("fixed = %+v", fixed)
+	}
+	limited := Classify(errcore.New(nil, "test.limit_retry").WithRetryAfter(800))
+	if limited.RetryAfterMs != 800 {
+		t.Fatalf("limited = %+v", limited)
+	}
+	none := Classify(errcore.New(nil, "test.no_retry").WithRetryAfter(800))
+	if none.RetryAfterMs != 0 || none.Retryable {
+		t.Fatalf("none = %+v", none)
+	}
+	server := Classify(errcore.New(nil, "test.server_retry"))
+	if server.RetryAfterMs != 250 || server.RetrySend != errcore.SendServerOnly {
+		t.Fatalf("server = %+v", server)
+	}
+
+	var buf bytes.Buffer
+	Log(logger.Writer(&buf), server, context.Background(), Scope{Transport: "http", Component: "http"})
+	if !strings.Contains(buf.String(), `"retryable":true`) || !strings.Contains(buf.String(), `"retry_after_ms":250`) {
+		t.Fatalf("log = %s", buf.String())
+	}
+	buf.Reset()
+	Log(logger.Writer(&buf), none, context.Background(), Scope{Transport: "http", Component: "http"})
+	if strings.Contains(buf.String(), "retryable") || strings.Contains(buf.String(), "retry_after_ms") {
+		t.Fatalf("log = %s", buf.String())
+	}
+}
+
+func TestLogScopeOverridesMethod(t *testing.T) {
+	ctx := errcore.WithMethod(context.Background(), "GET")
+	ctx = errcore.WithPath(ctx, "/old")
+	err := errcore.New(ctx, errs.UserNotFoundKey)
+	var buf bytes.Buffer
+	Log(logger.Writer(&buf), Classify(err), context.Background(), Scope{
+		Transport: "http",
+		Component: "http",
+		Method:    "POST",
+		Path:      "/new",
+	})
+	line := buf.String()
+	if !strings.Contains(line, `"method":"POST"`) || !strings.Contains(line, `"path":"/new"`) {
+		t.Fatalf("log = %s", line)
+	}
+	if strings.Contains(line, "GET") || strings.Contains(line, "/old") {
+		t.Fatalf("log kept the operation route: %s", line)
+	}
+	if strings.Contains(line, `"component"`) {
+		t.Fatalf("component duplicated transport: %s", line)
+	}
+}
+
+func TestRedactEmptyClears(t *testing.T) {
+	Redact("password")
+	t.Cleanup(func() { SetMetadataRedactor(nil) })
+	Redact()
+	err := errcore.New(nil, errs.UserNotFoundKey).WithMetadata(map[string]any{"password": "s3cret"})
+	class := Classify(err)
+	if class.Metadata["password"] != "s3cret" {
+		t.Fatalf("metadata = %#v", class.Metadata)
+	}
+	Redact("", "")
+	class = Classify(err)
+	if class.Metadata["password"] != "s3cret" {
+		t.Fatalf("empty keys installed a redactor: %#v", class.Metadata)
 	}
 }

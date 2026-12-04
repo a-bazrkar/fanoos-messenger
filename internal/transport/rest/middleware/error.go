@@ -10,7 +10,6 @@ import (
 // AbortWithError from a handler marks the error handled, so this does not log it again.
 func Errors(log logger.Logger) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		transport.SetLogger(c, log)
 		c.Next()
 		if c.Writer.Written() || len(c.Errors) == 0 {
 			return
@@ -19,6 +18,6 @@ func Errors(log logger.Logger) gin.HandlerFunc {
 		if last == nil || last.Err == nil {
 			return
 		}
-		transport.AbortWithError(c, last.Err)
+		transport.AbortWithError(c, log, last.Err)
 	}
 }

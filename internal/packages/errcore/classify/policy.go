@@ -7,6 +7,7 @@ import (
 	"github.com/a-bazrkar/love-backend-go/internal/packages/logger"
 )
 
+// loggerLevel maps a definition level onto the logging library. An unknown level is Error.
 func loggerLevel(level errcore.LogLevel) logger.Level {
 	switch level {
 	case errcore.LogDebug:
@@ -22,9 +23,10 @@ func loggerLevel(level errcore.LogLevel) logger.Level {
 	}
 }
 
-// Log writes one structured event for a classification.
-// Context fields are read from ctx. scope identifies the caller.
-// A classification that should not be logged, or a disabled level, writes nothing.
+// Log writes one structured event for a classification. The client never sees this line.
+// A field is taken from the operation captured when the error was built, then from ctx.
+// scope.Method and scope.Path replace both. scope also supplies transport and component.
+// A classification that should not be logged, a nil logger, or a disabled level writes nothing.
 // Classify does not call Log.
 func Log(log logger.Logger, class Classification, ctx context.Context, scope Scope) {
 	if !class.ShouldLog || log == nil {

@@ -16,21 +16,22 @@ const (
 type SocketPolicy string
 
 const (
-	// SocketEvent sends an application-level error event and leaves the connection open.
-	// The zero value is this policy. Catalogs select it by not calling CloseSocket.
-	SocketEvent SocketPolicy = ""
-	// SocketClose closes the connection and does not send an error event.
-	SocketClose SocketPolicy = "close"
-	// SocketEventClose sends an error event and then closes the connection.
-	SocketEventClose SocketPolicy = "event_close"
+	// sendEvent sends an application-level error event and leaves the connection open.
+	// Def selects this policy. Callers do not set it. CloseSocket replaces it.
+	sendEvent SocketPolicy = "event"
+	// CloseWithoutEvent closes the connection and does not send an error event.
+	CloseWithoutEvent SocketPolicy = "close"
+	// CloseWithEvent sends an error event and then closes the connection.
+	CloseWithEvent SocketPolicy = "event_close"
 )
 
 // RetrySend decides where retryable and retry_after_ms are written.
 type RetrySend string
 
 const (
-	// SendNone writes retry fields nowhere. The zero value is this policy.
-	SendNone RetrySend = ""
+	// SendNone writes retry fields nowhere.
+	// Def selects this policy. SetRetryable replaces it.
+	SendNone RetrySend = "none"
 	// SendServerOnly writes retry fields on the log line.
 	SendServerOnly RetrySend = "server"
 	// SendClientAndServer writes retry fields on the log line and in the client JSON.
@@ -48,7 +49,7 @@ func WSCloseCode(httpStatus int) int {
 
 // Definition is the public contract for one error code.
 // Message is safe to return to clients. HTTPStatus and LogLevel come from the category
-// unless OverrideLogLevel replaces the level. An empty Socket keeps the connection open.
+// unless OverrideLogLevel replaces the level. Socket stays the open-connection default unless CloseSocket replaces it.
 type Definition struct {
 	Code        Code
 	Key         Key

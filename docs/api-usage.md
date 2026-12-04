@@ -1,194 +1,395 @@
 # API usage
 
-Skim this, then write the feature. Existing codes are the constants in `internal/errs`. Add a new one with the `def` pattern below. Returning the error is enough: Gin and the socket write the JSON and write the log.
+This is the application guide. `internal/packages` is the engine. It does not know users, Gin routes, or which message a missing row should show. You define that in the rest of `internal`, and this page is the path to copy.
 
-You do not call the logger from a service. `classify.Log` runs once in the HTTP middleware or the socket write path. It calls `log.WithLevel` with the level stored on that code.
+The engine itself, field by field, is [error-handling.md](error-handling.md). Frame order, rooms, and the socket lifecycle are [websocket.md](websocket.md).
 
-| Definition level | Logger call |
-|---|---|
-| `errcore.LogDebug` | `logger.Debug` |
-| `errcore.LogInfo` | `logger.Info` |
-| `errcore.LogWarn` | `logger.Warn` |
-| `errcore.LogError` | `logger.Error` |
+One slice runs through every layer: load a user by public id. A second, shorter slice stores a file. Handlers and service methods are not filled in yet. The snippets below are the shape to put in those files.
 
-A not-found code is `LogInfo`, so it is not `log.Error()`. Database and internal codes are `LogError`, so those are. The log message is `"error"`. The cause is attached with `Err`. `Error()` is that same text if you print the value yourself.
+## 1. Where a call belongs
 
-## Return an error
+| Layer | What it does | What it does not do |
+| --- | --- | --- |
+| `internal/packages/errcore` | Registry, `*Error`, classify, log line, HTTP and socket bodies, panic recovery | No user keys, no Gin routes |
+| `internal/errs` | Code, key, category, client message, socket and retry policy | No database calls |
+| `internal/repository` | Wrap a driver error with a database key | Does not decide "user not found". Does not write HTTP |
+| `internal/service` | Choose the key. Not found, validation, and business rules are decided here | Does not write JSON or a socket frame |
+| `internal/transport/rest` | Validate input, call the service, `c.JSON` on success, `c.Error` on failure | Does not call `Classify` or `Log` |
+| `internal/transport/ws` | A method returns `(any, error)`. The connection loop writes the frame | Does not build an error JSON by hand |
 
-```go
-return nil, errcore.New(ctx, errs.ConversationNotFound)
-
-return nil, errcore.Wrap(ctx, errs.DatabaseQueryFailed, err)
-
-return nil, errcore.WrapWithMessage(ctx, errs.DatabaseQueryFailed, err, "list messages")
-```
-
-`New` has no underlying error. `Wrap` keeps the driver error for the log. The fourth argument of `WrapWithMessage` is `detail`, your note about which operation failed.
+Startup already installs the engine. You do not repeat this in a handler. It lives in `cmd/server/server.go`:
 
 ```go
-err.Error()
-// "database.query_failed: A database operation failed: list messages: ERROR: connection reset"
+errcore.MustRegisterCategories(errs.Categories()...)
+errcore.MustLoad(errs.Catalogs()...)
+errcore.SetDebug(cfg.Debug)
+classify.Redact("password", "token")
+
+srv := rest.New(log)
+srv.Use(
+    recovery.Gin(log),
+    middleware.RequestID(),
+    middleware.Access(log),
+    middleware.Errors(log),
+)
 ```
 
-That string is code, registry message, detail, cause. The client gets only the first two:
+`RequestID` stores the request id, method, and path on the request context. Pass that context into the service so the log line can carry them. `Errors` is what turns a Gin error into the client JSON. `recovery.Gin` does the same for a panic.
 
-```json
-{"error":{"code":"database.query_failed","message":"A database operation failed"}}
-```
+## 2. Write one definition
 
-A socket puts the same object under `error` and sets `"type":"error"`. Pass the request context or the `*websocket.Context` so the log line gets the user id and the request id.
+A new error is three pieces in `internal/errs`: a numeric code, a key, and a method on a catalog struct that returns `errcore.Definition`. `MustLoad` calls every exported method on the structs listed in `Catalogs`. A method that is not `func() errcore.Definition` panics at startup. A struct you forget to put in `Catalogs` is never loaded.
+
+`user.not_found` is already defined. This is that definition, and it is the pattern for the next one.
+
+Code and key, in `base_code.go`:
 
 ```go
-if errors.Is(err, errcore.New(nil, errs.UserNotFound)) { /* codes match */ }
-
-err = err.WithMetadata(map[string]any{"conversation_id": id}) // log field, not JSON
+UserNotFoundCode errcore.Code = 10011
+UserNotFoundKey  errcore.Key  = "user.not_found"
 ```
 
-`cmd/server` calls `errcore.MustLoad(errs.Catalogs()...)`, `errcore.SetDebug`, and `classify.Redact("password", "token")` before it mounts HTTP middleware with `srv.Use`. `Redact` replaces those exact `WithMetadata` keys with `[redacted]` in the log. The cause, `detail`, and the client message are not passed through it. `classify.Redact()` with no keys clears it.
+Codes are `10000` through `19999`. Keys are lowercase segments separated by dots. Call sites and clients match on the key. The sentence in `Def` is what the client reads.
 
-`APP_DEBUG=true` adds `error.stack` to the JSON. The cause and `detail` stay out of it.
-
-In Gin, `c.Error(err)` or `transport.AbortWithError(c, err)` is the handoff. The status is the number on the definition (`404`, `401`, `503`). That number is the HTTP status code.
-
-A plain `error` from GORM, storage, the validator, or the token parser becomes `internal.unexpected_error` if you return it raw. Wrap it first.
-
-## Add a code
-
-In `internal/errs/code.go`:
+The category is declared once and reused. `NotFoundCategory` is HTTP 404 and log level `info`:
 
 ```go
-MessageEditExpired errcore.Code = "message.edit_expired"
+NotFoundCategory = errcore.NewCategory("NOT_FOUND", 404, errcore.LogInfo)
 ```
 
-On the domain struct, one method is one error:
+The catalog method. `Def` copies the status and the log level from the category, leaves the socket open, and sends no retry fields. Chain a setter only when this error needs one.
 
 ```go
-func (Message) EditExpired() errcore.Definition {
-    return errcore.Def(MessageEditExpired, errcore.CategoryValidation, "This message can no longer be edited", http.StatusBadRequest, errcore.LogInfo, false, false)
+type User struct{}
+
+func (User) NotFound() errcore.Definition {
+    return errcore.Def(UserNotFoundCode, UserNotFoundKey, NotFoundCategory, "User not found")
 }
 ```
 
-Arguments: code, category, client sentence, HTTP status, log level, retryable, alert. The status is an `http.Status*` constant. `errcore.MustLoad(errs.Catalogs()...)` calls every exported method that returns `errcore.Definition`.
-
-`errcore.DefClose` is the same, plus a close code. The socket then gets a close frame and no error event. Gin still returns the JSON.
+`User` is already inside `Catalogs()`:
 
 ```go
-return errcore.DefClose(AuthTokenExpired, errcore.CategoryAuthentication, "Token has expired", http.StatusUnauthorized, errcore.LogWarn, false, false, errcore.CloseCodeAuth)
+func Catalogs() []any {
+    return []any{
+        User{},
+        Auth{},
+        // ...
+        Internal{},
+    }
+}
 ```
 
-| Close | When |
-|---|---|
-| none (`Def`) | Error event, socket stays open. This is the normal case, including `auth.forbidden`. |
-| `4001` `CloseCodeAuth` | `user.invalid_credentials`, `auth.unauthorized`, `auth.token_expired`, `auth.invalid_token`. Close frame only. |
-| `4000` | Panic in the read, write, or dispatch goroutine. No JSON body. |
-| `1000` | `Hub.Close`, `Kick`, `KickUser`. Reason `server shutting down`. |
+A new catalog file is picked up only when its struct value is in that list. `Internal{}` must stay. It registers `internal.unexpected_error` and `internal.panic_recovered`, and `MustLoad` panics without them.
 
-A panic inside your handler returns `internal.panic_recovered` and leaves the socket open. A new close code must be in `4000`–`4999`.
-
-Categories: `CategoryValidation`, `CategoryAuthentication`, `CategoryAuthorization`, `CategoryNotFound`, `CategoryConflict`, `CategoryRateLimit`, `CategoryExternal`, `CategoryDatabase`, `CategoryInternal`. Not-found, validation, and authorization stay open. Use `def` for those.
-
-## WebSocket
+Setters, when the definition needs more than `Def`:
 
 ```go
-hub, err := websocket.NewHub(cfg.WebSocket, log)
-srv, err := websocket.NewServer(hub, log, authenticate,
-    websocket.WithOnConnect(joinRooms),
-    websocket.WithAuthorizer(allowRoom),
-)
-srv.Router().Use(websocket.Recovery(log), websocket.Access(log), websocket.RequireUser)
+// Close the socket. The client gets a close frame, code 4000+status, and no error event.
+func (User) InvalidCredentials() errcore.Definition {
+    return errcore.Def(UserInvalidCredentialsCode, UserInvalidCredentialsKey, AuthenticationCategory, "Invalid credentials").
+        CloseSocket(errcore.CloseWithoutEvent)
+}
+
+// Tell the client and the log that the call can be retried.
+func (Validation) RateLimitExceeded() errcore.Definition {
+    return errcore.Def(RateLimitExceededCode, RateLimitExceededKey, RateLimitCategory, "Rate limit exceeded").
+        SetRetryable(errcore.SendClientAndServer)
+}
+
+// Log-only retry, plus an alert flag on the log line.
+func (Platform) ConnectionFailed() errcore.Definition {
+    return errcore.Def(DatabaseConnectionFailedCode, DatabaseConnectionFailedKey, DatabaseCategory, "The database is unavailable").
+        SetRetryable(errcore.SendServerOnly).
+        WithAlert()
+}
 ```
 
-`cfg.WebSocket` comes from `config.Load` (`WEBSOCKET_*` in `.env.example`). `authenticate` returns `Identity{UserID, Platform, ExpiresAt}` or an `errs` error. That error is HTTP JSON and no socket.
+`CloseSocket(errcore.CloseWithEvent)` sends the error event and then closes. `CloseSocket(errcore.CloseWithoutEvent)` sends only the close frame. `Def` leaves the socket open. That default policy is not exported. Callers do not set it.
 
-`WithOnConnect` joins rooms after upgrade. An error drops that socket. `WithAuthorizer` enables `room.join` and `room.leave`. Return `errs.AuthForbidden` to refuse one room. The socket stays open.
+`OverrideLogLevel` replaces the level the category bound. `RetryAfterMillis` sets a fixed wait. A positive fixed wait wins over the wait a limiter attaches later with `WithRetryAfter`.
+
+Use the key from call sites. Do not branch on the message.
 
 ```go
-srv.Router().Handle("message.send", func(c *websocket.Context) (any, error) {
-    var body struct {
-        ConversationID int64  `json:"conversation_id"`
-        Text           string `json:"text"`
-    }
-    if err := c.Bind(&body); err != nil {
-        return nil, err
-    }
-    message, err := messages.Send(c, c.Conn.UserID(), body.ConversationID, body.Text)
+if errors.Is(err, errcore.New(nil, errs.UserNotFoundKey)) {
+    // same key, including when the error is wrapped with fmt.Errorf("%w")
+}
+```
+
+## 3. Repository
+
+A repository returns the driver error wrapped with the database key. It does not turn "record not found" into `user.not_found`. That decision is the service's, because the same query can mean a missing user in one call and a missing token in another.
+
+`GetByID` today returns the GORM error directly. This is the shape it should have:
+
+```go
+func (r *User) GetByID(ctx context.Context, id int64) (model.User, error) {
+    var row model.User
+    err := r.db.GORM(ctx).Where("id = ?", id).First(&row).Error
     if err != nil {
+        return model.User{}, errcore.Wrap(ctx, errs.DatabaseQueryFailedKey, err)
+    }
+    return row, nil
+}
+```
+
+`Wrap` keeps the GORM error on the unwrap chain, so `errors.Is(err, gorm.ErrRecordNotFound)` still works in the service. The client message, if this error is returned unchanged, is "A database operation failed", not the SQL text. The SQL text is on the log line.
+
+The repository does not call `c.JSON`, `Classify`, or `Log`.
+
+## 4. Service
+
+The service chooses the key. Pass `ctx` through. `middleware.RequestID` has already stored the request id, method, and path on it, and `errcore.New` / `Wrap` copy those onto the error.
+
+`*service.Service` holds `repo` and `utils`. A method in package `service` can use both. `utils.HashID` turns the public id into the row id.
+
+```go
+func (s *Service) GetUser(ctx context.Context, publicID string) (model.User, error) {
+    id, err := s.utils.HashID.Decode(publicID)
+    if err != nil {
+        return model.User{}, errcore.Wrap(ctx, errs.ValidationInvalidInputKey, err)
+    }
+
+    user, err := s.repo.User.GetByID(ctx, id)
+    if err == nil {
+        if user.DeletedAt != nil {
+            return model.User{}, errcore.New(ctx, errs.UserNotFoundKey)
+        }
+        return user, nil
+    }
+    if errors.Is(err, gorm.ErrRecordNotFound) {
+        return model.User{}, errcore.New(ctx, errs.UserNotFoundKey)
+    }
+    return model.User{}, err
+}
+```
+
+What each branch does:
+
+- A bad public id is `validation.invalid_input`. The hashid error stays on the cause for the log. The client sees "Invalid input".
+- A missing row, or a row this product treats as gone, is `user.not_found`. `New` has no cause. The client sees "User not found" and HTTP 404, because that definition uses `NotFoundCategory`.
+- Any other database error is returned as the repository wrapped it. The client sees the database message and HTTP 500. You do not wrap it a second time.
+
+A business rule that must keep an internal note uses `WrapWithMessage`. The note is logged. The client still sees the registry message.
+
+```go
+return model.User{}, errcore.WrapWithMessage(ctx, errs.UserAccountDisabledKey, err, "login blocked")
+```
+
+A limiter wait is attached at the place that computed it. The definition must use `SetRetryable`, or the wait is dropped.
+
+```go
+return errcore.New(ctx, errs.RateLimitExceededKey).WithRetryAfter(waitMs)
+```
+
+The wait reaches the client only when three things line up. `WithRateLimit` on the category does not send anything by itself.
+
+1. The definition calls `SetRetryable(errcore.SendClientAndServer)` or `SendServerOnly`. `SendNone`, which is what `Def` sets, drops the wait even if you called `WithRetryAfter`.
+2. The category was built with `WithRateLimit`. `RateLimitCategory` is. A category without that flag ignores `WithRetryAfter` unless the definition also has a positive `RetryAfterMillis`.
+3. `Classify` then picks the number: a positive `RetryAfterMillis` on the definition wins. Otherwise, for a rate-limit category, it uses `Error.RetryAfter()`, which is the value from `WithRetryAfter`. Otherwise the wait is 0.
+
+`SendClientAndServer` writes `retryable` and `retry_after_ms` on the log line and in the client JSON. `SendServerOnly` writes them only on the log line. `rate_limit.exceeded` uses `SendClientAndServer` and `RateLimitCategory`, so a wait attached with `WithRetryAfter` is what the client sees.
+
+The WebSocket `RateLimit` middleware is the place that computes that wait. It keeps a token bucket per connection and per method. `rate.Limiter` is created with `Limit.Rate` events per second and `Limit.Burst` tokens. A burst below 1 is treated as 1. Each call reserves one token. If the reservation's delay is above zero, the reservation is cancelled and the delay, in milliseconds, is passed to `WithRetryAfter`. A delay under one millisecond is reported as 1. The handler does not calculate this.
+
+The service does not write a response. It returns the `*errcore.Error`.
+
+## 5. Gin
+
+A typical Gin handler writes the failure itself:
+
+```go
+user, err := svc.GetUser(c.Request.Context(), id)
+if err != nil {
+    c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+    return
+}
+```
+
+That puts the driver text, or the whole `key: message: cause` string, in the body, and it picks a status the definition already owns. Gin's own `c.AbortWithError(status, err)` is also the wrong call. It commits the status with an empty body. `middleware.Errors` then sees a written response and leaves it, so the client never gets the registry JSON.
+
+A handler in this server is a method on `rest.Handler`. It uses `h.validator` and `h.service`. On success it writes the resource with `c.JSON`. On failure it attaches the service error and returns. The middleware writes the body.
+
+`middleware.Errors` is already mounted. After the handler returns it takes the last Gin error, if the body is still unwritten, and calls `transport.AbortWithError`. That classifies, logs once, and writes:
+
+```json
+{"error":{"code":10011,"key":"user.not_found","message":"User not found"}}
+```
+
+The handler:
+
+```go
+type getUserRequest struct {
+    ID string `json:"id" validate:"required"`
+}
+
+func (h *Handler) GetUser(c *gin.Context) {
+    var req getUserRequest
+    if err := c.ShouldBindJSON(&req); err != nil {
+        _ = c.Error(errcore.Wrap(c.Request.Context(), errs.ValidationInvalidInputKey, err))
+        return
+    }
+    if err := h.validator.Validate(&req); err != nil {
+        _ = c.Error(errcore.Wrap(c.Request.Context(), errs.ValidationInvalidInputKey, err))
+        return
+    }
+
+    user, err := h.service.GetUser(c.Request.Context(), req.ID)
+    if err != nil {
+        _ = c.Error(err)
+        return
+    }
+    c.JSON(http.StatusOK, user)
+}
+```
+
+Bind errors and validator errors are plain Go errors. Wrap them with `validation.invalid_input` before they reach the middleware. If you pass the validator error through, `Classify` treats it as an unknown failure and the client sees `internal.unexpected_error`.
+
+`c.Error` does not stop the rest of this function. `return` does. `c.Abort()` is optional and only skips later handlers in the chain. It does not write a body, so the middleware still writes the JSON.
+
+Call `transport.AbortWithError(c, log, err)` only when this function must write the JSON before it returns, and then return. The handler does not hold the logger. The middleware does, which is why `c.Error` is the normal path. Do not call `classify.Classify` or `classify.Log` from a handler. `AbortWithError` does both.
+
+A panic in the handler is `recovery.Gin`, mounted outside `Errors`. The client sees `internal.panic_recovered`. The panic text is on the log line.
+
+Register the route in `SetupRoutes`:
+
+```go
+func (s *Server) SetupRoutes(h *Handler) {
+    s.engine.POST("/users/get", h.GetUser)
+}
+```
+
+## 6. WebSocket
+
+A typical socket handler writes the error frame itself and decides whether to close. Here the method returns a value or an error, the same `*errcore.Error` the service returned. The connection loop classifies it, logs it, and writes the frame. You do not call `transport.Respond` from a handler.
+
+`ws.Register` is where methods are mounted. It takes only the handler today and does nothing yet. The mount needs the `*websocket.Server` created with `websocket.NewServer`, so give `Register` that server (and the logger the middleware needs):
+
+```go
+func Register(h *Handler, socket *websocket.Server, log logger.Logger) {
+    socket.Router().Use(
+        websocket.Recovery(log),
+        websocket.Access(log),
+    )
+    socket.Router().Handle("user.get", h.GetUser, websocket.RequireUser)
+    socket.Router().Handle("message.send", h.Send,
+        websocket.RequireUser,
+        websocket.RateLimit(websocket.Limit{Rate: 5, Burst: 10}),
+    )
+}
+```
+
+`Recovery` turns a panic in the handler into an error event and leaves the socket open. `RequireUser` rejects a connection whose user id is `0` with `auth.unauthorized`, and that definition closes the socket because it calls `CloseSocket`. `RateLimit` is a per-connection bucket. `Rate` is events per second. A non-positive rate does not limit. The handler still returns `rate_limit.exceeded` from the middleware. You do not check the bucket yourself.
+
+The handler signature is `func(*websocket.Context) (any, error)`. `Bind` decodes `data`. A bind failure is already an `*errcore.Error`.
+
+```go
+func (h *Handler) GetUser(c *websocket.Context) (any, error) {
+    var req struct {
+        ID string `json:"id" validate:"required"`
+    }
+    if err := c.Bind(&req); err != nil {
         return nil, err
     }
-    hub.PublishRoom(websocket.RoomOf("conversation", body.ConversationID), websocket.Event{
-        Type: "message.created",
-        Data: message,
-    })
-    return message, nil
+    if err := h.validator.Validate(&req); err != nil {
+        return nil, errcore.Wrap(c, errs.ValidationInvalidInputKey, err)
+    }
+    return h.service.GetUser(c, req.ID)
+}
+```
+
+`*websocket.Context` is a `context.Context`, so it can be passed to the service. The service copies the connection's request id the same way an HTTP handler's context does.
+
+Returning the service error is the whole failure path. If the definition is `user.not_found`, the client gets an error event and the socket stays open, because that definition does not call `CloseSocket`. If the definition is `user.invalid_credentials`, the loop writes a close frame and no error event, because that definition uses `CloseWithoutEvent`. The handler does not close the socket.
+
+A successful result is written only when the inbound frame had an `id`. An empty `id` means the client did not ask for a reply. The handler still runs.
+
+After a write that other sockets must see, publish from the caller that owns the hub. The handler does not, unless it was given the hub. `PublishRoom` and `PublishUser` marshal once and do not wait for a slow socket.
+
+```go
+hub.PublishRoom(websocket.RoomOf("conversation", conversationID), websocket.Event{
+    Type: "message.created",
+    Data: payload,
 })
 ```
 
-`Bind` decodes `data`. A success with an `id` is written back. A success with an empty `id` writes nothing. Publish after the database commit. A full send buffer drops that one frame. `PublishUser` and `PublishUsers` hit every open device for those users.
+The upgrade is HTTP, before any method runs. The authenticator returns `websocket.Identity` or an error from `errs`. A non-nil error becomes the HTTP JSON body from the registry, and the socket is not opened.
 
 ```go
-hub.Join(conn.ID(), websocket.RoomOf("conversation", id))
-hub.Leave(conn.ID(), room)
-hub.Kick(connID)
-hub.KickUser(userID)
-srv.Router().Handle("typing.start", onTyping, websocket.RateLimit(websocket.Limit{Rate: 4, Burst: 4}))
-```
-
-`c.Conn.ID`, `UserID`, `Platform`, and `ExpiresAt` are fixed at upgrade. The hub does not know DND or who is in a conversation. You decide that before `Join` and `PublishUser`.
-
-```go
-err = hub.Close(ctx) // connection.closing, then close 1000
-```
-
-## Storage
-
-```go
-store, err := storage.New(cfg.Storage) // STORAGE_ROOT, STORAGE_MAX_BYTES
-obj, err := store.Put(ctx, file)       // obj.Key, Size, SHA256, MIME, Width, Height
-f, err := store.Open(ctx, obj.Key)     // caller closes f
-err = store.Remove(ctx, obj.Key)       // missing file is success
-err = store.Verify(ctx, obj.Key, obj.SHA256)
-```
-
-The key is `<2 hex>/<sha256 hex>`. The same bytes return the same key. `ErrEmpty` and `ErrTooLarge` on put, `ErrNotFound` and `ErrKey` on open. Map them to an `errs` code before they leave the service.
-
-## Timer
-
-```go
-clock := timer.New()
-ms := clock.Now() // UTC unix milliseconds, the INTEGER stored in SQLite
-```
-
-The server builds one clock and passes it to `service.NewService`. Service methods stamp rows with `s.timer.Now()`.
-
-## Hashid
-
-```go
-ids, err := hashid.New(cfg.HashID) // HASHID_SALT, HASHID_MIN_LENGTH
-public, err := ids.Encode(id)      // one positive row id
-id, err := ids.Decode(public)
-```
-
-The server passes that value to `service.NewService`. Service methods use `s.hashid.Encode` and `s.hashid.Decode`.
-
-## Validation
-
-```go
-err := h.validator.Validate(&body) // validate tags
-if err != nil {
-    return nil, errcore.Wrap(ctx, errs.ValidationInvalidInput, err)
+func authenticate(r *http.Request) (websocket.Identity, error) {
+    userID, err := parseUser(r)
+    if err != nil {
+        return websocket.Identity{}, errcore.New(r.Context(), errs.AuthUnauthorizedKey)
+    }
+    return websocket.Identity{UserID: userID, Platform: r.URL.Query().Get("platform")}, nil
 }
 ```
 
-The server builds one validator and passes it to the HTTP and WebSocket handlers. The field list is the cause, in `Error()` and the log. The client sees `validation.invalid_input`.
-
-## Tokens
-
-The server builds one signer with `token.New(cfg.Token)` (`TOKEN_SECRET`, `TOKEN_ISSUER`, `TOKEN_ACCESS_TTL`) and passes it on `service.Utility`. Service methods use `s.utils.Token`.
+`NewServer` requires the hub and this function. A nil hub or a nil authenticator returns an error. Pass the logger. `WithOnConnect` runs after the socket is registered. `WithAuthorizer` registers `room.join` and `room.leave`.
 
 ```go
-raw, expiresAt, err := s.utils.Token.Sign(userID) // HS256 access token
-userID, err := s.utils.Token.Parse(raw)           // signature, issuer, expiry
-plain, hash, err := token.NewRefresh()            // send plain once, store hash
+hub, err := websocket.NewHub(cfg, log)
+socket, err := websocket.NewServer(hub, log, authenticate,
+    websocket.WithOnConnect(onConnect),
+    websocket.WithAuthorizer(authorize),
+)
+http.Handle("/ws", socket)
 ```
 
-Put `expiresAt` on `Identity.ExpiresAt` when the socket opens. A parse failure is a plain Go error. Wrap it as `errs.AuthInvalidToken`.
+`cfg` comes from `websocket.DefaultConfig()`, then you set `AllowedOrigins`, `MaxConnections`, and `MaxConnsPerUser`. The package does not read the environment. Connection caps of zero mean unlimited.
+
+## 7. Storage inside a service
+
+`storage` stores bytes. The service decides what a bad upload means, then saves the storage key on a `model.File` row. `*service.Service` does not hold a store yet. Add one beside `repo`, filled from `storage.New` at startup.
+
+```go
+store, err := storage.New(storage.Config{
+    Root:     cfg.Root,
+    MaxBytes: cfg.MaxBytes,
+})
+```
+
+`Root` and a positive `MaxBytes` are required.
+
+```go
+func (s *Service) PutFile(ctx context.Context, uploaderID int64, name string, r io.Reader) (model.File, error) {
+    obj, err := s.files.Put(ctx, r)
+    if err != nil {
+        switch {
+        case errors.Is(err, storage.ErrEmpty), errors.Is(err, storage.ErrTooLarge):
+            return model.File{}, errcore.Wrap(ctx, errs.ValidationInvalidInputKey, err)
+        case errors.Is(err, storage.ErrKey):
+            return model.File{}, errcore.Wrap(ctx, errs.ValidationInvalidInputKey, err)
+        default:
+            return model.File{}, errcore.Wrap(ctx, errs.InternalUnexpectedErrorKey, err)
+        }
+    }
+
+    row := &model.File{
+        UploaderID: uploaderID,
+        StorageKey: obj.Key,
+        FileName:   name,
+        MimeType:   obj.MIME,
+        SizeBytes:  obj.Size,
+        SHA256:     obj.SHA256[:],
+    }
+    if err := s.repo.File.Create(ctx, row); err != nil {
+        return model.File{}, err
+    }
+    return *row, nil
+}
+```
+
+`Put` of the same bytes returns the existing key and does not write a second file. Keep `Object.Key` and `Object.SHA256`. Width and height are set for jpeg, png, gif, and webp, and stay `0` otherwise.
+
+`ErrEmpty` and `ErrTooLarge` are storage sentinels. The service maps them to a client key. `ErrNotFound` and `ErrKey` stay storage errors at the storage boundary. Wrap them when they must leave the service. A missing object that a caller asked to open is `errs.FileNotFoundKey`:
+
+```go
+body, err := s.files.Open(ctx, key)
+if errors.Is(err, storage.ErrNotFound) {
+    return nil, errcore.New(ctx, errs.FileNotFoundKey)
+}
+```
+
+`Remove` of a missing file returns nil. `Verify` re-reads the file and checks the SHA-256 the row stored. The HTTP and socket handlers from the sections above return this service error the same way. They do not inspect `storage.ErrTooLarge` themselves.

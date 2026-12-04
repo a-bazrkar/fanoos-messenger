@@ -8,21 +8,18 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-const (
-	contextLoggerKey  = "rocket.transport.logger"
-	contextHandledKey = "rocket.transport.handled"
-)
+const contextHandledKey = "errcore.transport.handled"
 
-// AbortWithError classifies err, logs it once, writes the public JSON body, and aborts.
-// A second call on the same request does not log again and does not replace a written body.
-func AbortWithError(c *gin.Context, err error) {
+// AbortWithError classifies err, logs it once through log, writes the public JSON body, and aborts.
+// A nil log writes nothing. A second call on the same request does not log again and does not replace a written body.
+func AbortWithError(c *gin.Context, log logger.Logger, err error) {
 	if c == nil || err == nil {
 		return
 	}
 	class := classify.Classify(err)
 	if !isHandled(c) {
 		markHandled(c)
-		classify.Log(loggerOf(c), class, requestContext(c), httpScope(c))
+		classify.Log(log, class, requestContext(c), httpScope(c))
 	}
 	WriteHTTPError(c, class)
 }
@@ -42,6 +39,7 @@ func WriteHTTPError(c *gin.Context, class classify.Classification) {
 	c.AbortWithStatusJSON(class.HTTPStatus, HTTPBodyFrom(class))
 }
 
+// httpScope names this write as HTTP. Method and path come from the request.
 func httpScope(c *gin.Context) classify.Scope {
 	scope := classify.Scope{Transport: "http", Component: "http"}
 	if c == nil || c.Request == nil {
@@ -54,6 +52,7 @@ func httpScope(c *gin.Context) classify.Scope {
 	return scope
 }
 
+// requestContext returns the request context, or Background when the request has none.
 func requestContext(c *gin.Context) context.Context {
 	if c == nil || c.Request == nil {
 		return context.Background()
@@ -64,21 +63,7 @@ func requestContext(c *gin.Context) context.Context {
 	return c.Request.Context()
 }
 
-func loggerOf(c *gin.Context) logger.Logger {
-	if c == nil {
-		return logger.Nop()
-	}
-	v, ok := c.Get(contextLoggerKey)
-	if !ok {
-		return logger.Nop()
-	}
-	log, ok := v.(logger.Logger)
-	if !ok || log == nil {
-		return logger.Nop()
-	}
-	return log
-}
-
+// isHandled reports whether this request already logged an error.
 func isHandled(c *gin.Context) bool {
 	v, ok := c.Get(contextHandledKey)
 	if !ok {
@@ -88,15 +73,7 @@ func isHandled(c *gin.Context) bool {
 	return ok && handled
 }
 
+// markHandled records that this request already logged an error.
 func markHandled(c *gin.Context) {
 	c.Set(contextHandledKey, true)
-}
-
-// SetLogger stores the request logger used by AbortWithError.
-// The HTTP middleware calls it before the handler runs.
-func SetLogger(c *gin.Context, log logger.Logger) {
-	if c == nil {
-		return
-	}
-	c.Set(contextLoggerKey, log)
 }

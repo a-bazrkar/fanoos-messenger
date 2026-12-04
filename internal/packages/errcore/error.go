@@ -60,7 +60,7 @@ func (e *Error) Unwrap() error {
 	return e.Cause
 }
 
-// Is reports whether target is an application error with the same code.
+// Is reports whether target is an application error with the same key.
 func (e *Error) Is(target error) bool {
 	if e == nil || target == nil || e.Key == "" {
 		return false
@@ -122,13 +122,14 @@ func (e *Error) Operation() Operation {
 	return e.op
 }
 
+// build copies request ids off ctx and fills code, category, and message from the registry.
+// A key that is not registered leaves those three fields empty. Classify maps that error to Fallback.
 func build(ctx context.Context, key Key, cause error, detail string) *Error {
 	e := &Error{
-		Key:      key,
-		Category: NewCategory("INTERNAL", 500, LogError),
-		Cause:    cause,
-		detail:   detail,
-		op:       captureOperation(ctx),
+		Key:    key,
+		Cause:  cause,
+		detail: detail,
+		op:     captureOperation(ctx),
 	}
 	if Debug() {
 		e.op.Frames = captureFrames()
