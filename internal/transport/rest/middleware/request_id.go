@@ -21,6 +21,10 @@ func RequestID() gin.HandlerFunc {
 			id = newRequestID()
 		}
 		ctx := errcore.WithRequestID(c.Request.Context(), id)
+		ctx = errcore.WithMethod(ctx, c.Request.Method)
+		if c.Request.URL != nil {
+			ctx = errcore.WithPath(ctx, c.Request.URL.Path)
+		}
 		c.Request = c.Request.WithContext(ctx)
 		c.Header(requestIDHeader, id)
 		c.Next()

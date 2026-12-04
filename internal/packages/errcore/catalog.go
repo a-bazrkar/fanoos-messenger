@@ -19,6 +19,11 @@ func MustLoad(catalogs ...any) {
 		seen[name] = struct{}{}
 		defs = append(defs, group...)
 	}
+	for _, def := range defs {
+		if !RegisteredCategory(def.Category) {
+			panic(fmt.Sprintf("errcore: category %s is not registered", def.Category.Name()))
+		}
+	}
 	reg, err := NewRegistry(defs)
 	if err != nil {
 		panic(err)

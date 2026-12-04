@@ -1,16 +1,91 @@
 package errcore
 
-// Category describes the nature of an error. Codes identify individual errors.
-type Category string
-
-const (
-	CategoryValidation     Category = "VALIDATION"
-	CategoryAuthentication Category = "AUTHENTICATION"
-	CategoryAuthorization  Category = "AUTHORIZATION"
-	CategoryNotFound       Category = "NOT_FOUND"
-	CategoryConflict       Category = "CONFLICT"
-	CategoryRateLimit      Category = "RATE_LIMIT"
-	CategoryExternal       Category = "EXTERNAL"
-	CategoryDatabase       Category = "DATABASE"
-	CategoryInternal       Category = "INTERNAL"
+import (
+	"fmt"
+	"regexp"
+	"sync/atomic"
 )
+
+// categoryName is the public category label: uppercase words and underscores.
+var categoryName = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
+
+// Category is one class of error. The application builds each value with NewCategory
+// and registers the set before definitions are loaded.
+type Category struct {
+	name      string
+	status    int
+	level     LogLevel
+	rateLimit bool
+}
+
+// NewCategory binds a category name to an HTTP status and a log level.
+func NewCategory(name string, status int, level LogLevel) Category {
+	return Category{name: name, status: status, level: level}
+}
+
+// WithRateLimit marks the category so a retry policy other than SendNone fills
+// retry_after_ms from the limiter that rejected the call.
+func (c Category) WithRateLimit() Category {
+	c.rateLimit = true
+	return c
+}
+
+// Name is the label written on the log line.
+func (c Category) Name() string { return c.name }
+
+// Status is the HTTP status bound at construction.
+func (c Category) Status() int { return c.status }
+
+// Level is the log level bound at construction.
+func (c Category) Level() LogLevel { return c.level }
+
+// HasRateLimit reports whether this category fills retry_after_ms from a limiter.
+func (c Category) HasRateLimit() bool { return c.rateLimit }
+
+func checkCategory(c Category) error {
+	if !categoryName.MatchString(c.name) {
+		return fmt.Errorf("invalid name %q", c.name)
+	}
+	if c.status < 400 || c.status > 599 {
+		return fmt.Errorf("http status %d for %s", c.status, c.name)
+	}
+	if !validLevel(c.level) {
+		return fmt.Errorf("invalid log level %q for %s", c.level, c.name)
+	}
+	return nil
+}
+
+type categoryTable struct {
+	byName map[string]Category
+}
+
+var categorySet atomic.Pointer[categoryTable]
+
+// MustRegisterCategories installs the only categories definitions may use.
+// A duplicate name, an empty set, or an invalid category panics.
+func MustRegisterCategories(categories ...Category) {
+	if len(categories) == 0 {
+		panic("errcore: no categories")
+	}
+	byName := make(map[string]Category, len(categories))
+	for _, c := range categories {
+		if err := checkCategory(c); err != nil {
+			panic(fmt.Errorf("errcore: category: %w", err))
+		}
+		if _, ok := byName[c.name]; ok {
+			panic("errcore: duplicate category " + c.name)
+		}
+		byName[c.name] = c
+	}
+	categorySet.Store(&categoryTable{byName: byName})
+}
+
+// RegisteredCategory reports whether c is one of the categories installed by MustRegisterCategories.
+func RegisteredCategory(c Category) bool {
+	table := categorySet.Load()
+	if table == nil {
+		return false
+	}
+	got, ok := table.byName[c.name]
+	return ok && got == c
+}

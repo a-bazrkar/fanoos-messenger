@@ -1,22 +1,60 @@
 package errcore
 
-// Def builds one definition. The socket stays open.
-func Def(code Code, category Category, message string, status int, level LogLevel, retryable, alert bool) Definition {
+// Def builds one definition. Status and log level come from category.
+// The socket stays open, nothing is alerted, and retry fields are not sent.
+func Def(code Code, key Key, category Category, message string) Definition {
 	return Definition{
-		Code:        code,
-		Category:    category,
-		Message:     message,
-		HTTPStatus:  status,
-		Retryable:   retryable,
-		LogLevel:    level,
-		ShouldAlert: alert,
+		Code:       code,
+		Key:        key,
+		Category:   category,
+		Message:    message,
+		HTTPStatus: category.Status(),
+		LogLevel:   category.Level(),
 	}
 }
 
-// DefClose builds one definition that closes the WebSocket and sends no error event.
-func DefClose(code Code, category Category, message string, status int, level LogLevel, retryable, alert bool, closeCode int) Definition {
-	def := Def(code, category, message, status, level, retryable, alert)
-	def.Socket = SocketClose
-	def.CloseCode = closeCode
-	return def
+// OverrideLogLevel replaces the level the category bound.
+func (d Definition) OverrideLogLevel(level LogLevel) Definition {
+	d.LogLevel = level
+	return d
+}
+
+// WithAlert marks the definition for a later alert hook. The flag is written on the log line.
+func (d Definition) WithAlert() Definition {
+	d.ShouldAlert = true
+	return d
+}
+
+// SetRetryable chooses where retryable and retry_after_ms are written.
+// SendNone clears them. Any other policy marks the definition retryable.
+func (d Definition) SetRetryable(policy RetrySend) Definition {
+	switch policy {
+	case SendNone, SendServerOnly, SendClientAndServer:
+	default:
+		panic("errcore: invalid retry policy " + string(policy))
+	}
+	d.RetrySend = policy
+	d.Retryable = policy != SendNone
+	return d
+}
+
+// RetryAfterMili sets a fixed retry wait in milliseconds.
+// A positive value replaces the wait computed from a limiter. Zero is omitted.
+func (d Definition) RetryAfterMili(ms int) Definition {
+	if ms < 0 {
+		ms = 0
+	}
+	d.RetryAfter = ms
+	return d
+}
+
+// CloseSocket closes the WebSocket with WSCloseCode of the definition's HTTP status.
+// SocketClose sends no error event. SocketEventClose sends the error event, then the close frame.
+func (d Definition) CloseSocket(policy SocketPolicy) Definition {
+	if policy != SocketClose && policy != SocketEventClose {
+		panic("errcore: CloseSocket requires a closing policy")
+	}
+	d.Socket = policy
+	d.CloseCode = WSCloseCode(d.HTTPStatus)
+	return d
 }

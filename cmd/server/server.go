@@ -116,6 +116,7 @@ func Command() *cobra.Command {
 			log.WithLevel(logger.Info).Str("addr", addr).Msg("server listening")
 
 			// load error catalogs and set debug mode for error handling
+			errcore.MustRegisterCategories(errs.Categories()...)
 			errcore.MustLoad(errs.Catalogs()...)
 			errcore.SetDebug(cfg.Debug)
 

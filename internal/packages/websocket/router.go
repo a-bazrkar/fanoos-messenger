@@ -78,7 +78,7 @@ func (r *Router) Group(middlewares ...Middleware) *Group {
 // Handler latency is labeled with the registered type, or unknown.
 func (r *Router) Dispatch(c *Context) (any, error) {
 	if r == nil || c == nil {
-		return nil, errcore.New(nil, errs.WebsocketInvalidMessage)
+		return nil, errcore.New(nil, errs.WebsocketInvalidMessageKey)
 	}
 	start := time.Now()
 	handler, label := r.lookup(c.Method())
@@ -97,7 +97,7 @@ func (r *Router) lookup(method string) (Handler, string) {
 }
 
 func unknownMethod(c *Context) (any, error) {
-	return nil, errcore.New(contextOf(c), errs.WebsocketMethodNotFound)
+	return nil, errcore.New(contextOf(c), errs.WebsocketMethodNotFoundKey)
 }
 
 // Chain composes middlewares so the first one is the outermost.

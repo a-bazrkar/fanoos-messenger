@@ -25,7 +25,7 @@ func (c *Conn) readLoop() {
 		}
 		metrics.WSFrameReceived()
 		if kind != gorillaws.TextMessage {
-			c.enqueueError(inbound{}, errcore.New(c.context(), errs.WebsocketInvalidMessage), false)
+			c.enqueueError(inbound{}, errcore.New(c.context(), errs.WebsocketInvalidMessageKey), false)
 			continue
 		}
 		msg, err := decodeInbound(data)
@@ -38,7 +38,7 @@ func (c *Conn) readLoop() {
 			return
 		case c.inbound <- msg:
 		default:
-			c.enqueueError(msg, errcore.New(c.context(), errs.RateLimitExceeded), false)
+			c.enqueueError(msg, errcore.New(c.context(), errs.RateLimitExceededKey), false)
 		}
 	}
 }
@@ -52,7 +52,7 @@ func (c *Conn) writeLoop() {
 			return
 		case <-ticker.C:
 			if c.expired() {
-				frame := c.errorOutbound(inbound{}, errcore.New(c.context(), errs.AuthTokenExpired))
+				frame := c.errorOutbound(inbound{}, errcore.New(c.context(), errs.AuthTokenExpiredKey))
 				_ = c.writeFrame(frame)
 				return
 			}
@@ -64,7 +64,7 @@ func (c *Conn) writeLoop() {
 			}
 		case frame := <-c.send:
 			if c.expired() && frame.closeCode == 0 && !frame.normalClose {
-				frame = c.errorOutbound(inbound{}, errcore.New(c.context(), errs.AuthTokenExpired))
+				frame = c.errorOutbound(inbound{}, errcore.New(c.context(), errs.AuthTokenExpiredKey))
 			}
 			if err := c.writeFrame(frame); err != nil {
 				return
@@ -104,12 +104,12 @@ func (c *Conn) dispatch() {
 
 func (c *Conn) handle(msg inbound) {
 	if c.expired() {
-		c.enqueueError(msg, errcore.New(c.context(), errs.AuthTokenExpired), true)
+		c.enqueueError(msg, errcore.New(c.context(), errs.AuthTokenExpiredKey), true)
 		return
 	}
 	ctx := &Context{Context: c.context(), Conn: c, in: msg}
 	if c.router == nil {
-		c.reply(msg, nil, errcore.New(c.context(), errs.InternalUnexpectedError))
+		c.reply(msg, nil, errcore.New(c.context(), errs.InternalUnexpectedErrorKey))
 		return
 	}
 	result, err := c.router.Dispatch(ctx)
@@ -126,7 +126,7 @@ func (c *Conn) reply(msg inbound, result any, err error) {
 	}
 	payload, merr := marshalResult(msg.Type, msg.ID, result)
 	if merr != nil {
-		c.enqueueError(msg, errcore.Wrap(c.context(), errs.InternalUnexpectedError, merr), true)
+		c.enqueueError(msg, errcore.Wrap(c.context(), errs.InternalUnexpectedErrorKey, merr), true)
 		return
 	}
 	if !c.sendWait(outbound{payload: payload}) && !c.isClosed() {

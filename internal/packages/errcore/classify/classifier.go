@@ -18,14 +18,14 @@ func Classify(err error) Classification {
 		return fromDefinition(errcore.Fallback(), err, nil, errcore.Operation{})
 	}
 	op := app.Operation()
-	def, ok := errcore.Lookup(app.Code)
+	def, ok := errcore.Lookup(app.Key)
 	if !ok {
 		meta := applyMetadataRedactor(app.Metadata)
 		out := make(map[string]any, len(meta)+1)
 		for k, v := range meta {
 			out[k] = v
 		}
-		out["unregistered_code"] = string(app.Code)
+		out["unregistered_code"] = string(app.Key)
 		return fromDefinition(errcore.Fallback(), err, out, op)
 	}
 	return fromDefinition(def, err, applyMetadataRedactor(app.Metadata), op)
@@ -33,18 +33,38 @@ func Classify(err error) Classification {
 
 func fromDefinition(def errcore.Definition, cause error, meta map[string]any, op errcore.Operation) Classification {
 	return Classification{
-		Code:        def.Code,
-		Category:    def.Category,
-		Message:     def.Message,
-		HTTPStatus:  def.HTTPStatus,
-		LogLevel:    def.LogLevel,
-		ShouldLog:   true,
-		ShouldAlert: def.ShouldAlert,
-		Retryable:   def.Retryable,
-		Socket:      def.Socket,
-		CloseCode:   def.CloseCode,
-		Cause:       cause,
-		Metadata:    meta,
-		Operation:   op,
+		Code:         def.Code,
+		Key:          def.Key,
+		Category:     def.Category,
+		Message:      def.Message,
+		HTTPStatus:   def.HTTPStatus,
+		LogLevel:     def.LogLevel,
+		ShouldLog:    true,
+		ShouldAlert:  def.ShouldAlert,
+		Retryable:    def.Retryable,
+		RetrySend:    def.RetrySend,
+		RetryAfterMs: retryAfter(def, cause),
+		Socket:       def.Socket,
+		CloseCode:    def.CloseCode,
+		Cause:        cause,
+		Metadata:     meta,
+		Operation:    op,
 	}
+}
+
+func retryAfter(def errcore.Definition, cause error) int {
+	if def.RetrySend == errcore.SendNone {
+		return 0
+	}
+	if def.RetryAfter > 0 {
+		return def.RetryAfter
+	}
+	if !def.Category.HasRateLimit() {
+		return 0
+	}
+	var app *errcore.Error
+	if !stderrors.As(cause, &app) || app == nil {
+		return 0
+	}
+	return app.RetryAfter()
 }

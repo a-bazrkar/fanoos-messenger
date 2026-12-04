@@ -58,7 +58,7 @@ func NewHub(cfg Config, log logger.Logger) (*Hub, error) {
 // Add inserts c. It fails when the hub is closed or a connection cap is reached.
 func (h *Hub) Add(c *Conn) error {
 	if h == nil || c == nil || c.id == "" {
-		return errcore.New(nil, errs.WebsocketInvalidMessage)
+		return errcore.New(nil, errs.WebsocketInvalidMessageKey)
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -66,7 +66,7 @@ func (h *Hub) Add(c *Conn) error {
 		return err
 	}
 	if _, exists := h.conns[c.id]; exists {
-		return errcore.New(c.context(), errs.ExternalServiceUnavailable)
+		return errcore.New(c.context(), errs.ExternalServiceUnavailableKey)
 	}
 	h.conns[c.id] = c
 	if c.userID != 0 {
@@ -88,7 +88,7 @@ func (h *Hub) Add(c *Conn) error {
 
 func (h *Hub) admit(userID int64) error {
 	if h == nil {
-		return errcore.New(nil, errs.ExternalServiceUnavailable)
+		return errcore.New(nil, errs.ExternalServiceUnavailableKey)
 	}
 	h.mu.RLock()
 	defer h.mu.RUnlock()
@@ -97,13 +97,13 @@ func (h *Hub) admit(userID int64) error {
 
 func (h *Hub) rejectLocked(userID int64) error {
 	if h.closed {
-		return errcore.New(nil, errs.ExternalServiceUnavailable)
+		return errcore.New(nil, errs.ExternalServiceUnavailableKey)
 	}
 	if h.cfg.MaxConnections > 0 && len(h.conns) >= h.cfg.MaxConnections {
-		return errcore.New(nil, errs.WebsocketConnectionLimit)
+		return errcore.New(nil, errs.WebsocketConnectionLimitKey)
 	}
 	if userID != 0 && h.cfg.MaxConnsPerUser > 0 && len(h.users[userID]) >= h.cfg.MaxConnsPerUser {
-		return errcore.New(nil, errs.WebsocketConnectionLimit)
+		return errcore.New(nil, errs.WebsocketConnectionLimitKey)
 	}
 	return nil
 }
@@ -146,16 +146,16 @@ func (h *Hub) Join(connID string, room Room) error {
 		return err
 	}
 	if h == nil {
-		return errcore.New(nil, errs.ExternalServiceUnavailable)
+		return errcore.New(nil, errs.ExternalServiceUnavailableKey)
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.closed {
-		return errcore.New(nil, errs.ExternalServiceUnavailable)
+		return errcore.New(nil, errs.ExternalServiceUnavailableKey)
 	}
 	c := h.conns[connID]
 	if c == nil {
-		return errcore.New(nil, errs.ExternalServiceUnavailable)
+		return errcore.New(nil, errs.ExternalServiceUnavailableKey)
 	}
 	members := h.rooms[room]
 	if members == nil {
@@ -355,11 +355,11 @@ func (h *Hub) forceAll() {
 
 func validRoom(room Room) error {
 	if room == "" || len(room) > maxRoomLen {
-		return errcore.New(nil, errs.ValidationInvalidInput)
+		return errcore.New(nil, errs.ValidationInvalidInputKey)
 	}
 	for _, r := range room {
 		if r < 0x20 || r == 0x7f {
-			return errcore.New(nil, errs.ValidationInvalidInput)
+			return errcore.New(nil, errs.ValidationInvalidInputKey)
 		}
 	}
 	return nil

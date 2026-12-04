@@ -46,7 +46,7 @@ func Recovery(log logger.Logger) Middleware {
 				if value == nil {
 					return
 				}
-				err = errcore.Wrap(contextOf(c), errcore.CodeInternalPanicRecovered, panicErr(value))
+				err = errcore.Wrap(contextOf(c), errcore.InternalPanicRecoveredKey, panicErr(value))
 				class := classify.Classify(err)
 				class.Stack = string(debug.Stack())
 				classify.Log(log, class, contextOf(c), classify.Scope{
@@ -88,7 +88,8 @@ func Access(log logger.Logger) Middleware {
 			ev := log.WithLevel(logger.Info)
 			if err != nil {
 				ev = log.WithLevel(logger.Warn)
-				ev = ev.Str("error_code", string(classify.Classify(err).Code))
+				class := classify.Classify(err)
+				ev = ev.Int64("error_code", int64(class.Code)).Str("error_key", string(class.Key))
 			}
 			ev = ev.Str("type", methodOf(c)).Str("latency", time.Since(start).String())
 			if c != nil && c.Conn != nil {
@@ -105,7 +106,7 @@ func Access(log logger.Logger) Middleware {
 func RequireUser(next Handler) Handler {
 	return func(c *Context) (any, error) {
 		if c == nil || c.Conn == nil || c.Conn.UserID() == 0 {
-			return nil, errcore.New(contextOf(c), errs.AuthUnauthorized)
+			return nil, errcore.New(contextOf(c), errs.AuthUnauthorizedKey)
 		}
 		return next(c)
 	}
@@ -121,10 +122,11 @@ func RateLimit(limit Limit) Middleware {
 	return func(next Handler) Handler {
 		return func(c *Context) (any, error) {
 			if c == nil || c.Conn == nil {
-				return nil, errcore.New(contextOf(c), errs.WebsocketInvalidMessage)
+				return nil, errcore.New(contextOf(c), errs.WebsocketInvalidMessageKey)
 			}
-			if !c.Conn.allow(limitKey(c.Method(), limit), limit) {
-				return nil, errcore.New(c.Context, errs.RateLimitExceeded)
+			allowed, wait := c.Conn.allow(limitKey(c.Method(), limit), limit)
+			if !allowed {
+				return nil, errcore.New(c.Context, errs.RateLimitExceededKey).WithRetryAfter(wait)
 			}
 			return next(c)
 		}

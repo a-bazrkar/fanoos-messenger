@@ -7,13 +7,15 @@ import "context"
 // Cause and Metadata are for logs.
 type Error struct {
 	Code     Code
+	Key      Key
 	Category Category
 	Message  string
 	Cause    error
 	Metadata map[string]any
 
-	detail string
-	op     Operation
+	detail     string
+	op         Operation
+	retryAfter int
 }
 
 // Operation is the request identity copied from a context at construction.
@@ -26,6 +28,8 @@ type Operation struct {
 	ConversationID    int64
 	HasConversationID bool
 	ConnectionID      string
+	Method            string
+	Path              string
 	Frames            []string
 }
 
@@ -35,7 +39,7 @@ func (e *Error) Error() string {
 	if e == nil {
 		return ""
 	}
-	msg := string(e.Code)
+	msg := string(e.Key)
 	if e.Message != "" {
 		msg += ": " + e.Message
 	}
@@ -58,14 +62,14 @@ func (e *Error) Unwrap() error {
 
 // Is reports whether target is an application error with the same code.
 func (e *Error) Is(target error) bool {
-	if e == nil || target == nil || e.Code == "" {
+	if e == nil || target == nil || e.Key == "" {
 		return false
 	}
 	other, ok := target.(*Error)
-	if !ok || other == nil || other.Code == "" {
+	if !ok || other == nil || other.Key == "" {
 		return false
 	}
-	return e.Code == other.Code
+	return e.Key == other.Key
 }
 
 // WithMetadata returns a copy that includes kv. The receiver is left unchanged.
@@ -91,6 +95,25 @@ func (e *Error) WithMetadata(kv map[string]any) *Error {
 	return &cp
 }
 
+// WithRetryAfter returns a copy that carries a computed retry wait in milliseconds.
+// A non-positive wait leaves the receiver unchanged. The receiver itself is not modified.
+func (e *Error) WithRetryAfter(ms int) *Error {
+	if e == nil || ms <= 0 {
+		return e
+	}
+	cp := *e
+	cp.retryAfter = ms
+	return &cp
+}
+
+// RetryAfter returns the computed retry wait in milliseconds.
+func (e *Error) RetryAfter() int {
+	if e == nil {
+		return 0
+	}
+	return e.retryAfter
+}
+
 // Operation returns the ids and, when debug is on, the caller frames captured at construction.
 func (e *Error) Operation() Operation {
 	if e == nil {
@@ -99,10 +122,10 @@ func (e *Error) Operation() Operation {
 	return e.op
 }
 
-func build(ctx context.Context, code Code, cause error, detail string) *Error {
+func build(ctx context.Context, key Key, cause error, detail string) *Error {
 	e := &Error{
-		Code:     code,
-		Category: CategoryInternal,
+		Key:      key,
+		Category: NewCategory("INTERNAL", 500, LogError),
 		Cause:    cause,
 		detail:   detail,
 		op:       captureOperation(ctx),
@@ -110,7 +133,8 @@ func build(ctx context.Context, code Code, cause error, detail string) *Error {
 	if Debug() {
 		e.op.Frames = captureFrames()
 	}
-	if def, ok := Lookup(code); ok {
+	if def, ok := Lookup(key); ok {
+		e.Code = def.Code
 		e.Category = def.Category
 		e.Message = def.Message
 	}

@@ -19,6 +19,7 @@ import (
 
 func TestMain(m *testing.M) {
 	gin.SetMode(gin.TestMode)
+	errcore.MustRegisterCategories(errs.Categories()...)
 	errcore.MustLoad(errs.Catalogs()...)
 	os.Exit(m.Run())
 }
@@ -42,7 +43,7 @@ func TestGinPanicReturnsGenericError(t *testing.T) {
 	if strings.Contains(w.Body.String(), "panic-token-secret") || strings.Contains(w.Body.String(), "goroutine") {
 		t.Fatalf("body leaked panic: %s", w.Body.String())
 	}
-	if !strings.Contains(w.Body.String(), `"code":"internal.panic_recovered"`) {
+	if !strings.Contains(w.Body.String(), `"key":"internal.panic_recovered"`) {
 		t.Fatalf("body = %s", w.Body.String())
 	}
 	if !strings.Contains(w.Body.String(), "An unexpected error occurred") {
@@ -57,7 +58,7 @@ func TestGinPanicReturnsGenericError(t *testing.T) {
 	if strings.Contains(line, "[Recovery]") {
 		t.Fatalf("gin recovery logger duplicated the panic: %s", line)
 	}
-	if strings.Count(line, `"error_code":"internal.panic_recovered"`) != 1 {
+	if strings.Count(line, `"error_key":"internal.panic_recovered"`) != 1 {
 		t.Fatalf("panic logged more than once: %s", line)
 	}
 }
@@ -77,7 +78,7 @@ func TestGinPanicIncludesStackWhenDebug(t *testing.T) {
 	if w.Code != http.StatusInternalServerError {
 		t.Fatalf("status = %d body=%s", w.Code, raw)
 	}
-	if !strings.Contains(raw, `"code":"internal.panic_recovered"`) || !strings.Contains(raw, `"stack"`) {
+	if !strings.Contains(raw, `"key":"internal.panic_recovered"`) || !strings.Contains(raw, `"stack"`) {
 		t.Fatalf("body = %s", raw)
 	}
 	if strings.Contains(raw, "panic-token-secret") {

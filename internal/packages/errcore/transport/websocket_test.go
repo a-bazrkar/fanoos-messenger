@@ -26,7 +26,7 @@ func (w *failWriter) WriteJSON(any) error {
 
 func TestWriteEventReturnsWriteError(t *testing.T) {
 	w := &failWriter{}
-	class := classify.Classify(errcore.New(nil, errs.MessageSendFailed))
+	class := classify.Classify(errcore.New(nil, errs.MessageSendFailedKey))
 	err := WriteEvent(w, class)
 	if err == nil || !strings.Contains(err.Error(), "write failed") {
 		t.Fatalf("err = %v", err)
@@ -38,7 +38,7 @@ func TestWriteEventReturnsWriteError(t *testing.T) {
 
 func TestRecoverableEventKeepsConnection(t *testing.T) {
 	server, client := wsPair(t)
-	class := classify.Classify(errcore.New(nil, errs.MessageSendFailed))
+	class := classify.Classify(errcore.New(nil, errs.MessageSendFailedKey))
 	if _, ok := CloseDecision(class); ok {
 		t.Fatal("send failure closes the connection")
 	}
@@ -55,7 +55,7 @@ func TestRecoverableEventKeepsConnection(t *testing.T) {
 	if err := json.Unmarshal(data, &event); err != nil {
 		t.Fatal(err)
 	}
-	if event.Type != EventTypeError || event.Error.Code != "message.send_failed" || event.Error.Message != "Unable to send message" {
+	if event.Type != EventTypeError || event.Error.Key != "message.send_failed" || event.Error.Message != "Unable to send message" {
 		t.Fatalf("event = %+v", event)
 	}
 
@@ -73,7 +73,7 @@ func TestRecoverableEventKeepsConnection(t *testing.T) {
 
 func TestAuthorizationStaysOpen(t *testing.T) {
 	server, client := wsPair(t)
-	class := classify.Classify(errcore.New(nil, errs.AuthForbidden))
+	class := classify.Classify(errcore.New(nil, errs.AuthForbiddenKey))
 	if _, ok := CloseDecision(class); ok {
 		t.Fatal("authorization error closes the connection")
 	}
@@ -90,7 +90,7 @@ func TestAuthorizationStaysOpen(t *testing.T) {
 	if err := json.Unmarshal(data, &event); err != nil {
 		t.Fatal(err)
 	}
-	if event.Type != EventTypeError || event.Error.Code != "auth.forbidden" || event.Error.Message != "You do not have permission" {
+	if event.Type != EventTypeError || event.Error.Key != "auth.forbidden" || event.Error.Message != "You do not have permission" {
 		t.Fatalf("event = %+v", event)
 	}
 	if strings.Contains(string(data), "password") || strings.Contains(string(data), "token") {
@@ -109,7 +109,7 @@ func TestAuthorizationStaysOpen(t *testing.T) {
 func TestEventCloseWritesThenCloses(t *testing.T) {
 	server, client := wsPair(t)
 	class := classify.Classification{
-		Code:      errs.MessageSendFailed,
+		Key:       errs.MessageSendFailedKey,
 		Message:   "Unable to send message",
 		Socket:    errcore.SocketEventClose,
 		CloseCode: 4002,
@@ -127,7 +127,7 @@ func TestEventCloseWritesThenCloses(t *testing.T) {
 	if err := json.Unmarshal(data, &event); err != nil {
 		t.Fatal(err)
 	}
-	if event.Type != EventTypeError || event.Error.Code != "message.send_failed" {
+	if event.Type != EventTypeError || event.Error.Key != "message.send_failed" {
 		t.Fatalf("event = %+v", event)
 	}
 
@@ -146,7 +146,7 @@ func TestEventCloseWritesThenCloses(t *testing.T) {
 
 func TestAuthCloseUsesPrivateCode(t *testing.T) {
 	server, client := wsPair(t)
-	class := classify.Classify(errcore.New(nil, errs.AuthInvalidToken))
+	class := classify.Classify(errcore.New(nil, errs.AuthInvalidTokenKey))
 	if err := CloseConn(server, class); err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +160,7 @@ func TestAuthCloseUsesPrivateCode(t *testing.T) {
 	if !stderrors.As(err, &closed) {
 		t.Fatalf("err = %v", err)
 	}
-	if closed.Code != CloseCodeAuth {
+	if closed.Code != errcore.WSCloseCode(http.StatusUnauthorized) {
 		t.Fatalf("close code = %d", closed.Code)
 	}
 	if closed.Text != "Invalid token" || strings.Contains(closed.Text, "token value") {
@@ -170,7 +170,7 @@ func TestAuthCloseUsesPrivateCode(t *testing.T) {
 
 func TestCloseConnIgnoresRecoverableError(t *testing.T) {
 	server, client := wsPair(t)
-	class := classify.Classify(errcore.New(nil, errs.MessageSendFailed))
+	class := classify.Classify(errcore.New(nil, errs.MessageSendFailedKey))
 	if err := CloseConn(server, class); err == nil {
 		t.Fatal("recoverable error closed the connection")
 	}

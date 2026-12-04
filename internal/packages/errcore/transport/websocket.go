@@ -13,9 +13,6 @@ import (
 const (
 	// CloseCodePanic is the private-use close code for a recovered panic.
 	CloseCodePanic = errcore.CloseCodePanic
-	// CloseCodeAuth is the private-use close code for an authentication failure
-	// whose definition uses SocketClose.
-	CloseCodeAuth = errcore.CloseCodeAuth
 )
 
 // JSONWriter is the single data-frame writer for an error event.

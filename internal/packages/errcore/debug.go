@@ -43,6 +43,12 @@ func captureOperation(ctx context.Context) Operation {
 	if id, ok := ConnectionID(ctx); ok {
 		op.ConnectionID = id
 	}
+	if method, ok := Method(ctx); ok {
+		op.Method = method
+	}
+	if path, ok := Path(ctx); ok {
+		op.Path = path
+	}
 	return op
 }
 

@@ -28,7 +28,7 @@ func TestServerFramesRoomsAndShutdown(t *testing.T) {
 		if userID == 8 && room == RoomOf("conversation", 5) {
 			return nil
 		}
-		return errcore.New(nil, errs.AuthForbidden)
+		return errcore.New(nil, errs.AuthForbiddenKey)
 	}))
 	srv.Router().Handle("echo", func(c *Context) (any, error) {
 		var body map[string]any
@@ -38,13 +38,13 @@ func TestServerFramesRoomsAndShutdown(t *testing.T) {
 		return body, nil
 	})
 	srv.Router().Handle("fail", func(c *Context) (any, error) {
-		return nil, errcore.New(c, errs.MessageSendFailed)
+		return nil, errcore.New(c, errs.MessageSendFailedKey)
 	})
 	srv.Router().Handle("boom", func(*Context) (any, error) {
 		panic("secret-boom")
 	})
 	srv.Router().Handle("kick", func(c *Context) (any, error) {
-		return nil, errcore.New(c, errs.AuthUnauthorized)
+		return nil, errcore.New(c, errs.AuthUnauthorizedKey)
 	})
 	srv.Router().Handle("tick", func(*Context) (any, error) {
 		return map[string]bool{"ok": true}, nil
@@ -68,14 +68,14 @@ func TestServerFramesRoomsAndShutdown(t *testing.T) {
 		t.Fatalf("fail = %#v", got)
 	}
 	errObj, _ := got["error"].(map[string]any)
-	if errObj["code"] != "message.send_failed" || errObj["message"] != "Unable to send message" {
+	if errObj["key"] != "message.send_failed" || errObj["message"] != "Unable to send message" {
 		t.Fatalf("error = %#v", got["error"])
 	}
 
 	writeFrame(t, owner, `{"type":"not-a-real-method","id":"u1"}`)
 	got = readFrame(t, owner)
 	errObj, _ = got["error"].(map[string]any)
-	if got["type"] != "error" || errObj["code"] != "websocket.method_not_found" {
+	if got["type"] != "error" || errObj["key"] != "websocket.method_not_found" {
 		t.Fatalf("unknown = %#v", got)
 	}
 
@@ -86,7 +86,7 @@ func TestServerFramesRoomsAndShutdown(t *testing.T) {
 		t.Fatalf("panic leaked: %s", raw)
 	}
 	errObj, _ = got["error"].(map[string]any)
-	if errObj["code"] != "internal.panic_recovered" {
+	if errObj["key"] != "internal.panic_recovered" {
 		t.Fatalf("panic = %#v", got)
 	}
 	writeFrame(t, owner, `{"type":"ping","id":"p1"}`)
@@ -102,7 +102,7 @@ func TestServerFramesRoomsAndShutdown(t *testing.T) {
 	writeFrame(t, owner, `{"type":"tick","id":"t2"}`)
 	got = readFrame(t, owner)
 	errObj, _ = got["error"].(map[string]any)
-	if errObj["code"] != "rate_limit.exceeded" {
+	if errObj["key"] != "rate_limit.exceeded" {
 		t.Fatalf("rate limit = %#v", got)
 	}
 
@@ -129,7 +129,7 @@ func TestServerFramesRoomsAndShutdown(t *testing.T) {
 	writeFrame(t, owner, `{"type":"room.join","id":"j2","data":{"room":"conversation:5"}}`)
 	got = readFrame(t, owner)
 	errObj, _ = got["error"].(map[string]any)
-	if errObj["code"] != "auth.forbidden" {
+	if errObj["key"] != "auth.forbidden" {
 		t.Fatalf("join denied = %#v", got)
 	}
 
@@ -157,26 +157,26 @@ func TestServerFramesRoomsAndShutdown(t *testing.T) {
 func TestAuthCloseAndHTTPRejections(t *testing.T) {
 	httpSrv, _, srv := startServer(t, DefaultConfig(), func(r *http.Request) (Identity, error) {
 		if r.URL.Query().Get("fail") == "1" {
-			return Identity{}, errcore.New(r.Context(), errs.AuthUnauthorized)
+			return Identity{}, errcore.New(r.Context(), errs.AuthUnauthorizedKey)
 		}
 		return Identity{UserID: 3}, nil
 	})
 	srv.Router().Handle("kick", func(c *Context) (any, error) {
-		return nil, errcore.New(c, errs.AuthUnauthorized)
+		return nil, errcore.New(c, errs.AuthUnauthorizedKey)
 	})
 
 	resp := getOrigin(t, httpSrv.URL+"?fail=1", "")
-	if resp.StatusCode != http.StatusUnauthorized || !strings.Contains(resp.Body, `"code":"auth.unauthorized"`) {
+	if resp.StatusCode != http.StatusUnauthorized || !strings.Contains(resp.Body, `"key":"auth.unauthorized"`) {
 		t.Fatalf("auth = %d %s", resp.StatusCode, resp.Body)
 	}
 	resp = getOrigin(t, httpSrv.URL, "https://evil.example")
-	if resp.StatusCode != http.StatusForbidden || !strings.Contains(resp.Body, `"code":"auth.forbidden"`) {
+	if resp.StatusCode != http.StatusForbidden || !strings.Contains(resp.Body, `"key":"auth.forbidden"`) {
 		t.Fatalf("origin = %d %s", resp.StatusCode, resp.Body)
 	}
 
 	conn := dial(t, httpSrv.URL, "")
 	writeFrame(t, conn, `{"type":"kick","id":"k1"}`)
-	if code := readClose(t, conn); code != 4001 {
+	if code := readClose(t, conn); code != errcore.WSCloseCode(401) {
 		t.Fatalf("close code = %d", code)
 	}
 }
@@ -202,13 +202,13 @@ func TestConnectionLimitAndTokenExpiry(t *testing.T) {
 	hold := dial(t, httpSrv.URL, "uid=4")
 	waitCount(t, hub, 1)
 	resp := getOrigin(t, httpSrv.URL+"?uid=4", "")
-	if resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(resp.Body, `"code":"websocket.connection_limit"`) {
+	if resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(resp.Body, `"key":"websocket.connection_limit"`) {
 		t.Fatalf("limit = %d %s", resp.StatusCode, resp.Body)
 	}
 	_ = hold.Close()
 
 	expiring := dial(t, httpSrv.URL, "uid=5&exp=1")
-	if code := readClose(t, expiring); code != 4001 {
+	if code := readClose(t, expiring); code != errcore.WSCloseCode(401) {
 		t.Fatalf("expiry close = %d", code)
 	}
 }
@@ -258,7 +258,7 @@ func startServer(t *testing.T, cfg Config, auth Authenticator, opts ...Option) (
 			if raw := r.URL.Query().Get("uid"); raw != "" {
 				n, err := strconv.ParseInt(raw, 10, 64)
 				if err != nil || n == 0 {
-					return Identity{}, errcore.New(r.Context(), errs.ValidationInvalidInput)
+					return Identity{}, errcore.New(r.Context(), errs.ValidationInvalidInputKey)
 				}
 				id = n
 			}

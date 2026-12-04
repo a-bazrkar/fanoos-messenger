@@ -22,10 +22,7 @@ func AbortWithError(c *gin.Context, err error) {
 	class := classify.Classify(err)
 	if !isHandled(c) {
 		markHandled(c)
-		classify.Log(loggerOf(c), class, requestContext(c), classify.Scope{
-			Transport: "http",
-			Component: "http",
-		})
+		classify.Log(loggerOf(c), class, requestContext(c), httpScope(c))
 	}
 	WriteHTTPError(c, class)
 }
@@ -43,6 +40,18 @@ func WriteHTTPError(c *gin.Context, class classify.Classification) {
 	}
 	class = prepare(class)
 	c.AbortWithStatusJSON(class.HTTPStatus, HTTPBodyFrom(class))
+}
+
+func httpScope(c *gin.Context) classify.Scope {
+	scope := classify.Scope{Transport: "http", Component: "http"}
+	if c == nil || c.Request == nil {
+		return scope
+	}
+	scope.Method = c.Request.Method
+	if c.Request.URL != nil {
+		scope.Path = c.Request.URL.Path
+	}
+	return scope
 }
 
 func requestContext(c *gin.Context) context.Context {

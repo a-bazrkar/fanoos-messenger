@@ -142,9 +142,9 @@ func (c *Conn) context() context.Context {
 	return c.base
 }
 
-func (c *Conn) allow(key string, limit Limit) bool {
+func (c *Conn) allow(key string, limit Limit) (bool, int) {
 	if c == nil {
-		return false
+		return false, 0
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -160,7 +160,17 @@ func (c *Conn) allow(key string, limit Limit) bool {
 		limiter = rate.NewLimiter(rate.Limit(limit.Rate), burst)
 		c.limiters[key] = limiter
 	}
-	return limiter.Allow()
+	reservation := limiter.Reserve()
+	delay := reservation.Delay()
+	if delay > 0 {
+		reservation.Cancel()
+		ms := int(delay.Milliseconds())
+		if ms < 1 {
+			ms = 1
+		}
+		return false, ms
+	}
+	return true, 0
 }
 
 func (c *Conn) trySend(frame outbound) bool {

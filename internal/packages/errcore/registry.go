@@ -14,7 +14,7 @@ var codePattern = regexp.MustCompile(`^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$`)
 // Build one with NewRegistry and publish it with SetDefault.
 // The map is not modified after NewRegistry returns.
 type Registry struct {
-	byCode map[Code]Definition
+	byKey map[Key]Definition
 }
 
 // NewRegistry validates defs and returns a registry that holds them.
@@ -24,30 +24,30 @@ func NewRegistry(defs []Definition) (*Registry, error) {
 	if err := Validate(defs); err != nil {
 		return nil, err
 	}
-	byCode := make(map[Code]Definition, len(defs))
+	byKey := make(map[Key]Definition, len(defs))
 	for _, def := range defs {
-		byCode[def.Code] = def
+		byKey[def.Key] = def
 	}
-	return &Registry{byCode: byCode}, nil
+	return &Registry{byKey: byKey}, nil
 }
 
-// Lookup returns the definition for code.
-func (r *Registry) Lookup(code Code) (Definition, bool) {
+// Lookup returns the definition for key.
+func (r *Registry) Lookup(key Key) (Definition, bool) {
 	if r == nil {
 		return Definition{}, false
 	}
-	def, ok := r.byCode[code]
+	def, ok := r.byKey[key]
 	return def, ok
 }
 
-// Codes returns the registered codes in lexical order.
-func (r *Registry) Codes() []Code {
+// Codes returns the registered keys in lexical order.
+func (r *Registry) Codes() []Key {
 	if r == nil {
 		return nil
 	}
-	out := make([]Code, 0, len(r.byCode))
-	for code := range r.byCode {
-		out = append(out, code)
+	out := make([]Key, 0, len(r.byKey))
+	for key := range r.byKey {
+		out = append(out, key)
 	}
 	slices.Sort(out)
 	return out
@@ -67,23 +67,24 @@ func SetDefault(r *Registry) {
 }
 
 // Lookup returns the definition for code from the process registry.
-func Lookup(code Code) (Definition, bool) {
-	return defaultRegistry.Load().Lookup(code)
+func Lookup(key Key) (Definition, bool) {
+	return defaultRegistry.Load().Lookup(key)
 }
 
-// Codes returns the process registry codes in lexical order.
-func Codes() []Code {
+// Codes returns the process registry keys in lexical order.
+func Codes() []Key {
 	return defaultRegistry.Load().Codes()
 }
 
 // Fallback is the public definition used when an error is unknown.
 func Fallback() Definition {
-	if def, ok := Lookup(CodeInternalUnexpectedError); ok {
+	if def, ok := Lookup(InternalUnexpectedErrorKey); ok {
 		return def
 	}
 	return Definition{
-		Code:        CodeInternalUnexpectedError,
-		Category:    CategoryInternal,
+		Code:        InternalUnexpectedErrorCode,
+		Key:         InternalUnexpectedErrorKey,
+		Category:    NewCategory("INTERNAL", 500, LogError),
 		Message:     "An unexpected error occurred",
 		HTTPStatus:  500,
 		LogLevel:    LogError,
@@ -94,34 +95,42 @@ func Fallback() Definition {
 // Validate reports duplicate codes and definitions that break the public contract.
 // It does not mutate a registry.
 func Validate(defs []Definition) error {
-	seen := make(map[Code]struct{}, len(defs))
+	seenKey := make(map[Key]struct{}, len(defs))
+	seenCode := make(map[Code]struct{}, len(defs))
 	for i, def := range defs {
 		if err := validateOne(def); err != nil {
 			return fmt.Errorf("errors: definition %d: %w", i, err)
 		}
-		if _, ok := seen[def.Code]; ok {
-			return fmt.Errorf("errors: duplicate code %q", def.Code)
+		if _, ok := seenKey[def.Key]; ok {
+			return fmt.Errorf("errors: duplicate key %q", def.Key)
 		}
-		seen[def.Code] = struct{}{}
+		seenKey[def.Key] = struct{}{}
+		if _, ok := seenCode[def.Code]; ok {
+			return fmt.Errorf("errors: duplicate code %d", def.Code)
+		}
+		seenCode[def.Code] = struct{}{}
 	}
 	return nil
 }
 
 func validateOne(def Definition) error {
-	if !codePattern.MatchString(string(def.Code)) {
-		return fmt.Errorf("invalid code %q", def.Code)
+	if def.Code < 10000 || def.Code > 19999 {
+		return fmt.Errorf("code %d for %s is outside 10000-19999", def.Code, def.Key)
 	}
-	if !validCategory(def.Category) {
-		return fmt.Errorf("invalid category %q for %s", def.Category, def.Code)
+	if !codePattern.MatchString(string(def.Key)) {
+		return fmt.Errorf("invalid key %q", def.Key)
+	}
+	if err := checkCategory(def.Category); err != nil {
+		return fmt.Errorf("category for %s: %w", def.Key, err)
+	}
+	if def.HTTPStatus != def.Category.Status() {
+		return fmt.Errorf("http status %d does not match category %s for %s", def.HTTPStatus, def.Category.Name(), def.Key)
 	}
 	if def.Message == "" {
-		return fmt.Errorf("empty message for %s", def.Code)
-	}
-	if def.HTTPStatus < 400 || def.HTTPStatus > 599 {
-		return fmt.Errorf("http status %d for %s", def.HTTPStatus, def.Code)
+		return fmt.Errorf("empty message for %s", def.Key)
 	}
 	if !validLevel(def.LogLevel) {
-		return fmt.Errorf("invalid log level %q for %s", def.LogLevel, def.Code)
+		return fmt.Errorf("invalid log level %q for %s", def.LogLevel, def.Key)
 	}
 	if err := validateSocket(def); err != nil {
 		return err
@@ -133,27 +142,16 @@ func validateSocket(def Definition) error {
 	switch def.Socket {
 	case SocketEvent:
 		if def.CloseCode != 0 {
-			return fmt.Errorf("close code %d set without a close policy for %s", def.CloseCode, def.Code)
+			return fmt.Errorf("close code %d set without a close policy for %s", def.CloseCode, def.Key)
 		}
 	case SocketClose, SocketEventClose:
 		if def.CloseCode < 4000 || def.CloseCode > 4999 {
-			return fmt.Errorf("close code %d for %s is outside 4000-4999", def.CloseCode, def.Code)
+			return fmt.Errorf("close code %d for %s is outside 4000-4999", def.CloseCode, def.Key)
 		}
 	default:
-		return fmt.Errorf("invalid socket policy %q for %s", def.Socket, def.Code)
+		return fmt.Errorf("invalid socket policy %q for %s", def.Socket, def.Key)
 	}
 	return nil
-}
-
-func validCategory(category Category) bool {
-	switch category {
-	case CategoryValidation, CategoryAuthentication, CategoryAuthorization,
-		CategoryNotFound, CategoryConflict, CategoryRateLimit,
-		CategoryExternal, CategoryDatabase, CategoryInternal:
-		return true
-	default:
-		return false
-	}
 }
 
 func validLevel(level LogLevel) bool {

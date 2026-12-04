@@ -8,14 +8,17 @@ import (
 // Message is safe for clients. Cause, Metadata, and Stack are for logs.
 type Classification struct {
 	Code       errcore.Code
+	Key        errcore.Key
 	Category   errcore.Category
 	Message    string
 	HTTPStatus int
 
-	LogLevel    errcore.LogLevel
-	ShouldLog   bool
-	ShouldAlert bool
-	Retryable   bool
+	LogLevel     errcore.LogLevel
+	ShouldLog    bool
+	ShouldAlert  bool
+	Retryable    bool
+	RetrySend    errcore.RetrySend
+	RetryAfterMs int
 
 	// Socket and CloseCode are copied from the definition.
 	// The WebSocket transport reads them. Classify does not open or close a connection.
@@ -29,7 +32,8 @@ type Classification struct {
 }
 
 // Scope identifies where a log event came from.
-// Method and Path are set for HTTP panics. Empty fields are omitted.
+// Method and Path are the HTTP verb and path, or the WebSocket message type.
+// Empty fields are omitted. A set Method replaces the method stored on the operation.
 type Scope struct {
 	Transport string
 	Component string
@@ -48,8 +52,8 @@ type MetricKey struct {
 // MetricKey returns labels for a future counter. transport is supplied by the caller.
 func (c Classification) MetricKey(transport string) MetricKey {
 	return MetricKey{
-		Code:      string(c.Code),
-		Category:  string(c.Category),
+		Code:      string(c.Key),
+		Category:  c.Category.Name(),
 		Transport: transport,
 	}
 }

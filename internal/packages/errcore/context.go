@@ -10,6 +10,8 @@ const (
 	keyUserID
 	keyConversationID
 	keyConnectionID
+	keyMethod
+	keyPath
 )
 
 // WithRequestID stores a request identifier. An empty id leaves ctx unchanged.
@@ -60,6 +62,26 @@ func WithConnectionID(ctx context.Context, id string) context.Context {
 // ConnectionID returns the connection id when one was stored.
 func ConnectionID(ctx context.Context) (string, bool) {
 	return stringValue(ctx, keyConnectionID)
+}
+
+// WithMethod stores the HTTP method or the WebSocket message type. An empty value leaves ctx unchanged.
+func WithMethod(ctx context.Context, method string) context.Context {
+	return withString(ctx, keyMethod, method)
+}
+
+// Method returns the method when one was stored.
+func Method(ctx context.Context) (string, bool) {
+	return stringValue(ctx, keyMethod)
+}
+
+// WithPath stores the request path. An empty path leaves ctx unchanged.
+func WithPath(ctx context.Context, path string) context.Context {
+	return withString(ctx, keyPath, path)
+}
+
+// Path returns the request path when one was stored.
+func Path(ctx context.Context) (string, bool) {
+	return stringValue(ctx, keyPath)
 }
 
 func withString(ctx context.Context, k ctxKey, id string) context.Context {

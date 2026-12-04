@@ -42,14 +42,14 @@ type errorFrame struct {
 
 func decodeInbound(data []byte) (inbound, error) {
 	if len(data) == 0 {
-		return inbound{}, errcore.New(nil, errs.WebsocketInvalidMessage)
+		return inbound{}, errcore.New(nil, errs.WebsocketInvalidMessageKey)
 	}
 	var msg inbound
 	if err := json.Unmarshal(data, &msg); err != nil {
-		return inbound{}, errcore.Wrap(nil, errs.WebsocketInvalidMessage, err)
+		return inbound{}, errcore.Wrap(nil, errs.WebsocketInvalidMessageKey, err)
 	}
 	if !validName(msg.Type) || !validID(msg.ID) {
-		return inbound{}, errcore.New(nil, errs.WebsocketInvalidMessage)
+		return inbound{}, errcore.New(nil, errs.WebsocketInvalidMessageKey)
 	}
 	return msg, nil
 }
@@ -80,7 +80,7 @@ func validID(id string) bool {
 
 func marshalEvent(ev Event) ([]byte, error) {
 	if !validName(ev.Type) {
-		return nil, errcore.New(nil, errs.WebsocketInvalidMessage)
+		return nil, errcore.New(nil, errs.WebsocketInvalidMessageKey)
 	}
 	return json.Marshal(resultFrame{Type: ev.Type, Data: ev.Data})
 }

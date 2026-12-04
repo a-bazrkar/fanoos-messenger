@@ -123,7 +123,7 @@ func TestRoomMethodsRequireAuthorizer(t *testing.T) {
 
 func TestOnConnectErrorRemovesSocket(t *testing.T) {
 	httpSrv, hub, _ := startServer(t, DefaultConfig(), nil, WithOnConnect(func(ctx context.Context, conn *Conn) error {
-		return errcore.New(ctx, errs.AuthForbidden)
+		return errcore.New(ctx, errs.AuthForbiddenKey)
 	}))
 	conn := dial(t, httpSrv.URL, "")
 	sawForbidden := false
@@ -134,7 +134,7 @@ func TestOnConnectErrorRemovesSocket(t *testing.T) {
 		if err != nil {
 			break
 		}
-		if strings.Contains(string(data), `"code":"auth.forbidden"`) {
+		if strings.Contains(string(data), `"key":"auth.forbidden"`) {
 			sawForbidden = true
 		}
 	}
@@ -166,15 +166,15 @@ func TestUpgradeRejections(t *testing.T) {
 	})
 
 	resp := getOrigin(t, httpSrv.URL+"?mode=zero", "")
-	if resp.StatusCode != 401 || !strings.Contains(resp.Body, `"code":"auth.unauthorized"`) {
+	if resp.StatusCode != 401 || !strings.Contains(resp.Body, `"key":"auth.unauthorized"`) {
 		t.Fatalf("zero user = %d %s", resp.StatusCode, resp.Body)
 	}
 	resp = getOrigin(t, httpSrv.URL+"?mode=platform", "")
-	if resp.StatusCode != 400 || !strings.Contains(resp.Body, `"code":"validation.invalid_input"`) {
+	if resp.StatusCode != 400 || !strings.Contains(resp.Body, `"key":"validation.invalid_input"`) {
 		t.Fatalf("platform = %d %s", resp.StatusCode, resp.Body)
 	}
 	resp = getOrigin(t, httpSrv.URL+"?mode=expired", "")
-	if resp.StatusCode != 401 || !strings.Contains(resp.Body, `"code":"auth.token_expired"`) {
+	if resp.StatusCode != 401 || !strings.Contains(resp.Body, `"key":"auth.token_expired"`) {
 		t.Fatalf("expired = %d %s", resp.StatusCode, resp.Body)
 	}
 }
@@ -258,10 +258,11 @@ func TestInboundBufferRateLimits(t *testing.T) {
 }
 
 func TestEventCloseWritesThenCloses(t *testing.T) {
-	const code errcore.Code = "test.event_close"
+	const code errcore.Key = "test.event_close"
 	defs := append(errcore.Definitions(), errcore.Definition{
-		Code:       code,
-		Category:   errcore.CategoryAuthorization,
+		Code:       19999,
+		Key:        code,
+		Category:   errcore.NewCategory("AUTHORIZATION", 403, errcore.LogWarn),
 		Message:    "Session ended",
 		HTTPStatus: 403,
 		LogLevel:   errcore.LogWarn,
@@ -273,7 +274,10 @@ func TestEventCloseWritesThenCloses(t *testing.T) {
 		t.Fatal(err)
 	}
 	errcore.SetDefault(reg)
-	t.Cleanup(func() { errcore.MustLoad(errs.Catalogs()...) })
+	t.Cleanup(func() {
+		errcore.MustRegisterCategories(errs.Categories()...)
+		errcore.MustLoad(errs.Catalogs()...)
+	})
 
 	httpSrv, _, srv := startServer(t, DefaultConfig(), nil)
 	srv.Router().Handle("end", func(c *Context) (any, error) {
@@ -294,7 +298,7 @@ func TestDebugStackStaysOutOfTheCause(t *testing.T) {
 	httpSrv, _, srv := startServer(t, DefaultConfig(), nil)
 	const secret = "driver-password-secret"
 	srv.Router().Handle("fail", func(c *Context) (any, error) {
-		return nil, errcore.Wrap(c, errs.MessageSendFailed, errors.New(secret))
+		return nil, errcore.Wrap(c, errs.MessageSendFailedKey, errors.New(secret))
 	})
 	conn := dial(t, httpSrv.URL, "")
 
@@ -365,8 +369,8 @@ func assertCode(t *testing.T, conn *gorillaws.Conn, code string) {
 
 func codeOf(frame map[string]any) string {
 	errObj, _ := frame["error"].(map[string]any)
-	code, _ := errObj["code"].(string)
-	return code
+	key, _ := errObj["key"].(string)
+	return key
 }
 
 func mustJSON(t *testing.T, frame map[string]any) string {

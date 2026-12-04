@@ -17,7 +17,7 @@ type SocketPolicy string
 
 const (
 	// SocketEvent sends an application-level error event and leaves the connection open.
-	// The zero value is this policy.
+	// The zero value is this policy. Catalogs select it by not calling CloseSocket.
 	SocketEvent SocketPolicy = ""
 	// SocketClose closes the connection and does not send an error event.
 	SocketClose SocketPolicy = "close"
@@ -25,22 +25,38 @@ const (
 	SocketEventClose SocketPolicy = "event_close"
 )
 
+// RetrySend decides where retryable and retry_after_ms are written.
+type RetrySend string
+
 const (
-	// CloseCodePanic is the private-use close code for a recovered panic.
-	CloseCodePanic = 4000
-	// CloseCodeAuth is the private-use close code for an authentication failure
-	// whose definition opts into SocketClose.
-	CloseCodeAuth = 4001
+	// SendNone writes retry fields nowhere. The zero value is this policy.
+	SendNone RetrySend = ""
+	// SendServerOnly writes retry fields on the log line.
+	SendServerOnly RetrySend = "server"
+	// SendClientAndServer writes retry fields on the log line and in the client JSON.
+	SendClientAndServer RetrySend = "client_server"
 )
 
+// CloseCodePanic is the private-use close code for a recovered panic.
+// It is not derived from an HTTP status. WSCloseCode never returns it.
+const CloseCodePanic = 4000
+
+// WSCloseCode maps an HTTP status onto a private-use WebSocket close code.
+func WSCloseCode(httpStatus int) int {
+	return 4000 + httpStatus
+}
+
 // Definition is the public contract for one error code.
-// Message is safe to return to clients. HTTPStatus is a numeric status, not an HTTP dependency.
-// Socket and CloseCode are optional WebSocket instructions. An empty Socket keeps the connection open.
+// Message is safe to return to clients. HTTPStatus and LogLevel come from the category
+// unless OverrideLogLevel replaces the level. An empty Socket keeps the connection open.
 type Definition struct {
 	Code        Code
+	Key         Key
 	Category    Category
 	Message     string
 	HTTPStatus  int
+	RetrySend   RetrySend
+	RetryAfter  int
 	Retryable   bool
 	LogLevel    LogLevel
 	ShouldAlert bool

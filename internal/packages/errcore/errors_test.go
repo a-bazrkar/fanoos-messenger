@@ -11,20 +11,27 @@ import (
 )
 
 const (
-	codeUserNotFound         Code = "user.not_found"
-	codeDatabaseQueryFailed  Code = "database.query_failed"
-	codeConversationNotFound Code = "conversation.not_found"
-	codeMessageNotFound      Code = "message.not_found"
-	codeAuthInvalidToken     Code = "auth.invalid_token"
+	codeUserNotFound         Key = "user.not_found"
+	codeDatabaseQueryFailed  Key = "database.query_failed"
+	codeConversationNotFound Key = "conversation.not_found"
+	codeMessageNotFound      Key = "message.not_found"
+	codeAuthInvalidToken     Key = "auth.invalid_token"
+)
+
+var (
+	catNotFound = NewCategory("NOT_FOUND", 404, LogInfo)
+	catDatabase = NewCategory("DATABASE", 500, LogError)
+	catAuth     = NewCategory("AUTHENTICATION", 401, LogWarn)
+	catInternal = NewCategory("INTERNAL", 500, LogError)
 )
 
 func TestMain(m *testing.M) {
 	reg, err := NewRegistry([]Definition{
-		{Code: codeUserNotFound, Category: CategoryNotFound, Message: "User not found", HTTPStatus: 404, LogLevel: LogInfo},
-		{Code: codeDatabaseQueryFailed, Category: CategoryDatabase, Message: "A database operation failed", HTTPStatus: 500, LogLevel: LogError},
-		{Code: codeConversationNotFound, Category: CategoryNotFound, Message: "Conversation not found", HTTPStatus: 404, LogLevel: LogInfo},
-		{Code: codeMessageNotFound, Category: CategoryNotFound, Message: "Message not found", HTTPStatus: 404, LogLevel: LogInfo},
-		{Code: codeAuthInvalidToken, Category: CategoryAuthentication, Message: "Invalid token", HTTPStatus: 401, LogLevel: LogWarn, Socket: SocketClose, CloseCode: CloseCodeAuth},
+		Def(19001, codeUserNotFound, catNotFound, "User not found"),
+		Def(19002, codeDatabaseQueryFailed, catDatabase, "A database operation failed"),
+		Def(19003, codeConversationNotFound, catNotFound, "Conversation not found"),
+		Def(19004, codeMessageNotFound, catNotFound, "Message not found"),
+		Def(19005, codeAuthInvalidToken, catAuth, "Invalid token").CloseSocket(SocketClose),
 	})
 	if err != nil {
 		panic(err)
@@ -35,7 +42,7 @@ func TestMain(m *testing.M) {
 
 func TestNewUsesRegistry(t *testing.T) {
 	err := New(nil, codeUserNotFound)
-	if err.Code != codeUserNotFound || err.Category != CategoryNotFound || err.Message != "User not found" {
+	if err.Key != codeUserNotFound || err.Category != catNotFound || err.Message != "User not found" {
 		t.Fatalf("error = %+v", err)
 	}
 	if err.Cause != nil || err.detail != "" {
@@ -67,7 +74,7 @@ func TestWrapUnwrapAndIs(t *testing.T) {
 	if !stderrors.As(wrapped, &target) {
 		t.Fatal("errors.As failed")
 	}
-	if target.Code != codeConversationNotFound || target.Message != "Conversation not found" {
+	if target.Key != codeConversationNotFound || target.Message != "Conversation not found" {
 		t.Fatalf("as = %+v", target)
 	}
 }
@@ -109,36 +116,36 @@ func TestWithMetadataCopies(t *testing.T) {
 
 func TestLookupAndFallback(t *testing.T) {
 	def, ok := Lookup(codeAuthInvalidToken)
-	if !ok || def.Message != "Invalid token" || def.HTTPStatus != 401 || def.Category != CategoryAuthentication {
+	if !ok || def.Message != "Invalid token" || def.HTTPStatus != 401 || def.Category != catAuth || def.CloseCode != WSCloseCode(401) {
 		t.Fatalf("lookup = %+v ok=%v", def, ok)
 	}
-	if _, ok := Lookup(Code("missing.code")); ok {
+	if _, ok := Lookup(Key("missing.code")); ok {
 		t.Fatal("unknown code was registered")
 	}
 	fb := Fallback()
-	if fb.Code != CodeInternalUnexpectedError || fb.Message != "An unexpected error occurred" || fb.HTTPStatus != 500 || !fb.ShouldAlert {
+	if fb.Key != InternalUnexpectedErrorKey || fb.Code != InternalUnexpectedErrorCode || fb.Message != "An unexpected error occurred" || fb.HTTPStatus != 500 || !fb.ShouldAlert {
 		t.Fatalf("fallback = %+v", fb)
 	}
 }
 
 func TestUnknownCodeStillBuilds(t *testing.T) {
-	err := New(nil, Code("no.such_code"))
-	if err.Code != "no.such_code" || err.Message != "" || err.Category != CategoryInternal {
+	err := New(nil, Key("no.such_code"))
+	if err.Key != "no.such_code" || err.Message != "" || err.Category != catInternal {
 		t.Fatalf("error = %+v", err)
 	}
 }
 
 func TestNewRegistryRejectsDuplicate(t *testing.T) {
-	def := Definition{Code: "test.duplicate", Category: CategoryNotFound, Message: "Duplicate", HTTPStatus: 404, LogLevel: LogInfo}
+	def := Def(19010, "test.duplicate", catNotFound, "Duplicate")
 	if _, err := NewRegistry([]Definition{def, def}); err == nil {
 		t.Fatal("duplicate code was accepted")
 	}
 }
 
 func TestNewRegistryRejectsInvalidSocketPolicy(t *testing.T) {
-	base := Definition{Code: "test.socket", Category: CategoryNotFound, Message: "Missing", HTTPStatus: 404, LogLevel: LogInfo}
+	base := Def(19011, "test.socket", catNotFound, "Missing")
 	withCode := base
-	withCode.CloseCode = CloseCodeAuth
+	withCode.CloseCode = WSCloseCode(404)
 	if _, err := NewRegistry([]Definition{withCode}); err == nil {
 		t.Fatal("close code without a close policy was accepted")
 	}
@@ -175,17 +182,23 @@ func TestLookupIsConcurrent(t *testing.T) {
 }
 
 func TestValidateRejectsDuplicatesAndInvalidDefinitions(t *testing.T) {
-	valid := Definition{Code: codeUserNotFound, Category: CategoryNotFound, Message: "User not found", HTTPStatus: 404, LogLevel: LogInfo}
+	valid := Def(19001, codeUserNotFound, catNotFound, "User not found")
 	if err := Validate([]Definition{valid, valid}); err == nil {
 		t.Fatal("duplicate code was accepted")
 	}
+	mismatch := valid
+	mismatch.HTTPStatus = 200
+	badLevel := valid
+	badLevel.Key = "user.bad_level"
+	badLevel.Code = 19020
+	badLevel.LogLevel = "fatal"
 	cases := []Definition{
-		{Code: "Bad.Code", Category: CategoryNotFound, Message: "User not found", HTTPStatus: 404, LogLevel: LogInfo},
-		{Code: "single", Category: CategoryNotFound, Message: "User not found", HTTPStatus: 404, LogLevel: LogInfo},
-		{Code: codeUserNotFound, Category: "NOPE", Message: "User not found", HTTPStatus: 404, LogLevel: LogInfo},
-		{Code: codeUserNotFound, Category: CategoryNotFound, Message: "", HTTPStatus: 404, LogLevel: LogInfo},
-		{Code: codeUserNotFound, Category: CategoryNotFound, Message: "User not found", HTTPStatus: 200, LogLevel: LogInfo},
-		{Code: codeUserNotFound, Category: CategoryNotFound, Message: "User not found", HTTPStatus: 404, LogLevel: "fatal"},
+		Def(19021, "Bad.Code", catNotFound, "User not found"),
+		Def(19022, "single", catNotFound, "User not found"),
+		Def(19023, codeUserNotFound, NewCategory("nope", 404, LogInfo), "User not found"),
+		Def(19024, codeUserNotFound, catNotFound, ""),
+		mismatch,
+		badLevel,
 	}
 	for _, def := range cases {
 		if err := Validate([]Definition{def}); err == nil {

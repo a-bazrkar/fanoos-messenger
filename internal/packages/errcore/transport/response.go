@@ -13,9 +13,12 @@ const closeReasonLimit = 123
 // PublicError is the only error object returned to clients.
 // Stack is present only when debug is on and a stack was captured.
 type PublicError struct {
-	Code    string   `json:"code"`
-	Message string   `json:"message"`
-	Stack   []string `json:"stack,omitempty"`
+	Code         int      `json:"code"`
+	Key          string   `json:"key"`
+	Message      string   `json:"message"`
+	Stack        []string `json:"stack,omitempty"`
+	Retryable    bool     `json:"retryable,omitempty"`
+	RetryAfterMs int      `json:"retry_after_ms,omitempty"`
 }
 
 // HTTPBody is the JSON body for an HTTP error response.
@@ -35,7 +38,13 @@ const EventTypeError = "error"
 // A stack is included only when debug is on.
 func Public(class classify.Classification) PublicError {
 	class = prepare(class)
-	out := PublicError{Code: string(class.Code), Message: class.Message}
+	out := PublicError{Code: int(class.Code), Key: string(class.Key), Message: class.Message}
+	if class.RetrySend == errcore.SendClientAndServer {
+		out.Retryable = class.Retryable
+		if class.RetryAfterMs > 0 {
+			out.RetryAfterMs = class.RetryAfterMs
+		}
+	}
 	if !errcore.Debug() {
 		return out
 	}
@@ -69,8 +78,11 @@ func EventFrom(class classify.Classification) Event {
 
 func prepare(class classify.Classification) classify.Classification {
 	fb := errcore.Fallback()
-	if class.Code == "" {
+	if class.Code == 0 {
 		class.Code = fb.Code
+	}
+	if class.Key == "" {
+		class.Key = fb.Key
 	}
 	if class.Message == "" {
 		class.Message = fb.Message

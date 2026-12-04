@@ -110,8 +110,15 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
 	}
+	ctx := requestContext(r)
+	if r != nil {
+		ctx = errcore.WithMethod(ctx, r.Method)
+		if r.URL != nil {
+			ctx = errcore.WithPath(ctx, r.URL.Path)
+		}
+	}
 	if !allowOrigin(s.hub.cfg, r) {
-		writeHTTPError(s.log, w, r, errcore.New(requestContext(r), errs.AuthForbidden))
+		writeHTTPError(s.log, w, r, errcore.New(ctx, errs.AuthForbiddenKey))
 		return
 	}
 	identity, err := s.auth(r)
@@ -120,15 +127,15 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if identity.UserID == 0 {
-		writeHTTPError(s.log, w, r, errcore.New(requestContext(r), errs.AuthUnauthorized))
+		writeHTTPError(s.log, w, r, errcore.New(ctx, errs.AuthUnauthorizedKey))
 		return
 	}
 	if !validPlatform(identity.Platform) {
-		writeHTTPError(s.log, w, r, errcore.New(requestContext(r), errs.ValidationInvalidInput))
+		writeHTTPError(s.log, w, r, errcore.New(ctx, errs.ValidationInvalidInputKey))
 		return
 	}
 	if !identity.ExpiresAt.IsZero() && !time.Now().Before(identity.ExpiresAt) {
-		writeHTTPError(s.log, w, r, errcore.New(requestContext(r), errs.AuthTokenExpired))
+		writeHTTPError(s.log, w, r, errcore.New(ctx, errs.AuthTokenExpiredKey))
 		return
 	}
 	if err := s.hub.admit(identity.UserID); err != nil {
@@ -142,10 +149,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := newID()
 	if err != nil {
-		s.failRaw(raw, errcore.Wrap(requestContext(r), errs.InternalUnexpectedError, err))
+		s.failRaw(raw, errcore.Wrap(ctx, errs.InternalUnexpectedErrorKey, err))
 		return
 	}
-	conn := newConn(raw, s.hub, id, identity, requestContext(r), s.router)
+	conn := newConn(raw, s.hub, id, identity, ctx, s.router)
 	if err := s.hub.Add(conn); err != nil {
 		s.failConn(conn, err)
 		return
@@ -228,7 +235,7 @@ func roomParam(c *Context) (Room, error) {
 		return "", err
 	}
 	if body.Room == "" {
-		return "", errcore.New(contextOf(c), errs.ValidationMissingField)
+		return "", errcore.New(contextOf(c), errs.ValidationMissingFieldKey)
 	}
 	return Room(body.Room), nil
 }
@@ -279,7 +286,14 @@ func writeHTTPError(log logger.Logger, w http.ResponseWriter, r *http.Request, e
 		log = logger.Nop()
 	}
 	class := classify.Classify(err)
-	classify.Log(log, class, requestContext(r), classify.Scope{Transport: "http", Component: "websocket"})
+	scope := classify.Scope{Transport: "http", Component: "websocket"}
+	if r != nil {
+		scope.Method = r.Method
+		if r.URL != nil {
+			scope.Path = r.URL.Path
+		}
+	}
+	classify.Log(log, class, requestContext(r), scope)
 	if w == nil {
 		return
 	}

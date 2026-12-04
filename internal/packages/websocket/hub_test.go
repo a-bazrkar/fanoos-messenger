@@ -95,7 +95,7 @@ func TestHubConnectionCapAndClosedCode(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = hub.Add(newConn(nil, hub, "b", Identity{UserID: 2}, context.Background(), nil))
-	if classify.Classify(err).Code != errs.WebsocketConnectionLimit {
+	if classify.Classify(err).Key != errs.WebsocketConnectionLimitKey {
 		t.Fatalf("cap = %v", err)
 	}
 
@@ -103,7 +103,7 @@ func TestHubConnectionCapAndClosedCode(t *testing.T) {
 	defer cancel()
 	_ = hub.Close(ctx)
 	err = hub.Add(newConn(nil, hub, "c", Identity{UserID: 3}, context.Background(), nil))
-	if classify.Classify(err).Code != errs.ExternalServiceUnavailable {
+	if classify.Classify(err).Key != errs.ExternalServiceUnavailableKey {
 		t.Fatalf("closed = %v", err)
 	}
 }
@@ -128,10 +128,10 @@ func TestHubUsersDedupAndInvalidRooms(t *testing.T) {
 	if RoomOf("", 4) != "" {
 		t.Fatal("empty kind produced a room")
 	}
-	if err := hub.Join(conn.id, RoomOf("", 4)); classify.Classify(err).Code != errs.ValidationInvalidInput {
+	if err := hub.Join(conn.id, RoomOf("", 4)); classify.Classify(err).Key != errs.ValidationInvalidInputKey {
 		t.Fatalf("empty room = %v", err)
 	}
-	if err := hub.Join(conn.id, Room("bad\nroom")); classify.Classify(err).Code != errs.ValidationInvalidInput {
+	if err := hub.Join(conn.id, Room("bad\nroom")); classify.Classify(err).Key != errs.ValidationInvalidInputKey {
 		t.Fatalf("control room = %v", err)
 	}
 }

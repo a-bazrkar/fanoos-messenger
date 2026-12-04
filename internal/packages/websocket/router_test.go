@@ -16,6 +16,7 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	errcore.MustRegisterCategories(errs.Categories()...)
 	errcore.MustLoad(errs.Catalogs()...)
 	os.Exit(m.Run())
 }
@@ -72,7 +73,7 @@ func TestUnknownMethodErrorEvent(t *testing.T) {
 	c := frame("not-a-real-method")
 	c.in.ID = "req-1"
 	_, err := router.Dispatch(c)
-	if !errors.Is(err, errcore.New(nil, errs.WebsocketMethodNotFound)) {
+	if !errors.Is(err, errcore.New(nil, errs.WebsocketMethodNotFoundKey)) {
 		t.Fatalf("err = %v", err)
 	}
 	body := clientError(t, "req-1", err)
@@ -80,7 +81,7 @@ func TestUnknownMethodErrorEvent(t *testing.T) {
 		t.Fatalf("body = %#v", body)
 	}
 	event, ok := body["error"].(map[string]any)
-	if !ok || event["code"] != "websocket.method_not_found" || event["message"] != "Unknown method" {
+	if !ok || event["key"] != "websocket.method_not_found" || event["message"] != "Unknown method" {
 		t.Fatalf("error = %#v", body["error"])
 	}
 	note := clientError(t, "", err)
@@ -110,7 +111,7 @@ func TestRecoveryHidesPanic(t *testing.T) {
 		panic("secret-boom")
 	})
 	_, err := router.Dispatch(frame("boom"))
-	if !errors.Is(err, errcore.New(nil, errcore.CodeInternalPanicRecovered)) {
+	if !errors.Is(err, errcore.New(nil, errcore.InternalPanicRecoveredKey)) {
 		t.Fatalf("err = %v", err)
 	}
 	raw, merr := encodeError("1", classify.Classify(err))
@@ -138,7 +139,7 @@ func TestRateLimitStacks(t *testing.T) {
 	}
 	second := &Context{Context: context.Background(), Conn: conn, in: inbound{Type: "tick", ID: "2"}}
 	_, err := router.Dispatch(second)
-	if !errors.Is(err, errcore.New(nil, errs.RateLimitExceeded)) {
+	if !errors.Is(err, errcore.New(nil, errs.RateLimitExceededKey)) {
 		t.Fatalf("err = %v", err)
 	}
 	other := &Context{Context: context.Background(), Conn: conn, in: inbound{Type: "other", ID: "3"}}
@@ -152,7 +153,7 @@ func TestRequireUser(t *testing.T) {
 	router.Use(RequireUser)
 	router.Handle("ping", func(*Context) (any, error) { return "ok", nil })
 	_, err := router.Dispatch(&Context{Context: context.Background(), Conn: &Conn{}, in: inbound{Type: "ping"}})
-	if !errors.Is(err, errcore.New(nil, errs.AuthUnauthorized)) {
+	if !errors.Is(err, errcore.New(nil, errs.AuthUnauthorizedKey)) {
 		t.Fatalf("err = %v", err)
 	}
 	authed := &Context{Context: context.Background(), Conn: &Conn{userID: 4}, in: inbound{Type: "ping", ID: "9"}}

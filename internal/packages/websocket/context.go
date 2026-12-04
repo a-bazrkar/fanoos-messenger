@@ -45,13 +45,13 @@ func (c *Context) Data() json.RawMessage {
 // Missing data leaves dst unchanged.
 func (c *Context) Bind(dst any) error {
 	if c == nil || dst == nil {
-		return errcore.New(contextOf(c), errs.ValidationInvalidInput)
+		return errcore.New(contextOf(c), errs.ValidationInvalidInputKey)
 	}
 	if len(c.in.Data) == 0 || string(c.in.Data) == "null" {
 		return nil
 	}
 	if err := json.Unmarshal(c.in.Data, dst); err != nil {
-		return errcore.Wrap(c.Context, errs.WebsocketInvalidMessage, err)
+		return errcore.Wrap(c.Context, errs.WebsocketInvalidMessageKey, err)
 	}
 	return nil
 }

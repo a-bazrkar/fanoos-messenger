@@ -31,8 +31,9 @@ func Log(log logger.Logger, class Classification, ctx context.Context, scope Sco
 		return
 	}
 	ev := log.WithLevel(loggerLevel(class.LogLevel))
-	ev.Str("error_code", string(class.Code))
-	ev.Str("error_category", string(class.Category))
+	ev.Int64("error_code", int64(class.Code))
+	ev.Str("error_key", string(class.Key))
+	ev.Str("error_category", class.Category.Name())
 	if class.Cause != nil {
 		ev.Err(class.Cause)
 	}
@@ -55,17 +56,17 @@ func Log(log logger.Logger, class Classification, ctx context.Context, scope Sco
 	if id := firstString(class.Operation.ConnectionID, connectionID(ctx)); id != "" {
 		ev.Str("connection_id", id)
 	}
-	if scope.Component != "" {
-		ev.Str("component", scope.Component)
-	}
 	if scope.Transport != "" {
 		ev.Str("transport", scope.Transport)
 	}
-	if scope.Method != "" {
-		ev.Str("method", scope.Method)
+	if scope.Component != "" && scope.Component != scope.Transport {
+		ev.Str("component", scope.Component)
 	}
-	if scope.Path != "" {
-		ev.Str("path", scope.Path)
+	if method := firstString(scope.Method, firstString(class.Operation.Method, methodOf(ctx))); method != "" {
+		ev.Str("method", method)
+	}
+	if path := firstString(scope.Path, firstString(class.Operation.Path, pathOf(ctx))); path != "" {
+		ev.Str("path", path)
 	}
 	if meta := applyMetadataRedactor(class.Metadata); len(meta) > 0 {
 		ev.Interface("metadata", meta)
@@ -74,8 +75,29 @@ func Log(log logger.Logger, class Classification, ctx context.Context, scope Sco
 		ev.Str("stack", class.Stack)
 	}
 	ev.Bool("alert", class.ShouldAlert)
-	ev.Bool("retryable", class.Retryable)
+	if class.RetrySend == errcore.SendServerOnly || class.RetrySend == errcore.SendClientAndServer {
+		ev.Bool("retryable", class.Retryable)
+		if class.RetryAfterMs > 0 {
+			ev.Int64("retry_after_ms", int64(class.RetryAfterMs))
+		}
+	}
 	ev.Msg("error")
+}
+
+func methodOf(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	method, _ := errcore.Method(ctx)
+	return method
+}
+
+func pathOf(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	path, _ := errcore.Path(ctx)
+	return path
 }
 
 func firstString(primary, fallback string) string {

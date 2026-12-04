@@ -17,6 +17,7 @@ import (
 
 func TestMain(m *testing.M) {
 	gin.SetMode(gin.TestMode)
+	errcore.MustRegisterCategories(errs.Categories()...)
 	errcore.MustLoad(errs.Catalogs()...)
 	os.Exit(m.Run())
 }
@@ -25,7 +26,7 @@ func TestErrorsWritesLeftoverErrorOnce(t *testing.T) {
 	r := gin.New()
 	r.Use(Errors(logger.Nop()))
 	r.GET("/", func(c *gin.Context) {
-		_ = c.Error(errcore.New(nil, errs.MessageNotFound))
+		_ = c.Error(errcore.New(nil, errs.MessageNotFoundKey))
 	})
 
 	w := httptest.NewRecorder()
@@ -33,7 +34,7 @@ func TestErrorsWritesLeftoverErrorOnce(t *testing.T) {
 	if w.Code != http.StatusNotFound {
 		t.Fatalf("status = %d", w.Code)
 	}
-	if !strings.Contains(w.Body.String(), `"code":"message.not_found"`) || !strings.Contains(w.Body.String(), "Message not found") {
+	if !strings.Contains(w.Body.String(), `"key":"message.not_found"`) || !strings.Contains(w.Body.String(), "Message not found") {
 		t.Fatalf("body = %s", w.Body.String())
 	}
 	if strings.Contains(w.Body.String(), `"stack"`) {
@@ -48,19 +49,19 @@ func TestErrorsSkipsHandledAbort(t *testing.T) {
 	r.GET("/", func(c *gin.Context) {
 		ctx := errcore.WithRequestID(c.Request.Context(), "req-7")
 		c.Request = c.Request.WithContext(ctx)
-		transport.AbortWithError(c, errcore.New(nil, errs.UserNotFound))
+		transport.AbortWithError(c, errcore.New(nil, errs.UserNotFoundKey))
 		_ = c.Error(stderrors.New("second internal failure"))
 	})
 
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/", nil))
-	if !strings.Contains(w.Body.String(), `"code":"user.not_found"`) {
+	if !strings.Contains(w.Body.String(), `"key":"user.not_found"`) {
 		t.Fatalf("body = %s", w.Body.String())
 	}
 	if strings.Contains(w.Body.String(), "second internal") {
 		t.Fatalf("second error leaked: %s", w.Body.String())
 	}
-	if strings.Count(buf.String(), `"error_code":"user.not_found"`) != 1 {
+	if strings.Count(buf.String(), `"error_key":"user.not_found"`) != 1 {
 		t.Fatalf("log count wrong: %s", buf.String())
 	}
 	if strings.Contains(buf.String(), "second internal") {

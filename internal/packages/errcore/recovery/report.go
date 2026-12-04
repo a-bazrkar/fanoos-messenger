@@ -10,7 +10,7 @@ import (
 )
 
 func report(log logger.Logger, value any, stack []byte, ctx context.Context, scope classify.Scope) classify.Classification {
-	err := errcore.Wrap(ctx, errcore.CodeInternalPanicRecovered, panicCause(value))
+	err := errcore.Wrap(ctx, errcore.InternalPanicRecoveredKey, panicCause(value))
 	class := classify.Classify(err)
 	class.Stack = string(stack)
 	classify.Log(log, class, ctx, scope)

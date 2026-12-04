@@ -15,14 +15,15 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	errcore.MustRegisterCategories(errs.Categories()...)
 	errcore.MustLoad(errs.Catalogs()...)
 	os.Exit(m.Run())
 }
 
 func TestClassifyKnownAndWrapped(t *testing.T) {
-	err := errcore.New(nil, errs.UserNotFound)
+	err := errcore.New(nil, errs.UserNotFoundKey)
 	class := Classify(err)
-	if class.Code != errs.UserNotFound || class.Category != errcore.CategoryNotFound {
+	if class.Key != errs.UserNotFoundKey || class.Category != errs.NotFoundCategory {
 		t.Fatalf("class = %+v", class)
 	}
 	if class.Message != "User not found" || class.HTTPStatus != 404 || class.LogLevel != errcore.LogInfo {
@@ -33,9 +34,9 @@ func TestClassifyKnownAndWrapped(t *testing.T) {
 	}
 
 	cause := stderrors.New(`sql: SELECT password FROM users WHERE token = "secret"`)
-	wrapped := fmt.Errorf("repo: %w", errcore.Wrap(nil, errs.DatabaseQueryFailed, cause))
+	wrapped := fmt.Errorf("repo: %w", errcore.Wrap(nil, errs.DatabaseQueryFailedKey, cause))
 	class = Classify(wrapped)
-	if class.Code != errs.DatabaseQueryFailed || class.HTTPStatus != 500 || class.LogLevel != errcore.LogError {
+	if class.Key != errs.DatabaseQueryFailedKey || class.HTTPStatus != 500 || class.LogLevel != errcore.LogError {
 		t.Fatalf("class = %+v", class)
 	}
 	if class.Message != "A database operation failed" {
@@ -50,13 +51,13 @@ func TestClassifyKnownAndWrapped(t *testing.T) {
 }
 
 func TestClassifyUnknownAndNil(t *testing.T) {
-	if class := Classify(nil); class.ShouldLog || class.Code != "" || class.Message != "" || class.HTTPStatus != 0 {
+	if class := Classify(nil); class.ShouldLog || class.Key != "" || class.Message != "" || class.HTTPStatus != 0 {
 		t.Fatalf("nil class = %+v", class)
 	}
 
 	secret := stderrors.New("dial tcp password=hunter2")
 	class := Classify(secret)
-	if class.Code != errcore.CodeInternalUnexpectedError || class.Category != errcore.CategoryInternal {
+	if class.Key != errcore.InternalUnexpectedErrorKey || class.Category != errs.InternalCategory {
 		t.Fatalf("class = %+v", class)
 	}
 	if class.Message != "An unexpected error occurred" || class.HTTPStatus != 500 || class.LogLevel != errcore.LogError {
@@ -71,7 +72,7 @@ func TestClassifyUnknownAndNil(t *testing.T) {
 
 	unregistered := errcore.New(nil, "no.such_code")
 	class = Classify(unregistered)
-	if class.Code != errcore.CodeInternalUnexpectedError || class.Message != "An unexpected error occurred" {
+	if class.Key != errcore.InternalUnexpectedErrorKey || class.Message != "An unexpected error occurred" {
 		t.Fatalf("class = %+v", class)
 	}
 	if class.Metadata["unregistered_code"] != "no.such_code" {
@@ -81,18 +82,18 @@ func TestClassifyUnknownAndNil(t *testing.T) {
 
 func TestClassifyLevels(t *testing.T) {
 	cases := []struct {
-		code  errcore.Code
+		code  errcore.Key
 		level errcore.LogLevel
 	}{
-		{errs.ValidationInvalidInput, errcore.LogInfo},
-		{errs.UserNotFound, errcore.LogInfo},
-		{errs.UserInvalidCredentials, errcore.LogWarn},
-		{errs.AuthUnauthorized, errcore.LogWarn},
-		{errs.RateLimitExceeded, errcore.LogWarn},
-		{errs.DatabaseConnectionFailed, errcore.LogError},
-		{errs.ExternalServiceUnavailable, errcore.LogError},
-		{errcore.CodeInternalUnexpectedError, errcore.LogError},
-		{errcore.CodeInternalPanicRecovered, errcore.LogError},
+		{errs.ValidationInvalidInputKey, errcore.LogInfo},
+		{errs.UserNotFoundKey, errcore.LogInfo},
+		{errs.UserInvalidCredentialsKey, errcore.LogWarn},
+		{errs.AuthUnauthorizedKey, errcore.LogWarn},
+		{errs.RateLimitExceededKey, errcore.LogWarn},
+		{errs.DatabaseConnectionFailedKey, errcore.LogError},
+		{errs.ExternalServiceUnavailableKey, errcore.LogError},
+		{errcore.InternalUnexpectedErrorKey, errcore.LogError},
+		{errcore.InternalPanicRecoveredKey, errcore.LogError},
 	}
 	for _, tc := range cases {
 		class := Classify(errcore.New(nil, tc.code))
@@ -100,20 +101,20 @@ func TestClassifyLevels(t *testing.T) {
 			t.Fatalf("%s level = %s, want %s", tc.code, class.LogLevel, tc.level)
 		}
 	}
-	conn := Classify(errcore.New(nil, errs.DatabaseConnectionFailed))
+	conn := Classify(errcore.New(nil, errs.DatabaseConnectionFailedKey))
 	if !conn.ShouldAlert || !conn.Retryable {
 		t.Fatalf("connection flags = %+v", conn)
 	}
-	rate := Classify(errcore.New(nil, errs.RateLimitExceeded))
+	rate := Classify(errcore.New(nil, errs.RateLimitExceededKey))
 	if !rate.Retryable || rate.ShouldAlert || rate.HTTPStatus != 429 {
 		t.Fatalf("rate = %+v", rate)
 	}
 
-	credentials := Classify(errcore.New(nil, errs.UserInvalidCredentials))
-	if credentials.Socket != errcore.SocketClose || credentials.CloseCode != errcore.CloseCodeAuth {
+	credentials := Classify(errcore.New(nil, errs.UserInvalidCredentialsKey))
+	if credentials.Socket != errcore.SocketClose || credentials.CloseCode != errcore.WSCloseCode(401) {
 		t.Fatalf("credentials socket = %q code=%d", credentials.Socket, credentials.CloseCode)
 	}
-	forbidden := Classify(errcore.New(nil, errs.AuthForbidden))
+	forbidden := Classify(errcore.New(nil, errs.AuthForbiddenKey))
 	if forbidden.Socket != errcore.SocketEvent || forbidden.CloseCode != 0 {
 		t.Fatalf("forbidden socket = %q code=%d", forbidden.Socket, forbidden.CloseCode)
 	}
@@ -122,7 +123,7 @@ func TestClassifyLevels(t *testing.T) {
 func TestLogRedactsMetadataAndKeepsContext(t *testing.T) {
 	var buf bytes.Buffer
 	log := logger.Writer(&buf)
-	err := errcore.New(nil, errs.AuthInvalidToken).WithMetadata(map[string]any{
+	err := errcore.New(nil, errs.AuthInvalidTokenKey).WithMetadata(map[string]any{
 		"password": "s3cret",
 		"token":    "raw-token",
 		"user_id":  "do-not-promote",
@@ -152,7 +153,8 @@ func TestLogRedactsMetadataAndKeepsContext(t *testing.T) {
 
 	line := buf.String()
 	for _, part := range []string{
-		`"error_code":"auth.invalid_token"`,
+		`"error_code":10024`,
+		`"error_key":"auth.invalid_token"`,
 		`"error_category":"AUTHENTICATION"`,
 		`"request_id":"req-1"`,
 		`"trace_id":"trace-1"`,
@@ -179,7 +181,7 @@ func TestLogRedactsMetadataAndKeepsContext(t *testing.T) {
 
 func TestLogKeepsSnapshotWithoutLiveContext(t *testing.T) {
 	ctx := errcore.WithRequestID(context.Background(), "req-snap")
-	err := errcore.New(ctx, errs.UserNotFound)
+	err := errcore.New(ctx, errs.UserNotFoundKey)
 	var buf bytes.Buffer
 	Log(logger.Writer(&buf), Classify(err), context.Background(), Scope{Transport: "http", Component: "http"})
 	if !strings.Contains(buf.String(), "req-snap") {
@@ -189,7 +191,7 @@ func TestLogKeepsSnapshotWithoutLiveContext(t *testing.T) {
 
 func TestLogFillsMissingIDFromLiveContext(t *testing.T) {
 	built := errcore.WithRequestID(context.Background(), "req-snap")
-	err := errcore.New(built, errs.UserNotFound)
+	err := errcore.New(built, errs.UserNotFoundKey)
 	live := errcore.WithUserID(context.Background(), 9)
 	var buf bytes.Buffer
 	Log(logger.Writer(&buf), Classify(err), live, Scope{Transport: "http", Component: "http"})
@@ -213,7 +215,7 @@ func TestLogUsesRedactorOutput(t *testing.T) {
 	})
 	t.Cleanup(func() { SetMetadataRedactor(nil) })
 
-	err := errcore.New(nil, errs.UserNotFound).WithMetadata(map[string]any{
+	err := errcore.New(nil, errs.UserNotFoundKey).WithMetadata(map[string]any{
 		"password": "nested-secret",
 		"note":     "visible",
 	})
