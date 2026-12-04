@@ -20,15 +20,14 @@ func Classify(err error) Classification {
 	op := app.Operation()
 	def, ok := errcore.Lookup(app.Key)
 	if !ok {
-		meta := applyMetadataRedactor(app.Metadata)
-		out := make(map[string]any, len(meta)+1)
-		for k, v := range meta {
+		out := make(map[string]any, len(app.Metadata)+1)
+		for k, v := range app.Metadata {
 			out[k] = v
 		}
 		out["unregistered_code"] = string(app.Key)
 		return fromDefinition(errcore.Fallback(), err, out, op)
 	}
-	return fromDefinition(def, err, applyMetadataRedactor(app.Metadata), op)
+	return fromDefinition(def, err, app.Metadata, op)
 }
 
 // fromDefinition copies the public contract and the log fields off def.

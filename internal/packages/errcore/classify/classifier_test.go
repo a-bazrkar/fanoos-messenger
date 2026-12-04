@@ -120,28 +120,16 @@ func TestClassifyLevels(t *testing.T) {
 	}
 }
 
-func TestLogRedactsMetadataAndKeepsContext(t *testing.T) {
+func TestLogWritesMetadataAndContext(t *testing.T) {
 	var buf bytes.Buffer
 	log := logger.Writer(&buf)
 	err := errcore.New(nil, errs.AuthInvalidTokenKey).WithMetadata(map[string]any{
-		"password": "s3cret",
-		"token":    "raw-token",
-		"user_id":  "do-not-promote",
+		"note":    "keep-me",
+		"user_id": "do-not-promote",
 	})
-	plain := Classify(err)
-	if plain.Metadata["password"] != "s3cret" || plain.Metadata["token"] != "raw-token" {
-		t.Fatalf("metadata = %#v", plain.Metadata)
-	}
-
-	Redact("password", "token")
-	t.Cleanup(func() { Redact() })
-
 	class := Classify(err)
-	if class.Metadata["password"] != "[redacted]" || class.Metadata["token"] != "[redacted]" {
+	if class.Metadata["note"] != "keep-me" || class.Metadata["user_id"] != "do-not-promote" {
 		t.Fatalf("metadata = %#v", class.Metadata)
-	}
-	if class.Metadata["user_id"] != "do-not-promote" {
-		t.Fatalf("safe metadata = %#v", class.Metadata)
 	}
 
 	ctx := errcore.WithRequestID(context.Background(), "req-1")
@@ -163,14 +151,12 @@ func TestLogRedactsMetadataAndKeepsContext(t *testing.T) {
 		`"connection_id":"conn-1"`,
 		`"transport":"http"`,
 		`"component":"auth"`,
-		`[redacted]`,
+		`keep-me`,
+		`do-not-promote`,
 	} {
 		if !strings.Contains(line, part) {
 			t.Fatalf("log %q missing %s", line, part)
 		}
-	}
-	if strings.Contains(line, "s3cret") || strings.Contains(line, "raw-token") {
-		t.Fatalf("log leaked secrets: %s", line)
 	}
 
 	key := class.MetricKey("http")
@@ -206,32 +192,6 @@ func TestLogSkipsNilClassification(t *testing.T) {
 	Log(logger.Writer(&buf), Classify(nil), context.Background(), Scope{Transport: "http", Component: "http"})
 	if buf.Len() != 0 {
 		t.Fatalf("logged nil error: %s", buf.String())
-	}
-}
-
-func TestLogUsesRedactorOutput(t *testing.T) {
-	SetMetadataRedactor(func(map[string]any) map[string]any {
-		return map[string]any{"note": "visible", "password": "[gone]"}
-	})
-	t.Cleanup(func() { SetMetadataRedactor(nil) })
-
-	err := errcore.New(nil, errs.UserNotFoundKey).WithMetadata(map[string]any{
-		"password": "nested-secret",
-		"note":     "visible",
-	})
-	class := Classify(err)
-	if class.Metadata["password"] != "[gone]" || class.Metadata["note"] != "visible" {
-		t.Fatalf("metadata = %#v", class.Metadata)
-	}
-
-	var buf bytes.Buffer
-	Log(logger.Writer(&buf), class, context.Background(), Scope{Transport: "http", Component: "http"})
-	line := buf.String()
-	if strings.Contains(line, "nested-secret") {
-		t.Fatalf("log leaked secret: %s", line)
-	}
-	if !strings.Contains(line, "visible") || !strings.Contains(line, "[gone]") {
-		t.Fatalf("log = %s", line)
 	}
 }
 
@@ -299,21 +259,5 @@ func TestLogScopeOverridesMethod(t *testing.T) {
 	}
 	if strings.Contains(line, `"component"`) {
 		t.Fatalf("component duplicated transport: %s", line)
-	}
-}
-
-func TestRedactEmptyClears(t *testing.T) {
-	Redact("password")
-	t.Cleanup(func() { SetMetadataRedactor(nil) })
-	Redact()
-	err := errcore.New(nil, errs.UserNotFoundKey).WithMetadata(map[string]any{"password": "s3cret"})
-	class := Classify(err)
-	if class.Metadata["password"] != "s3cret" {
-		t.Fatalf("metadata = %#v", class.Metadata)
-	}
-	Redact("", "")
-	class = Classify(err)
-	if class.Metadata["password"] != "s3cret" {
-		t.Fatalf("empty keys installed a redactor: %#v", class.Metadata)
 	}
 }

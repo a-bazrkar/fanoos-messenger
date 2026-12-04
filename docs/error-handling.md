@@ -358,7 +358,7 @@ Internal, server only:
 
 - the Go cause, including driver text
 - `detail`
-- metadata, after the redactor
+- metadata, as the caller set it
 - the panic value
 - the Go stack on the log line
 - request id, trace id, user id, conversation id, connection id
@@ -457,11 +457,11 @@ func WithUserID(ctx context.Context, id int64) context.Context {
 
 The same pair exists for trace id, conversation id, connection id, method, and path. `UserID` of `0` is stored. `HasUserID` is then true. A missing user id and a stored `0` are different.
 
-Startup is `MustRegisterCategories`, `MustLoad`, `SetDebug`, and `classify.Redact` or `classify.SetMetadataRedactor`. `Debug` reports the flag. `Keys` and `Definitions` read the process registry. `Definitions` returns a copy.
+Startup is `MustRegisterCategories`, `MustLoad`, and `SetDebug`. `Debug` reports the flag. `Keys` and `Definitions` read the process registry. `Definitions` returns a copy.
 
 ### classify
 
-`Classify(err)` reads the process registry and the redactor. The four branches are the whole function:
+`Classify(err)` reads the process registry. The four branches are the whole function:
 
 ```go
 func Classify(err error) Classification {
@@ -475,15 +475,14 @@ func Classify(err error) Classification {
     op := app.Operation()
     def, ok := errcore.Lookup(app.Key)
     if !ok {
-        meta := applyMetadataRedactor(app.Metadata)
-        out := make(map[string]any, len(meta)+1)
-        for k, v := range meta {
+        out := make(map[string]any, len(app.Metadata)+1)
+        for k, v := range app.Metadata {
             out[k] = v
         }
         out["unregistered_code"] = string(app.Key)
         return fromDefinition(errcore.Fallback(), err, out, op)
     }
-    return fromDefinition(def, err, applyMetadataRedactor(app.Metadata), op)
+    return fromDefinition(def, err, app.Metadata, op)
 }
 ```
 
@@ -545,36 +544,6 @@ if method := firstString(scope.Method, firstString(class.Operation.Method, metho
 ```
 
 `firstString` returns the first non-empty argument. That is why a method on `Scope` replaces the method stored on the operation.
-
-`Redact(keys...)` installs a process redactor that replaces those metadata keys with `"[redacted]"` before classify stores them and again before log writes them. `Redact()` with no keys clears it. `SetMetadataRedactor` installs a custom function. Nil clears it.
-
-```go
-func Redact(keys ...string) {
-    set := make(map[string]struct{}, len(keys))
-    for _, key := range keys {
-        if key == "" {
-            continue
-        }
-        set[key] = struct{}{}
-    }
-    if len(set) == 0 {
-        SetMetadataRedactor(nil)
-        return
-    }
-    SetMetadataRedactor(func(meta map[string]any) map[string]any {
-        if len(meta) == 0 {
-            return meta
-        }
-        out := maps.Clone(meta)
-        for key := range set {
-            if _, ok := out[key]; ok {
-                out[key] = "[redacted]"
-            }
-        }
-        return out
-    })
-}
-```
 
 `MetricKey(transport)` returns the key string, the category name, and the transport. It omits user, request, and conversation ids so a counter stays low-cardinality. Nothing in this package increments a counter.
 
@@ -760,13 +729,12 @@ func Do(log logger.Logger, conn *websocket.Conn, cc ConnContext, fn func()) {
 
 ### 1. Startup installs the contract
 
-The process has one registry, one category set, one debug flag, and one metadata redactor. Call these before the server accepts traffic.
+The process has one registry, one category set, and one debug flag. Call these before the server accepts traffic.
 
 ```go
 errcore.MustRegisterCategories(categories...)
 errcore.MustLoad(catalogs...)
 errcore.SetDebug(debug)
-classify.Redact("password", "token")
 ```
 
 1. `MustRegisterCategories` stores the category values definitions may use.
@@ -802,8 +770,6 @@ func SetDebug(on bool) {
     debugOn.Store(on)
 }
 ```
-
-4. `classify.Redact` or `SetMetadataRedactor` installs the metadata rewrite. Skip the call when no key needs rewriting.
 
 ### 2. A call site builds an error
 
@@ -862,12 +828,12 @@ if err == nil {
 `errors.As` finds the `*errcore.Error`, including when it is wrapped with `fmt.Errorf("%w")`. `Lookup` hits.
 
 ```go
-return fromDefinition(def, err, applyMetadataRedactor(app.Metadata), op)
+return fromDefinition(def, err, app.Metadata, op)
 ```
 
 1. Code, key, category, message, HTTP status, log level, alert, retry policy, socket policy, and close code are copied from that definition.
 2. `ShouldLog` is set to true inside `fromDefinition`.
-3. Metadata is passed through the redactor. The map on the error is left as the caller built it.
+3. Metadata is the map the caller built. The map on the error is left unchanged.
 4. The operation snapshot is copied.
 5. The cause on the classification is the error passed to `Classify`, so the unwrap chain remains intact.
 6. `RetryAfterMs` comes from `retryAfter`:
@@ -886,7 +852,7 @@ return fromDefinition(errcore.Fallback(), err, out, op)
 ```
 
 1. The public fields come from `Fallback`, the registered `internal.unexpected_error` definition.
-2. Metadata keeps the redacted caller map and adds `unregistered_code` set to the key that missed.
+2. Metadata keeps the caller map and adds `unregistered_code` set to the key that missed.
 3. The operation snapshot is kept, so request ids captured at construction still reach the log.
 
 #### 3.4 A plain error
@@ -921,8 +887,8 @@ func Log(log logger.Logger, class Classification, ctx context.Context, scope Sco
     }
     // request_id, trace_id, user_id, conversation_id, connection_id
     // transport, component, method, path
-    if meta := applyMetadataRedactor(class.Metadata); len(meta) > 0 {
-        ev.Interface("metadata", meta)
+    if len(class.Metadata) > 0 {
+        ev.Interface("metadata", class.Metadata)
     }
     if class.Stack != "" {
         ev.Str("stack", class.Stack)
@@ -957,7 +923,7 @@ Fields, and when they are omitted:
 | `component` | `scope.Component` is non-empty and different from `transport` |
 | `method` | `scope.Method`, otherwise the operation, otherwise `ctx` |
 | `path` | `scope.Path`, otherwise the operation, otherwise `ctx` |
-| `metadata` | the redacted map is non-empty |
+| `metadata` | the caller map is non-empty |
 | `stack` | `class.Stack` is non-empty. Panic recovery sets this. Caller frames from `SetDebug` are not copied onto the log line |
 | `alert` | always, true or false |
 | `retryable` | `RetrySend` is `SendServerOnly` or `SendClientAndServer` |
@@ -1079,7 +1045,7 @@ err := errcore.Wrap(ctx, key, errors.New("UNIQUE constraint failed: users.email"
 }
 ```
 
-`detail` sits between the registry message and the driver text when `WrapWithMessage` was used, because `Error()` concatenates key, message, detail, then cause. `metadata` appears when `WithMetadata` was used, after the redactor. `retryable` is absent because the policy is `SendNone` and the `if` in `Log` skips both retry fields. `stack` is absent because this is not a panic, so `class.Stack` is empty, and caller frames are not copied onto that field.
+`detail` sits between the registry message and the driver text when `WrapWithMessage` was used, because `Error()` concatenates key, message, detail, then cause. `metadata` appears when `WithMetadata` was used, with the values the caller stored. `retryable` is absent because the policy is `SendNone` and the `if` in `Log` skips both retry fields. `stack` is absent because this is not a panic, so `class.Stack` is empty, and caller frames are not copied onto that field.
 
 The client `error` object, on HTTP and on a WebSocket event, is `Public`:
 

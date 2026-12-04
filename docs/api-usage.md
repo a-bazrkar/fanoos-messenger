@@ -23,7 +23,6 @@ Startup already installs the engine. You do not repeat this in a handler. It liv
 errcore.MustRegisterCategories(errs.Categories()...)
 errcore.MustLoad(errs.Catalogs()...)
 errcore.SetDebug(cfg.Debug)
-classify.Redact("password", "token")
 
 srv := rest.New(log)
 srv.Use(

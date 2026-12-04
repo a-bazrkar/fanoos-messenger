@@ -13,7 +13,6 @@ import (
 	"github.com/a-bazrkar/love-backend-go/internal/errs"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/database"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore"
-	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore/classify"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore/recovery"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/hashid"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/logger"
@@ -119,9 +118,6 @@ func Command() *cobra.Command {
 			errcore.MustRegisterCategories(errs.Categories()...)
 			errcore.MustLoad(errs.Catalogs()...)
 			errcore.SetDebug(cfg.Debug)
-
-			// redact sensitive data from error logs
-			classify.Redact("password", "token")
 
 			// create HTTP server
 			srv := rest.New(log)

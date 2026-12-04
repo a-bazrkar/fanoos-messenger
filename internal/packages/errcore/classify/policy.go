@@ -70,8 +70,8 @@ func Log(log logger.Logger, class Classification, ctx context.Context, scope Sco
 	if path := firstString(scope.Path, firstString(class.Operation.Path, pathOf(ctx))); path != "" {
 		ev.Str("path", path)
 	}
-	if meta := applyMetadataRedactor(class.Metadata); len(meta) > 0 {
-		ev.Interface("metadata", meta)
+	if len(class.Metadata) > 0 {
+		ev.Interface("metadata", class.Metadata)
 	}
 	if class.Stack != "" {
 		ev.Str("stack", class.Stack)
