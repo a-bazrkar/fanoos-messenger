@@ -191,7 +191,7 @@ The wait reaches the client only when three things line up. `WithRateLimit` on t
 
 `SendClientAndServer` writes `retryable` and `retry_after_ms` on the log line and in the client JSON. `SendServerOnly` writes them only on the log line. `rate_limit.exceeded` uses `SendClientAndServer` and `RateLimitCategory`, so a wait attached with `WithRetryAfter` is what the client sees.
 
-The WebSocket `RateLimit` middleware is the place that computes that wait. It keeps a token bucket per connection and per method. `rate.Limiter` is created with `Limit.Rate` events per second and `Limit.Burst` tokens. A burst below 1 is treated as 1. Each call reserves one token. If the reservation's delay is above zero, the reservation is cancelled and the delay, in milliseconds, is passed to `WithRetryAfter`. A delay under one millisecond is reported as 1. The handler does not calculate this.
+The WebSocket `RateLimit` middleware and the Gin route `RateLimit` middleware are the places that compute that wait. The socket middleware keeps a token bucket per connection and per method. `rate.Limiter` is created with `Limit.Rate` events per second and `Limit.Burst` tokens. A burst below 1 is treated as 1. Each call reserves one token. If the reservation's delay is above zero, the reservation is cancelled and the delay, in milliseconds, is passed to `WithRetryAfter`. A delay under one millisecond is reported as 1. The handler does not calculate this. The Gin middleware uses the same bucket rules and calls `transport.AbortWithError` with that error, which writes `retryable` and `retry_after_ms` on the HTTP body.
 
 The service does not write a response. It returns the `*errcore.Error`.
 
@@ -281,6 +281,12 @@ func Register(h *Handler, socket *websocket.Server, log logger.Logger) {
 ```
 
 `Recovery` turns a panic in the handler into an error event and leaves the socket open. `RequireUser` rejects a connection whose user id is `0` with `auth.unauthorized`, and that definition closes the socket because it calls `CloseSocket`. `RateLimit` is a per-connection bucket. `Rate` is events per second. A non-positive rate does not limit. The handler still returns `rate_limit.exceeded` from the middleware. You do not check the bucket yourself.
+
+Gin uses the same wait on one route. Each `middleware.RateLimit` call owns its own buckets, keyed by client IP, so two routes do not share a rate. `Rate` is events per second. A non-positive rate does not limit. `Burst` below 1 is treated as 1. Rejection calls `transport.AbortWithError` with `rate_limit.exceeded` and `WithRetryAfter`, so the handler does not run and the body carries `retryable` and `retry_after_ms`. An IP is removed after it has been idle long enough for its bucket to refill, at least one second and at most one hour. A later request does the removal, and the next request from that IP starts a new bucket. The key is `c.ClientIP()`. With Gin's default trusted-proxy list, `X-Forwarded-For` or `X-Real-IP` is the key when the request carries one. Otherwise the key is the TCP peer address.
+
+```go
+s.engine.POST("/messages", middleware.RateLimit(log, middleware.Limit{Rate: 5, Burst: 10}), h.Send)
+```
 
 The handler signature is `func(*websocket.Context) (any, error)`. `Bind` decodes `data`. A bind failure is already an `*errcore.Error`.
 
