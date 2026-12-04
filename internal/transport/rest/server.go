@@ -4,10 +4,10 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"time"
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/a-bazrkar/love-backend-go/internal/constant"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/logger"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/metrics"
 )
@@ -47,7 +47,7 @@ func (s *Server) Run(ctx context.Context, addr string) error {
 	srv := &http.Server{
 		Addr:              addr,
 		Handler:           s.engine,
-		ReadHeaderTimeout: 5 * time.Second,
+		ReadHeaderTimeout: constant.ReadHeaderTimeout,
 	}
 
 	errCh := make(chan error, 1)
@@ -57,7 +57,7 @@ func (s *Server) Run(ctx context.Context, addr string) error {
 
 	select {
 	case <-ctx.Done():
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), constant.ShutdownTimeout)
 		defer cancel()
 		return srv.Shutdown(shutdownCtx)
 	case err := <-errCh:

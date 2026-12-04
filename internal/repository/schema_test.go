@@ -13,7 +13,7 @@ import (
 
 func TestSchemaRoundTrip(t *testing.T) {
 	ctx := context.Background()
-	db, _, err := database.New(database.Config{
+	db, _, err := database.New(ctx, database.Config{
 		Path:         ":memory:",
 		MaxOpenConns: 1,
 		MaxIdleConns: 1,

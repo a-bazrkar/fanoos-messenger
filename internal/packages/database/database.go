@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"time"
 
 	"github.com/a-bazrkar/love-backend-go/internal/packages/metrics"
 	"github.com/glebarez/sqlite"
@@ -27,10 +26,21 @@ type Transactor struct {
 }
 
 // New opens one pool and returns two handles over it.
-func New(cfg Config) (*DB, *Transactor, error) {
+// ctx cancels the startup ping. A cancelled ctx abandons the pool.
+// The sqlite open call itself cannot be interrupted.
+func New(ctx context.Context, cfg Config) (*DB, *Transactor, error) {
+
+	// check if context is cancelled
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+
+	// ensure directory exists
 	if err := ensureDir(cfg.Path); err != nil {
 		return nil, nil, err
 	}
+
+	// open database
 	gormDB, err := gorm.Open(sqlite.Open(buildDSN(cfg)), &gorm.Config{
 		SkipDefaultTransaction: true,
 	})
@@ -38,20 +48,23 @@ func New(cfg Config) (*DB, *Transactor, error) {
 		return nil, nil, fmt.Errorf("database: open: %w", err)
 	}
 
+	// get sql database
 	sqlDB, err := gormDB.DB()
 	if err != nil {
 		return nil, nil, fmt.Errorf("database: pool: %w", err)
 	}
+
+	// set max open and idle connections
 	sqlDB.SetMaxOpenConns(cfg.MaxOpenConns)
 	sqlDB.SetMaxIdleConns(cfg.MaxIdleConns)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
+	// ping database
 	if err := sqlDB.PingContext(ctx); err != nil {
 		_ = sqlDB.Close()
 		return nil, nil, fmt.Errorf("database: ping: %w", err)
 	}
 
+	// return database and transactor
 	return &DB{base: gormDB}, &Transactor{base: gormDB}, nil
 }
 

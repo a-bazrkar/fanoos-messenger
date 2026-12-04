@@ -17,7 +17,7 @@ One slice runs through every layer: load a user by public id. A second, shorter 
 | `internal/transport/rest` | Validate input, call the service, `c.JSON` on success, `c.Error` on failure | Does not call `Classify` or `Log` |
 | `internal/transport/ws` | A method returns `(any, error)`. The connection loop writes the frame | Does not build an error JSON by hand |
 
-Startup already installs the engine. You do not repeat this in a handler. It lives in `cmd/server/server.go`:
+Startup already installs the engine. You do not repeat this in a handler. It lives in `cmd/command/server.go`:
 
 ```go
 errcore.MustRegisterCategories(errs.Categories()...)
