@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 
+	"github.com/a-bazrkar/love-backend-go/internal/errs"
 	"github.com/a-bazrkar/love-backend-go/internal/model"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/database"
 )
@@ -23,7 +24,7 @@ func (r *User) GetByID(ctx context.Context, id int64) (model.User, error) {
 	var row model.User
 	err := r.db.GORM(ctx).Where("id = ?", id).First(&row).Error
 	if err != nil {
-		return model.User{}, dbErr(ctx, err)
+		return model.User{}, notFound(ctx, err, errs.UserNotFoundKey)
 	}
 	return row, nil
 }
@@ -32,7 +33,7 @@ func (r *User) GetByUsername(ctx context.Context, username string) (model.User, 
 	var row model.User
 	err := r.db.GORM(ctx).Where("username = ? AND deleted_at IS NULL", username).First(&row).Error
 	if err != nil {
-		return model.User{}, dbErr(ctx, err)
+		return model.User{}, notFound(ctx, err, errs.UserNotFoundKey)
 	}
 	return row, nil
 }
@@ -41,7 +42,7 @@ func (r *User) GetByEmail(ctx context.Context, email string) (model.User, error)
 	var row model.User
 	err := r.db.GORM(ctx).Where("email = ? AND deleted_at IS NULL", email).First(&row).Error
 	if err != nil {
-		return model.User{}, dbErr(ctx, err)
+		return model.User{}, notFound(ctx, err, errs.UserNotFoundKey)
 	}
 	return row, nil
 }

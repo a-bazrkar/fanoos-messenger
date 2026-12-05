@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 
+	"github.com/a-bazrkar/love-backend-go/internal/errs"
 	"github.com/a-bazrkar/love-backend-go/internal/model"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/database"
 	"gorm.io/gorm"
@@ -24,7 +25,7 @@ func (r *ConversationGroupInvite) GetByCode(ctx context.Context, code string) (m
 	var row model.ConversationGroupInvite
 	err := r.db.GORM(ctx).Where("code = ?", code).First(&row).Error
 	if err != nil {
-		return model.ConversationGroupInvite{}, dbErr(ctx, err)
+		return model.ConversationGroupInvite{}, notFound(ctx, err, errs.InviteNotFoundKey)
 	}
 	return row, nil
 }

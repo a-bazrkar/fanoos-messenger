@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 
+	"github.com/a-bazrkar/love-backend-go/internal/errs"
 	"github.com/a-bazrkar/love-backend-go/internal/model"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/database"
 )
@@ -23,7 +24,7 @@ func (r *MessageSystem) Get(ctx context.Context, messageID int64) (model.Message
 	var row model.MessageSystem
 	err := r.db.GORM(ctx).Where("message_id = ?", messageID).First(&row).Error
 	if err != nil {
-		return model.MessageSystem{}, dbErr(ctx, err)
+		return model.MessageSystem{}, notFound(ctx, err, errs.MessageNotFoundKey)
 	}
 	return row, nil
 }

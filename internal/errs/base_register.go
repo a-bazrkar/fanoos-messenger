@@ -16,6 +16,7 @@ func Catalogs() []any {
 		Reaction{},
 		Invite{},
 		Validation{},
+		Database{},
 		Platform{},
 		Websocket{},
 		Internal{},
@@ -31,6 +32,7 @@ func Categories() []errcore.Category {
 		NotFoundCategory,
 		ConflictCategory,
 		RateLimitCategory,
+		DatabaseCategory,
 		InternalCategory,
 		ExternalCategory,
 	}

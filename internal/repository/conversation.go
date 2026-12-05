@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/a-bazrkar/love-backend-go/internal/constant"
+	"github.com/a-bazrkar/love-backend-go/internal/errs"
 	"github.com/a-bazrkar/love-backend-go/internal/model"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/database"
 )
@@ -24,7 +25,7 @@ func (r *Conversation) GetByID(ctx context.Context, id int64) (model.Conversatio
 	var row model.Conversation
 	err := r.db.GORM(ctx).Where("id = ?", id).First(&row).Error
 	if err != nil {
-		return model.Conversation{}, dbErr(ctx, err)
+		return model.Conversation{}, notFound(ctx, err, errs.ConversationNotFoundKey)
 	}
 	return row, nil
 }
@@ -44,7 +45,7 @@ func (r *Conversation) GetSelf(ctx context.Context, createdBy int64) (model.Conv
 		Where("type = ? AND created_by = ? AND deleted_at IS NULL", constant.ConversationTypeSelf, createdBy).
 		First(&row).Error
 	if err != nil {
-		return model.Conversation{}, dbErr(ctx, err)
+		return model.Conversation{}, notFound(ctx, err, errs.ConversationNotFoundKey)
 	}
 	return row, nil
 }

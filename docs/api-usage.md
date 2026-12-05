@@ -12,8 +12,8 @@ One slice runs through every layer: load a user by public id. A second, shorter 
 | --- | --- | --- |
 | `internal/packages/errcore` | Registry, `*Error`, classify, log line, HTTP and socket bodies, panic recovery | No user keys, no Gin routes |
 | `internal/errs` | Code, key, category, client message, socket and retry policy | No database calls |
-| `internal/repository` | Wrap a driver error with a database key | Does not decide "user not found". Does not write HTTP |
-| `internal/service` | Choose the key. Not found, validation, and business rules are decided here | Does not write JSON or a socket frame |
+| `internal/repository` | A missing row is that entity's `not_found` key. Other driver errors use a database key | Does not write HTTP |
+| `internal/service` | Validation, a row treated as gone, and other business rules | Does not write JSON or a socket frame |
 | `internal/transport/rest` | Validate input, call the service, `c.JSON` on success, `c.Error` on failure | Does not call `Classify` or `Log` |
 | `internal/transport/ws` | A method returns `(any, error)`. The connection loop writes the frame | Does not build an error JSON by hand |
 
@@ -117,22 +117,33 @@ if errors.Is(err, errcore.New(nil, errs.UserNotFoundKey)) {
 
 ## 3. Repository
 
-A repository wraps every driver error as `internal.unexpected_error` and keeps that driver error on the unwrap chain. It does not turn "record not found" into `user.not_found`. That decision is the service's, because the same query can mean a missing user in one call and a missing token in another. Context cancellation and a deadline are returned unchanged.
+A repository turns a missing row into that entity's `not_found` key with `errcore.New`. `user.not_found` is the user lookup. The same call uses `friend.not_found`, `block.not_found`, `file.not_found`, `conversation.not_found`, `message.not_found`, `member.not_found`, `reaction.not_found`, or `invite.not_found` for those entities. Any other driver error goes through `dbErr`. Context cancellation and a deadline are returned unchanged.
 
-`GetByID` goes through `dbErr`:
+`dbErr` switches on the driver error and keeps it on the unwrap chain. `DATABASE` uses `WithInternalServerError`, so the client still sees `internal.unexpected_error` and HTTP 500. The log keeps the database key.
+
+| Driver error | Key |
+| --- | --- |
+| `gorm.ErrRecordNotFound` on a call that did not pass an entity key | `database.not_found` |
+| unique or primary-key violation | `database.conflict` |
+| the database file or a table is locked | `database.busy` |
+| read-only, permission, I/O, corrupt, full, or a file that cannot be opened | `database.connection_failed` |
+| other constraint or query failure | `database.query_failed` |
+| anything else, including a nil row | `internal.unexpected_error` |
+
+`GetByID` goes through `notFound`:
 
 ```go
 func (r *User) GetByID(ctx context.Context, id int64) (model.User, error) {
     var row model.User
     err := r.db.GORM(ctx).Where("id = ?", id).First(&row).Error
     if err != nil {
-        return model.User{}, dbErr(ctx, err)
+        return model.User{}, notFound(ctx, err, errs.UserNotFoundKey)
     }
     return row, nil
 }
 ```
 
-`dbErr` wraps `gorm.ErrRecordNotFound` and every other driver error with `internal.unexpected_error`. The client message, if this error is returned unchanged, is "An unexpected error occurred", not the SQL text. The SQL text stays on the cause and on the log line. A list that matches nothing is an empty slice and is not an error.
+`notFound` returns `errcore.New` for `gorm.ErrRecordNotFound` and `dbErr` for every other error. The client message for a miss is "User not found" and HTTP 404. A driver failure's client message is "An unexpected error occurred", and the SQL text stays on the cause and on the log line. A list that matches nothing is an empty slice and is not an error. A row with no `not_found` key, such as a refresh token, a pin, or a membership request, still uses `dbErr`, so a miss there is `database.not_found`.
 
 The repository does not call `c.JSON`, `Classify`, or `Log`.
 
@@ -150,24 +161,21 @@ func (s *Service) GetUser(ctx context.Context, publicID string) (model.User, err
     }
 
     user, err := s.repo.User.GetByID(ctx, id)
-    if err == nil {
-        if user.DeletedAt != nil {
-            return model.User{}, errcore.New(ctx, errs.UserNotFoundKey)
-        }
-        return user, nil
+    if err != nil {
+        return model.User{}, err
     }
-    if errors.Is(err, gorm.ErrRecordNotFound) {
+    if user.DeletedAt != nil {
         return model.User{}, errcore.New(ctx, errs.UserNotFoundKey)
     }
-    return model.User{}, err
+    return user, nil
 }
 ```
 
 What each branch does:
 
 - A bad public id is `validation.invalid_input`. The hashid error stays on the cause for the log. The client sees "Invalid input".
-- A missing row, or a row this product treats as gone, is `user.not_found`. `New` has no cause. The client sees "User not found" and HTTP 404, because that definition uses `NotFoundCategory`.
-- Any other driver error is returned as the repository wrapped it. The client sees "An unexpected error occurred" and HTTP 500. You do not wrap it a second time.
+- A missing row is already `user.not_found` from the repository. A row this product treats as gone uses the same key. `New` has no cause. The client sees "User not found" and HTTP 404, because that definition uses `NotFoundCategory`.
+- Any other driver error is returned as the repository wrapped it. The client sees "An unexpected error occurred" and HTTP 500, because `DATABASE` is masked. The log keeps `database.query_failed`, `database.conflict`, `database.busy`, `database.connection_failed`, or `internal.unexpected_error`. `database.busy` is the only database key marked retryable. You do not wrap it a second time.
 
 A business rule that must keep an internal note uses `WrapWithMessage`. The note is logged. The client still sees the registry message.
 

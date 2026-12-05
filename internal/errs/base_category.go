@@ -14,6 +14,7 @@ var (
 	NotFoundCategory       = errcore.NewCategory("NOT_FOUND", 404, errcore.LogInfo)
 	ConflictCategory       = errcore.NewCategory("CONFLICT", 409, errcore.LogInfo)
 	RateLimitCategory      = errcore.NewCategory("RATE_LIMIT", 429, errcore.LogWarn).WithRateLimit()
+	DatabaseCategory       = errcore.NewCategory("DATABASE", 500, errcore.LogError).WithInternalServerError()
 	InternalCategory       = errcore.NewCategory("INTERNAL", 500, errcore.LogError).WithInternalServerError()
 	ExternalCategory       = errcore.NewCategory("EXTERNAL", 503, errcore.LogError)
 )

@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/a-bazrkar/love-backend-go/internal/constant"
+	"github.com/a-bazrkar/love-backend-go/internal/errs"
 	"github.com/a-bazrkar/love-backend-go/internal/model"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/database"
 )
@@ -24,7 +25,7 @@ func (r *UserFriendship) GetByID(ctx context.Context, id int64) (model.UserFrien
 	var row model.UserFriendship
 	err := r.db.GORM(ctx).Where("id = ?", id).First(&row).Error
 	if err != nil {
-		return model.UserFriendship{}, dbErr(ctx, err)
+		return model.UserFriendship{}, notFound(ctx, err, errs.FriendNotFoundKey)
 	}
 	return row, nil
 }
@@ -38,7 +39,7 @@ func (r *UserFriendship) GetPair(ctx context.Context, userID, otherID int64) (mo
 		).
 		First(&row).Error
 	if err != nil {
-		return model.UserFriendship{}, dbErr(ctx, err)
+		return model.UserFriendship{}, notFound(ctx, err, errs.FriendNotFoundKey)
 	}
 	return row, nil
 }

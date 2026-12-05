@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/a-bazrkar/love-backend-go/internal/constant"
+	"github.com/a-bazrkar/love-backend-go/internal/errs"
 	"github.com/a-bazrkar/love-backend-go/internal/model"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/database"
 )
@@ -24,7 +25,7 @@ func (r *File) GetByID(ctx context.Context, id int64) (model.File, error) {
 	var row model.File
 	err := r.db.GORM(ctx).Where("id = ?", id).First(&row).Error
 	if err != nil {
-		return model.File{}, dbErr(ctx, err)
+		return model.File{}, notFound(ctx, err, errs.FileNotFoundKey)
 	}
 	return row, nil
 }
@@ -33,7 +34,7 @@ func (r *File) GetByStorageKey(ctx context.Context, storageKey string) (model.Fi
 	var row model.File
 	err := r.db.GORM(ctx).Where("storage_key = ?", storageKey).First(&row).Error
 	if err != nil {
-		return model.File{}, dbErr(ctx, err)
+		return model.File{}, notFound(ctx, err, errs.FileNotFoundKey)
 	}
 	return row, nil
 }

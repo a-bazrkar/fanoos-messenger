@@ -8,9 +8,10 @@ import (
 	"time"
 
 	"github.com/a-bazrkar/love-backend-go/internal/constant"
+	"github.com/a-bazrkar/love-backend-go/internal/errs"
 	"github.com/a-bazrkar/love-backend-go/internal/model"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/database"
-	"gorm.io/gorm"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore"
 )
 
 func TestSchemaRoundTrip(t *testing.T) {
@@ -60,14 +61,20 @@ func TestSchemaRoundTrip(t *testing.T) {
 	if seen.LastSeenAt == nil || *seen.LastSeenAt != now {
 		t.Fatalf("last_seen_at = %v", seen.LastSeenAt)
 	}
-	if _, err := users.GetByID(ctx, 0); !errors.Is(err, gorm.ErrRecordNotFound) {
+	if _, err := users.GetByID(ctx, 0); !errors.Is(err, errcore.New(nil, errs.UserNotFoundKey)) {
 		t.Fatalf("missing user = %v", err)
+	}
+	if _, err := NewUserFriendship(db).Create(ctx, &model.UserFriendship{
+		RequesterID: 0, AddresseeID: user.ID,
+		Status: string(constant.FriendStatusPending), CreatedAt: now, UpdatedAt: now,
+	}); !errors.Is(err, errcore.New(nil, errs.DatabaseQueryFailedKey)) {
+		t.Fatalf("foreign key = %v", err)
 	}
 	if _, err := users.Create(ctx, &model.User{
 		Username: "ali", Email: "other@example.com", PasswordHash: "hash",
 		DisplayName: "Ali 2", Status: string(constant.UserStatusOnline),
 		CreatedAt: now, UpdatedAt: now,
-	}); err == nil || errors.Is(err, gorm.ErrRecordNotFound) {
+	}); !errors.Is(err, errcore.New(nil, errs.DatabaseConflictKey)) {
 		t.Fatalf("duplicate username = %v", err)
 	}
 	other := &model.User{

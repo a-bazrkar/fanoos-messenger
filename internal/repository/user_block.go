@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 
+	"github.com/a-bazrkar/love-backend-go/internal/errs"
 	"github.com/a-bazrkar/love-backend-go/internal/model"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/database"
 )
@@ -25,7 +26,7 @@ func (r *UserBlock) Get(ctx context.Context, blockerID, blockedID int64) (model.
 		Where("blocker_id = ? AND blocked_id = ?", blockerID, blockedID).
 		First(&row).Error
 	if err != nil {
-		return model.UserBlock{}, dbErr(ctx, err)
+		return model.UserBlock{}, notFound(ctx, err, errs.BlockNotFoundKey)
 	}
 	return row, nil
 }

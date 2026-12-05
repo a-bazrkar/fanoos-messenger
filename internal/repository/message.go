@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 
+	"github.com/a-bazrkar/love-backend-go/internal/errs"
 	"github.com/a-bazrkar/love-backend-go/internal/model"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/database"
 )
@@ -23,7 +24,7 @@ func (r *Message) GetByID(ctx context.Context, id int64) (model.Message, error) 
 	var row model.Message
 	err := r.db.GORM(ctx).Where("id = ?", id).First(&row).Error
 	if err != nil {
-		return model.Message{}, dbErr(ctx, err)
+		return model.Message{}, notFound(ctx, err, errs.MessageNotFoundKey)
 	}
 	return row, nil
 }
@@ -43,7 +44,7 @@ func (r *Message) GetByIdempotencyKey(ctx context.Context, senderID int64, key s
 		Where("sender_id = ? AND idempotency_key = ?", senderID, key).
 		First(&row).Error
 	if err != nil {
-		return model.Message{}, dbErr(ctx, err)
+		return model.Message{}, notFound(ctx, err, errs.MessageNotFoundKey)
 	}
 	return row, nil
 }
@@ -92,7 +93,7 @@ func (r *Message) Latest(ctx context.Context, conversationID int64) (model.Messa
 		Limit(1).
 		Take(&row).Error
 	if err != nil {
-		return model.Message{}, dbErr(ctx, err)
+		return model.Message{}, notFound(ctx, err, errs.MessageNotFoundKey)
 	}
 	return row, nil
 }

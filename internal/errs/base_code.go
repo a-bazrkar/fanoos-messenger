@@ -140,6 +140,24 @@ const (
 	RateLimitExceededKey  errcore.Key  = "rate_limit.exceeded"
 )
 
+// Database codes
+const (
+	DatabaseQueryFailedCode errcore.Code = 10141
+	DatabaseQueryFailedKey  errcore.Key  = "database.query_failed"
+
+	DatabaseConnectionFailedCode errcore.Code = 10142
+	DatabaseConnectionFailedKey  errcore.Key  = "database.connection_failed"
+
+	DatabaseBusyCode errcore.Code = 10146
+	DatabaseBusyKey  errcore.Key  = "database.busy"
+
+	DatabaseNotFoundCode errcore.Code = 10144
+	DatabaseNotFoundKey  errcore.Key  = "database.not_found"
+
+	DatabaseConflictCode errcore.Code = 10145
+	DatabaseConflictKey  errcore.Key  = "database.conflict"
+)
+
 // External codes
 const (
 	ExternalServiceUnavailableCode errcore.Code = 10143

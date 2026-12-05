@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 
+	"github.com/a-bazrkar/love-backend-go/internal/errs"
 	"github.com/a-bazrkar/love-backend-go/internal/model"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/database"
 )
@@ -25,7 +26,7 @@ func (r *MessageReaction) Get(ctx context.Context, messageID, userID int64, emoj
 		Where("message_id = ? AND user_id = ? AND emoji = ?", messageID, userID, emoji).
 		First(&row).Error
 	if err != nil {
-		return model.MessageReaction{}, dbErr(ctx, err)
+		return model.MessageReaction{}, notFound(ctx, err, errs.ReactionNotFoundKey)
 	}
 	return row, nil
 }

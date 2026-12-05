@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 
+	"github.com/a-bazrkar/love-backend-go/internal/errs"
 	"github.com/a-bazrkar/love-backend-go/internal/model"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/database"
 )
@@ -26,7 +27,7 @@ func (r *ConversationDirect) Get(ctx context.Context, conversationID int64) (mod
 	var row model.ConversationDirect
 	err := r.db.GORM(ctx).Where("conversation_id = ?", conversationID).First(&row).Error
 	if err != nil {
-		return model.ConversationDirect{}, dbErr(ctx, err)
+		return model.ConversationDirect{}, notFound(ctx, err, errs.ConversationNotFoundKey)
 	}
 	return row, nil
 }
@@ -40,7 +41,7 @@ func (r *ConversationDirect) GetByUsers(ctx context.Context, userAID, userBID in
 		Where("user_a_id = ? AND user_b_id = ?", userAID, userBID).
 		First(&row).Error
 	if err != nil {
-		return model.ConversationDirect{}, dbErr(ctx, err)
+		return model.ConversationDirect{}, notFound(ctx, err, errs.ConversationNotFoundKey)
 	}
 	return row, nil
 }
