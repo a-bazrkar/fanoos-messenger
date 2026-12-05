@@ -68,7 +68,7 @@ func TestServerFramesRoomsAndShutdown(t *testing.T) {
 		t.Fatalf("fail = %#v", got)
 	}
 	errObj, _ := got["error"].(map[string]any)
-	if errObj["key"] != "message.send_failed" || errObj["message"] != "Unable to send message" {
+	if errObj["key"] != "internal.unexpected_error" || errObj["message"] != "An unexpected error occurred" {
 		t.Fatalf("error = %#v", got["error"])
 	}
 
@@ -86,7 +86,7 @@ func TestServerFramesRoomsAndShutdown(t *testing.T) {
 		t.Fatalf("panic leaked: %s", raw)
 	}
 	errObj, _ = got["error"].(map[string]any)
-	if errObj["key"] != "internal.panic_recovered" {
+	if errObj["key"] != "internal.unexpected_error" {
 		t.Fatalf("panic = %#v", got)
 	}
 	writeFrame(t, owner, `{"type":"ping","id":"p1"}`)

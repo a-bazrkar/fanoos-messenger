@@ -63,4 +63,6 @@ type Definition struct {
 	ShouldAlert bool
 	Socket      SocketPolicy
 	CloseCode   int
+	// keepOriginalStatus leaves HTTPStatus and CloseCode in place when the category masks the client identity.
+	keepOriginalStatus bool
 }

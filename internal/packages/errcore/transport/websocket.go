@@ -30,6 +30,7 @@ type Close struct {
 // CloseDecision reports whether class ends the connection.
 // The decision comes from the definition's socket policy, not from its category.
 func CloseDecision(class classify.Classification) (Close, bool) {
+	class = maskInternal(prepare(class))
 	if class.Socket != errcore.CloseWithoutEvent && class.Socket != errcore.CloseWithEvent {
 		return Close{}, false
 	}
@@ -45,6 +46,7 @@ func Respond(conn *websocket.Conn, class classify.Classification) error {
 	if conn == nil {
 		return stderrors.New("transport: nil connection")
 	}
+	class = maskInternal(prepare(class))
 	switch class.Socket {
 	case errcore.CloseWithoutEvent:
 		decision, _ := CloseDecision(class)

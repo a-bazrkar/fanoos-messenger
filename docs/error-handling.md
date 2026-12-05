@@ -192,6 +192,7 @@ func WSCloseCode(httpStatus int) int {
 - `SetRetryable` chooses where retry fields are written. `SendServerOnly` writes them on the log line. `SendClientAndServer` writes them on the log line and in the client JSON. `Retryable` is true for every policy other than `SendNone`
 - `RetryAfterMillis` sets a fixed wait in milliseconds. A negative value is stored as zero. A positive value replaces the wait taken from a limiter
 - `CloseSocket` requires `CloseWithoutEvent` or `CloseWithEvent`. It sets `CloseCode` to `4000 + HTTP status`. A 401 definition closes with `4401`
+- `KeepOriginalStatus` leaves that definition's HTTP status and close code in place when the category masks the client identity. Retry, socket policy, and debug stack are per definition either way
 
 One definition that closes the socket, and one that tells the client to retry:
 
@@ -601,7 +602,7 @@ func WriteHTTPError(c *gin.Context, class classify.Classification) {
         c.Abort()
         return
     }
-    class = prepare(class)
+    class = maskInternal(prepare(class))
     c.AbortWithStatusJSON(class.HTTPStatus, HTTPBodyFrom(class))
 }
 ```
@@ -942,13 +943,14 @@ Fields, and when they are omitted:
    1. A nil context returns.
    2. A body that was already written is aborted and left unchanged. `c.Writer.Written()` is that check.
    3. `prepare` fills any empty public field from `Fallback`.
-   4. The status is `class.HTTPStatus`.
-   5. The body is `HTTPBodyFrom`, which is `{"error": Public(class)}`.
+   4. A category marked `WithInternalServerError` replaces the client code, key, and message with `internal.unexpected_error`. HTTP status and close code become that definition's too, unless this definition called `KeepOriginalStatus`. Retry, socket policy, stack, and frames stay.
+   5. The status written on the response is that result.
+   6. The body is `HTTPBodyFrom`, which is `{"error": Public(class)}`.
 
-Client object for a database failure whose definition is code `10141`, key `database.query_failed`, HTTP 500, the default open-socket policy, and `SendNone`:
+Client object for an unexpected failure whose definition is code `10161`, key `internal.unexpected_error`, HTTP 500, the default open-socket policy, and `SendNone`:
 
 ```json
-{"error":{"code":10141,"key":"database.query_failed","message":"A database operation failed"}}
+{"error":{"code":10161,"key":"internal.unexpected_error","message":"An unexpected error occurred"}}
 ```
 
 1. `retryable` and `retry_after_ms` are added only for `SendClientAndServer`. A zero wait omits `retry_after_ms`. Both come from the `if class.RetrySend == errcore.SendClientAndServer` branch in `Public`.
@@ -968,7 +970,7 @@ Client object for a database failure whose definition is code `10141`, key `data
 `Def` selects this by setting `Socket` to the unexported `sendEvent`. Callers do not name it. The `default` branch of `Respond` writes one error event and leaves the connection open.
 
 ```json
-{"type":"error","error":{"code":10141,"key":"database.query_failed","message":"A database operation failed"}}
+{"type":"error","error":{"code":10161,"key":"internal.unexpected_error","message":"An unexpected error occurred"}}
 ```
 
 The same public rules as HTTP apply: retry fields only for `SendClientAndServer`, stack only when debug is on. Both transports call `Public`.
@@ -1004,8 +1006,8 @@ A recovered panic on a socket uses `WriteClose(conn, transport.CloseCodePanic, c
 3. `Classify` loads that definition.
 4. The Go stack is stored on `class.Stack` and `Log` writes it. The log scope is transport `http`, component `gin`, plus the request method and path.
 5. When the response was already written, the body is left unchanged and the request is aborted.
-6. Otherwise `WriteHTTPError` writes the public JSON. The client message is the registry message. The panic text is not in that JSON, because `Public` copies `class.Message`, not the cause.
-7. When `Debug()` is on, the client `stack` is the Go stack from step 4, capped at 64 lines by `splitStack`.
+6. Otherwise `WriteHTTPError` writes the public JSON. `INTERNAL` is masked, so the client sees `internal.unexpected_error`. The log keeps `internal.panic_recovered`. The panic text is not in that JSON.
+7. When `Debug()` is on, the client `stack` is the Go stack from step 4, capped at 64 lines by `splitStack`. The client key is still `internal.unexpected_error`.
 
 #### 7.2 WebSocket goroutines
 
@@ -1021,7 +1023,7 @@ Handler panics inside the websocket router use `websocket.Recovery`, which class
 
 ### 8. One failure, two views
 
-A handler hits a driver error and wraps a registered key whose category is HTTP 500, log level `error`, the default open-socket policy, and `SendNone`. The numbers below are that definition: code `10141`, key `database.query_failed`, message `A database operation failed`, category `DATABASE`.
+A handler hits a driver error and wraps `internal.unexpected_error`. That definition is HTTP 500, log level `error`, the default open-socket policy, `SendNone`, and an alert. The numbers below are that definition: code `10161`, key `internal.unexpected_error`, message `An unexpected error occurred`, category `INTERNAL`.
 
 ```go
 err := errcore.Wrap(ctx, key, errors.New("UNIQUE constraint failed: users.email"))
@@ -1032,15 +1034,15 @@ err := errcore.Wrap(ctx, key, errors.New("UNIQUE constraint failed: users.email"
 ```json
 {
   "level": "error",
-  "error_code": 10141,
-  "error_key": "database.query_failed",
-  "error_category": "DATABASE",
-  "error": "database.query_failed: A database operation failed: UNIQUE constraint failed: users.email",
+  "error_code": 10161,
+  "error_key": "internal.unexpected_error",
+  "error_category": "INTERNAL",
+  "error": "internal.unexpected_error: An unexpected error occurred: UNIQUE constraint failed: users.email",
   "request_id": "req-1",
   "transport": "http",
   "method": "POST",
   "path": "/v1/users",
-  "alert": false,
+  "alert": true,
   "message": "error"
 }
 ```
@@ -1050,7 +1052,7 @@ err := errcore.Wrap(ctx, key, errors.New("UNIQUE constraint failed: users.email"
 The client `error` object, on HTTP and on a WebSocket event, is `Public`:
 
 ```json
-{"code":10141,"key":"database.query_failed","message":"A database operation failed"}
+{"code":10161,"key":"internal.unexpected_error","message":"An unexpected error occurred"}
 ```
 
 The driver text, the request id, and `alert` are absent. `PublicError` has no fields for them.
@@ -1059,4 +1061,4 @@ The same error with `SetDebug(true)` before `Wrap`, and still true when the body
 
 The same call with debug turned on only after `Wrap` sends no `stack`. Frames are captured at construction, inside `build`, and that call already returned.
 
-A panic with debug off logs `stack` and the panic text, because `report` sets `class.Stack` before `Log`, and the panic value is the cause. The client still sees only the registry message for `internal.panic_recovered`, because `Debug()` is false and `Public` returns before copying the stack. With debug on at response time, the client also receives that Go stack, capped at 64 lines, and still does not receive the panic text.
+A panic with debug off logs `stack` and the panic text, because `report` sets `class.Stack` before `Log`, and the panic value is the cause. The log keeps `internal.panic_recovered` and that definition's alert flag. The client sees `internal.unexpected_error` at HTTP 500. Retry, socket policy, and a debug stack stay with the definition. `KeepOriginalStatus` is what keeps the original HTTP status and close code.

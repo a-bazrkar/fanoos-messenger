@@ -12,10 +12,11 @@ var categoryName = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
 // Category is one class of error. The application builds each value with NewCategory
 // and registers the set before definitions are loaded.
 type Category struct {
-	name      string
-	status    int
-	level     LogLevel
-	rateLimit bool
+	name                string
+	status              int
+	level               LogLevel
+	rateLimit           bool
+	internalServerError bool
 }
 
 // NewCategory binds a category name to an HTTP status and a log level.
@@ -30,6 +31,13 @@ func (c Category) WithRateLimit() Category {
 	return c
 }
 
+// WithInternalServerError marks the category so the client receives the
+// registered internal.unexpected_error definition. Logs keep the original error.
+func (c Category) WithInternalServerError() Category {
+	c.internalServerError = true
+	return c
+}
+
 // Name is the label written on the log line.
 func (c Category) Name() string { return c.name }
 
@@ -41,6 +49,10 @@ func (c Category) Level() LogLevel { return c.level }
 
 // HasRateLimit reports whether this category fills retry_after_ms from a limiter.
 func (c Category) HasRateLimit() bool { return c.rateLimit }
+
+// HasInternalServerError reports whether client responses in this category are
+// replaced by the registered internal.unexpected_error definition.
+func (c Category) HasInternalServerError() bool { return c.internalServerError }
 
 // checkCategory reports a name, status, or log level that cannot be registered.
 func checkCategory(c Category) error {

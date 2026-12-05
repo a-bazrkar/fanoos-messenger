@@ -96,11 +96,10 @@ func (Validation) RateLimitExceeded() errcore.Definition {
         SetRetryable(errcore.SendClientAndServer)
 }
 
-// Log-only retry, plus an alert flag on the log line.
-func (Platform) ConnectionFailed() errcore.Definition {
-    return errcore.Def(DatabaseConnectionFailedCode, DatabaseConnectionFailedKey, DatabaseCategory, "The database is unavailable").
-        SetRetryable(errcore.SendServerOnly).
-        WithAlert()
+// Log-only retry. The client body does not include retryable.
+func (Platform) ServiceUnavailable() errcore.Definition {
+    return errcore.Def(ExternalServiceUnavailableCode, ExternalServiceUnavailableKey, ExternalCategory, "The service is temporarily unavailable").
+        SetRetryable(errcore.SendServerOnly)
 }
 ```
 
@@ -118,7 +117,7 @@ if errors.Is(err, errcore.New(nil, errs.UserNotFoundKey)) {
 
 ## 3. Repository
 
-A repository returns a storage error. A missing row is `database.not_found`. A unique or primary-key violation is `database.conflict`. Any other driver failure is `database.query_failed`. It does not turn "record not found" into `user.not_found`. That decision is the service's, because the same query can mean a missing user in one call and a missing token in another.
+A repository wraps every driver error as `internal.unexpected_error` and keeps that driver error on the unwrap chain. It does not turn "record not found" into `user.not_found`. That decision is the service's, because the same query can mean a missing user in one call and a missing token in another. Context cancellation and a deadline are returned unchanged.
 
 `GetByID` goes through `dbErr`:
 
@@ -133,7 +132,7 @@ func (r *User) GetByID(ctx context.Context, id int64) (model.User, error) {
 }
 ```
 
-`dbErr` wraps `gorm.ErrRecordNotFound` as `database.not_found` and keeps the driver error on the unwrap chain. The client message, if this error is returned unchanged, is "The requested record was not found", not the SQL text. The SQL text is on the log line. A list that matches nothing is an empty slice, not `database.not_found`.
+`dbErr` wraps `gorm.ErrRecordNotFound` and every other driver error with `internal.unexpected_error`. The client message, if this error is returned unchanged, is "An unexpected error occurred", not the SQL text. The SQL text stays on the cause and on the log line. A list that matches nothing is an empty slice and is not an error.
 
 The repository does not call `c.JSON`, `Classify`, or `Log`.
 
@@ -157,7 +156,7 @@ func (s *Service) GetUser(ctx context.Context, publicID string) (model.User, err
         }
         return user, nil
     }
-    if errors.Is(err, errcore.New(nil, errs.DatabaseNotFoundKey)) {
+    if errors.Is(err, gorm.ErrRecordNotFound) {
         return model.User{}, errcore.New(ctx, errs.UserNotFoundKey)
     }
     return model.User{}, err
@@ -168,7 +167,7 @@ What each branch does:
 
 - A bad public id is `validation.invalid_input`. The hashid error stays on the cause for the log. The client sees "Invalid input".
 - A missing row, or a row this product treats as gone, is `user.not_found`. `New` has no cause. The client sees "User not found" and HTTP 404, because that definition uses `NotFoundCategory`.
-- Any other database error is returned as the repository wrapped it. The client sees the database message and HTTP 500. You do not wrap it a second time.
+- Any other driver error is returned as the repository wrapped it. The client sees "An unexpected error occurred" and HTTP 500. You do not wrap it a second time.
 
 A business rule that must keep an internal note uses `WrapWithMessage`. The note is logged. The client still sees the registry message.
 
@@ -249,7 +248,7 @@ Bind errors and validator errors are plain Go errors. Wrap them with `validation
 
 Call `transport.AbortWithError(c, log, err)` only when this function must write the JSON before it returns, and then return. The handler does not hold the logger. The middleware does, which is why `c.Error` is the normal path. Do not call `classify.Classify` or `classify.Log` from a handler. `AbortWithError` does both.
 
-A panic in the handler is `recovery.Gin`, mounted outside `Errors`. The client sees `internal.panic_recovered`. The panic text is on the log line.
+A panic in the handler is `recovery.Gin`, mounted outside `Errors`. The client sees `internal.unexpected_error`. The log keeps `internal.panic_recovered`, and the panic text is on that line.
 
 Register the route in `SetupRoutes`:
 

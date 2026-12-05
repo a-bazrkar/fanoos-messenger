@@ -97,23 +97,8 @@ const (
 
 // Member codes
 const (
-	MemberDirectNotFoundCode errcore.Code = 10081
-	MemberDirectNotFoundKey  errcore.Key  = "member.direct.not_found"
-
-	MemberDirectAlreadyExistsCode errcore.Code = 10082
-	MemberDirectAlreadyExistsKey  errcore.Key  = "member.direct.already_exists"
-
-	MemberDirectAccessDeniedCode errcore.Code = 10083
-	MemberDirectAccessDeniedKey  errcore.Key  = "member.direct.access_denied"
-
-	MemberGroupNotFoundCode errcore.Code = 10091
-	MemberGroupNotFoundKey  errcore.Key  = "member.group.not_found"
-
-	MemberGroupAlreadyExistsCode errcore.Code = 10092
-	MemberGroupAlreadyExistsKey  errcore.Key  = "member.group.already_exists"
-
-	MemberGroupAccessDeniedCode errcore.Code = 10093
-	MemberGroupAccessDeniedKey  errcore.Key  = "member.group.access_denied"
+	MemberNotFoundCode errcore.Code = 10081
+	MemberNotFoundKey  errcore.Key  = "member.not_found"
 )
 
 // Reaction codes
@@ -153,21 +138,6 @@ const (
 const (
 	RateLimitExceededCode errcore.Code = 10131
 	RateLimitExceededKey  errcore.Key  = "rate_limit.exceeded"
-)
-
-// Database codes
-const (
-	DatabaseQueryFailedCode errcore.Code = 10141
-	DatabaseQueryFailedKey  errcore.Key  = "database.query_failed"
-
-	DatabaseConnectionFailedCode errcore.Code = 10142
-	DatabaseConnectionFailedKey  errcore.Key  = "database.connection_failed"
-
-	DatabaseNotFoundCode errcore.Code = 10144
-	DatabaseNotFoundKey  errcore.Key  = "database.not_found"
-
-	DatabaseConflictCode errcore.Code = 10145
-	DatabaseConflictKey  errcore.Key  = "database.conflict"
 )
 
 // External codes

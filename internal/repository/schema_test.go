@@ -8,10 +8,9 @@ import (
 	"time"
 
 	"github.com/a-bazrkar/love-backend-go/internal/constant"
-	"github.com/a-bazrkar/love-backend-go/internal/errs"
 	"github.com/a-bazrkar/love-backend-go/internal/model"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/database"
-	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore"
+	"gorm.io/gorm"
 )
 
 func TestSchemaRoundTrip(t *testing.T) {
@@ -61,14 +60,14 @@ func TestSchemaRoundTrip(t *testing.T) {
 	if seen.LastSeenAt == nil || *seen.LastSeenAt != now {
 		t.Fatalf("last_seen_at = %v", seen.LastSeenAt)
 	}
-	if _, err := users.GetByID(ctx, 0); !errors.Is(err, errcore.New(nil, errs.DatabaseNotFoundKey)) {
+	if _, err := users.GetByID(ctx, 0); !errors.Is(err, gorm.ErrRecordNotFound) {
 		t.Fatalf("missing user = %v", err)
 	}
 	if _, err := users.Create(ctx, &model.User{
 		Username: "ali", Email: "other@example.com", PasswordHash: "hash",
 		DisplayName: "Ali 2", Status: string(constant.UserStatusOnline),
 		CreatedAt: now, UpdatedAt: now,
-	}); !errors.Is(err, errcore.New(nil, errs.DatabaseConflictKey)) {
+	}); err == nil || errors.Is(err, gorm.ErrRecordNotFound) {
 		t.Fatalf("duplicate username = %v", err)
 	}
 	other := &model.User{

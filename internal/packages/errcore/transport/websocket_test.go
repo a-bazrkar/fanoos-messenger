@@ -55,7 +55,7 @@ func TestRecoverableEventKeepsConnection(t *testing.T) {
 	if err := json.Unmarshal(data, &event); err != nil {
 		t.Fatal(err)
 	}
-	if event.Type != EventTypeError || event.Error.Key != "message.send_failed" || event.Error.Message != "Unable to send message" {
+	if event.Type != EventTypeError || event.Error.Key != "internal.unexpected_error" || event.Error.Message != "An unexpected error occurred" {
 		t.Fatalf("event = %+v", event)
 	}
 

@@ -34,12 +34,12 @@ func TestClassifyKnownAndWrapped(t *testing.T) {
 	}
 
 	cause := stderrors.New(`sql: SELECT password FROM users WHERE token = "secret"`)
-	wrapped := fmt.Errorf("repo: %w", errcore.Wrap(nil, errs.DatabaseQueryFailedKey, cause))
+	wrapped := fmt.Errorf("repo: %w", errcore.Wrap(nil, errs.InternalUnexpectedErrorKey, cause))
 	class = Classify(wrapped)
-	if class.Key != errs.DatabaseQueryFailedKey || class.HTTPStatus != 500 || class.LogLevel != errcore.LogError {
+	if class.Key != errs.InternalUnexpectedErrorKey || class.HTTPStatus != 500 || class.LogLevel != errcore.LogError {
 		t.Fatalf("class = %+v", class)
 	}
-	if class.Message != "A database operation failed" {
+	if class.Message != "An unexpected error occurred" {
 		t.Fatalf("message = %q", class.Message)
 	}
 	if strings.Contains(class.Message, "SELECT") || strings.Contains(class.Message, "password") {
@@ -90,7 +90,6 @@ func TestClassifyLevels(t *testing.T) {
 		{errs.UserInvalidCredentialsKey, errcore.LogWarn},
 		{errs.AuthUnauthorizedKey, errcore.LogWarn},
 		{errs.RateLimitExceededKey, errcore.LogWarn},
-		{errs.DatabaseConnectionFailedKey, errcore.LogError},
 		{errs.ExternalServiceUnavailableKey, errcore.LogError},
 		{errcore.InternalUnexpectedErrorKey, errcore.LogError},
 		{errcore.InternalPanicRecoveredKey, errcore.LogError},
@@ -101,9 +100,9 @@ func TestClassifyLevels(t *testing.T) {
 			t.Fatalf("%s level = %s, want %s", tc.code, class.LogLevel, tc.level)
 		}
 	}
-	conn := Classify(errcore.New(nil, errs.DatabaseConnectionFailedKey))
-	if !conn.ShouldAlert || !conn.Retryable {
-		t.Fatalf("connection flags = %+v", conn)
+	unavailable := Classify(errcore.New(nil, errs.ExternalServiceUnavailableKey))
+	if unavailable.ShouldAlert || !unavailable.Retryable {
+		t.Fatalf("unavailable flags = %+v", unavailable)
 	}
 	rate := Classify(errcore.New(nil, errs.RateLimitExceededKey))
 	if !rate.Retryable || rate.ShouldAlert || rate.HTTPStatus != 429 {

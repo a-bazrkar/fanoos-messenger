@@ -31,7 +31,6 @@ func Categories() []errcore.Category {
 		NotFoundCategory,
 		ConflictCategory,
 		RateLimitCategory,
-		DatabaseCategory,
 		InternalCategory,
 		ExternalCategory,
 	}

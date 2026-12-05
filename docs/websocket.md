@@ -67,13 +67,13 @@ An empty `id` means the client does not want a result. The handler still runs. N
 {"type":"message.created","data":{"n":9}}
 ```
 
-A handler error becomes:
+A handler error in `INTERNAL`, such as `message.send_failed`, is masked for the client. The log keeps the original key.
 
 ```json
-{"type":"error","id":"e1","error":{"code":10072,"key":"message.send_failed","message":"Unable to send message"}}
+{"type":"error","id":"e1","error":{"code":10161,"key":"internal.unexpected_error","message":"An unexpected error occurred"}}
 ```
 
-`id` is omitted when the bad frame had none. Clients branch on `error.key`. They do not branch on `error.message`. The body never includes the Go error text, a driver string, or a panic value. `error.stack` is added only when `errcore.Debug` is true, which is `APP_DEBUG`.
+`id` is omitted when the bad frame had none. Clients branch on `error.key`. They do not branch on `error.message`. The body never includes the Go error text, a driver string, or a panic value. `error.stack` is added when `errcore.Debug` is true, which is `APP_DEBUG`. Retry fields stay when that definition uses `SendClientAndServer`. The mask replaces the code, key, message, HTTP status, and close code. `KeepOriginalStatus` keeps the last two.
 
 These inbound frames stay on the open socket and produce `websocket.invalid_message`:
 
@@ -114,7 +114,7 @@ The write loop applies the definition's socket policy:
 
 `user.invalid_credentials`, `auth.unauthorized`, `auth.token_expired`, and `auth.invalid_token` use `CloseWithoutEvent` with private code `4001`. `auth.forbidden` stays open. The catalog has no `CloseWithEvent` code. The write loop still sends the event and then closes when a definition uses that policy.
 
-A handler panic is not a pump panic. `websocket.Recovery` logs `internal.panic_recovered` once and returns that error. The client receives the generic message, the socket stays open, and the next method still runs. The panic text is not in the frame.
+A handler panic is not a pump panic. `websocket.Recovery` logs `internal.panic_recovered` once and returns that error. The client receives `internal.unexpected_error`, the socket stays open, and the next method still runs. The panic text is not in the frame.
 
 A panic inside read, write, or dispatch is recovered by `recovery.Do`. That path logs and sends close code `4000` with `WriteControl`. It does not write a JSON error after the panic.
 

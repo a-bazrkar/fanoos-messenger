@@ -43,7 +43,7 @@ func TestGinPanicReturnsGenericError(t *testing.T) {
 	if strings.Contains(w.Body.String(), "panic-token-secret") || strings.Contains(w.Body.String(), "goroutine") {
 		t.Fatalf("body leaked panic: %s", w.Body.String())
 	}
-	if !strings.Contains(w.Body.String(), `"key":"internal.panic_recovered"`) {
+	if !strings.Contains(w.Body.String(), `"key":"internal.unexpected_error"`) {
 		t.Fatalf("body = %s", w.Body.String())
 	}
 	if !strings.Contains(w.Body.String(), "An unexpected error occurred") {
@@ -78,7 +78,7 @@ func TestGinPanicIncludesStackWhenDebug(t *testing.T) {
 	if w.Code != http.StatusInternalServerError {
 		t.Fatalf("status = %d body=%s", w.Code, raw)
 	}
-	if !strings.Contains(raw, `"key":"internal.panic_recovered"`) || !strings.Contains(raw, `"stack"`) {
+	if !strings.Contains(raw, `"key":"internal.unexpected_error"`) || !strings.Contains(raw, `"stack"`) {
 		t.Fatalf("body = %s", raw)
 	}
 	if strings.Contains(raw, "panic-token-secret") {

@@ -22,8 +22,9 @@ type Classification struct {
 
 	// Socket and CloseCode are copied from the definition.
 	// The WebSocket transport reads them. Classify does not open or close a connection.
-	Socket    errcore.SocketPolicy
-	CloseCode int
+	Socket             errcore.SocketPolicy
+	CloseCode          int
+	KeepOriginalStatus bool
 
 	Cause     error
 	Metadata  map[string]any

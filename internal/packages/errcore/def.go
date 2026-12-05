@@ -51,6 +51,18 @@ func (d Definition) RetryAfterMillis(ms int) Definition {
 	return d
 }
 
+// KeepOriginalStatus leaves this definition's HTTP status and WebSocket close code in place
+// when its category masks the client identity as internal.unexpected_error.
+func (d Definition) KeepOriginalStatus() Definition {
+	d.keepOriginalStatus = true
+	return d
+}
+
+// KeepsOriginalStatus reports whether KeepOriginalStatus was set.
+func (d Definition) KeepsOriginalStatus() bool {
+	return d.keepOriginalStatus
+}
+
 // CloseSocket closes the WebSocket with WSCloseCode of the definition's HTTP status.
 // CloseWithoutEvent sends no error event. CloseWithEvent sends the error event, then the close frame.
 func (d Definition) CloseSocket(policy SocketPolicy) Definition {

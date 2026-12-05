@@ -344,6 +344,10 @@ func TestDefinitionBuilders(t *testing.T) {
 	if closed.Socket != CloseWithEvent || closed.CloseCode != WSCloseCode(404) {
 		t.Fatalf("closed = %+v", closed)
 	}
+	kept := base.KeepOriginalStatus()
+	if !kept.KeepsOriginalStatus() || base.KeepsOriginalStatus() {
+		t.Fatal("keep original status mutated the receiver or missed")
+	}
 	mustPanic(t, func() { base.SetRetryable(RetrySend("nope")) })
 	mustPanic(t, func() { base.CloseSocket(sendEvent) })
 }
@@ -395,8 +399,16 @@ func TestMustRegisterCategories(t *testing.T) {
 	if !RegisteredCategory(limited) || !limited.HasRateLimit() {
 		t.Fatal("rate limit category missing")
 	}
-	if catNotFound.Name() != "NOT_FOUND" || catNotFound.Status() != 404 || catNotFound.Level() != LogInfo || catNotFound.HasRateLimit() {
+	if catNotFound.Name() != "NOT_FOUND" || catNotFound.Status() != 404 || catNotFound.Level() != LogInfo || catNotFound.HasRateLimit() || catNotFound.HasInternalServerError() {
 		t.Fatal("category accessors")
+	}
+	masked := catInternal.WithInternalServerError()
+	MustRegisterCategories(catNotFound, masked)
+	if RegisteredCategory(catInternal) || RegisteredCategory(limited) {
+		t.Fatal("internal server error flag was ignored")
+	}
+	if !RegisteredCategory(masked) || !masked.HasInternalServerError() || masked.HasRateLimit() {
+		t.Fatal("internal server error category missing")
 	}
 	if RegisteredCategory(NewCategory("OTHER", 404, LogInfo)) {
 		t.Fatal("unregistered category matched")

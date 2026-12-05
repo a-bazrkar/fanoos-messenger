@@ -308,7 +308,7 @@ func TestDebugStackStaysOutOfTheCause(t *testing.T) {
 	writeFrame(t, conn, `{"type":"fail","id":"off"}`)
 	got := readFrame(t, conn)
 	raw := mustJSON(t, got)
-	if codeOf(got) != "message.send_failed" || strings.Contains(raw, secret) || strings.Contains(raw, "stack") {
+	if codeOf(got) != "internal.unexpected_error" || strings.Contains(raw, secret) || strings.Contains(raw, "stack") {
 		t.Fatalf("debug off = %s", raw)
 	}
 
@@ -318,7 +318,7 @@ func TestDebugStackStaysOutOfTheCause(t *testing.T) {
 	raw = mustJSON(t, got)
 	errObj, _ := got["error"].(map[string]any)
 	stack, _ := errObj["stack"].([]any)
-	if codeOf(got) != "message.send_failed" || len(stack) == 0 || strings.Contains(raw, secret) {
+	if codeOf(got) != "internal.unexpected_error" || len(stack) == 0 || strings.Contains(raw, secret) {
 		t.Fatalf("debug on = %s", raw)
 	}
 }

@@ -35,7 +35,7 @@ func WriteHTTPError(c *gin.Context, class classify.Classification) {
 		c.Abort()
 		return
 	}
-	class = prepare(class)
+	class = maskInternal(prepare(class))
 	c.AbortWithStatusJSON(class.HTTPStatus, HTTPBodyFrom(class))
 }
 
