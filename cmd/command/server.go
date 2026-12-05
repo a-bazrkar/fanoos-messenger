@@ -69,32 +69,38 @@ func (cmd *Server) main(ctx context.Context, cfg *config.Config) error {
 
 	// create service
 	svc := service.NewService(transactor, service.Repository{
-		User:             repository.NewUser(db),
-		UserRefreshToken: repository.NewUserRefreshToken(db),
-		UserFriendship:   repository.NewUserFriendship(db),
-		UserBlock:        repository.NewUserBlock(db),
-		File:             repository.NewFile(db),
-		Conversation: service.ConversationRepository{
-			Core:   repository.NewConversation(db),
-			Direct: repository.NewConversationDirect(db),
-			Group:  repository.NewConversationGroup(db),
+		User: service.UserRepos{
+			UserRepository: repository.NewUser(db),
+			RefreshToken:   repository.NewUserRefreshToken(db),
+			Friendship:     repository.NewUserFriendship(db),
+			Block:          repository.NewUserBlock(db),
 		},
-		Member: service.MemberRepository{
-			Core:   repository.NewMember(db),
-			Direct: repository.NewMemberDirect(db),
-			Group:  repository.NewMemberGroup(db),
+		Conversation: service.ConversationRepos{
+			ConversationCoreRepository: repository.NewConversation(db),
+			Direct:                     repository.NewConversationDirect(db),
+			Group: service.GroupRepos{
+				ConversationGroupRepository: repository.NewConversationGroup(db),
+				Invite:                      repository.NewConversationGroupInvite(db),
+				MembershipRequest:           repository.NewConversationGroupMembershipRequest(db),
+			},
 		},
-		Message: service.MessageRepository{
-			Core:   repository.NewMessage(db),
-			Text:   repository.NewMessageText(db),
-			System: repository.NewMessageSystem(db),
+		Member: service.MemberRepos{
+			MemberCoreRepository: repository.NewMember(db),
+			Direct:               repository.NewMemberDirect(db),
+			Group:                repository.NewMemberGroup(db),
 		},
-		MessageTextAttachment:              repository.NewMessageTextAttachment(db),
-		MessageReaction:                    repository.NewMessageReaction(db),
-		MessageTextMention:                 repository.NewMessageTextMention(db),
-		MessageTextPin:                     repository.NewMessageTextPin(db),
-		ConversationGroupMembershipRequest: repository.NewConversationGroupMembershipRequest(db),
-		ConversationGroupInvite:            repository.NewConversationGroupInvite(db),
+		Message: service.MessageRepos{
+			MessageCoreRepository: repository.NewMessage(db),
+			Text: service.TextRepos{
+				MessageTextRepository: repository.NewMessageText(db),
+				Attachment:            repository.NewMessageTextAttachment(db),
+				Mention:               repository.NewMessageTextMention(db),
+				Pin:                   repository.NewMessageTextPin(db),
+			},
+			System:   repository.NewMessageSystem(db),
+			Reaction: repository.NewMessageReaction(db),
+		},
+		File: repository.NewFile(db),
 	}, service.Utility{
 		HashID: hashid,
 		Clock:  clock,

@@ -62,18 +62,6 @@ type UserBlockRepository interface {
 	DeleteAllByUser(ctx context.Context, userID int64) error
 }
 
-type FileRepository interface {
-	Create(ctx context.Context, row *model.File) (model.File, error)
-	GetByID(ctx context.Context, id int64) (model.File, error)
-	GetByStorageKey(ctx context.Context, storageKey string) (model.File, error)
-	GetByIDs(ctx context.Context, ids []int64) ([]model.File, error)
-	ListByUploader(ctx context.Context, uploaderID int64, limit int) ([]model.File, error)
-	ListBySHA256(ctx context.Context, sha256 []byte) ([]model.File, error)
-	ListPending(ctx context.Context, limit int) ([]model.File, error)
-	UpdateStatus(ctx context.Context, id int64, status string, updatedAt int64) error
-	UpdateMedia(ctx context.Context, id int64, width, height, durationMs *int64, updatedAt int64) error
-}
-
 type ConversationCoreRepository interface {
 	Create(ctx context.Context, row *model.Conversation) (model.Conversation, error)
 	GetByID(ctx context.Context, id int64) (model.Conversation, error)
@@ -101,10 +89,25 @@ type ConversationGroupRepository interface {
 	SearchByName(ctx context.Context, query string, limit int) ([]model.ConversationGroup, error)
 }
 
-type ConversationRepository struct {
-	Core   ConversationCoreRepository
-	Direct ConversationDirectRepository
-	Group  ConversationGroupRepository
+type ConversationGroupInviteRepository interface {
+	Create(ctx context.Context, row *model.ConversationGroupInvite) (model.ConversationGroupInvite, error)
+	GetByCode(ctx context.Context, code string) (model.ConversationGroupInvite, error)
+	ListByGroup(ctx context.Context, groupConversationID int64) ([]model.ConversationGroupInvite, error)
+	IncrementUse(ctx context.Context, code string) error
+	Revoke(ctx context.Context, code string, revokedAt int64) error
+	UpdateExpiresAt(ctx context.Context, code string, expiresAt *int64) error
+	UpdateMaxUses(ctx context.Context, code string, maxUses *int64) error
+	Delete(ctx context.Context, code string) error
+	DeleteExpired(ctx context.Context, now int64) error
+}
+
+type ConversationGroupMembershipRequestRepository interface {
+	Create(ctx context.Context, row *model.ConversationGroupMembershipRequest) (model.ConversationGroupMembershipRequest, error)
+	GetByID(ctx context.Context, id int64) (model.ConversationGroupMembershipRequest, error)
+	GetPending(ctx context.Context, groupConversationID, userID int64) (model.ConversationGroupMembershipRequest, error)
+	ListPendingByGroup(ctx context.Context, groupConversationID int64) ([]model.ConversationGroupMembershipRequest, error)
+	ListByUser(ctx context.Context, userID int64) ([]model.ConversationGroupMembershipRequest, error)
+	UpdateStatus(ctx context.Context, id int64, status string, updatedAt int64) error
 }
 
 type MemberCoreRepository interface {
@@ -141,12 +144,6 @@ type MemberGroupRepository interface {
 	SetMemberMuted(ctx context.Context, memberID int64, muted bool, until *int64) error
 }
 
-type MemberRepository struct {
-	Core   MemberCoreRepository
-	Direct MemberDirectRepository
-	Group  MemberGroupRepository
-}
-
 type MessageCoreRepository interface {
 	Create(ctx context.Context, row *model.Message) (model.Message, error)
 	GetByID(ctx context.Context, id int64) (model.Message, error)
@@ -170,18 +167,6 @@ type MessageTextRepository interface {
 	Update(ctx context.Context, messageID int64, content *string, editedAt int64) error
 }
 
-type MessageSystemRepository interface {
-	Create(ctx context.Context, row *model.MessageSystem) (model.MessageSystem, error)
-	Get(ctx context.Context, messageID int64) (model.MessageSystem, error)
-	GetByMessageIDs(ctx context.Context, messageIDs []int64) ([]model.MessageSystem, error)
-}
-
-type MessageRepository struct {
-	Core   MessageCoreRepository
-	Text   MessageTextRepository
-	System MessageSystemRepository
-}
-
 type MessageTextAttachmentRepository interface {
 	Create(ctx context.Context, row *model.MessageTextAttachment) (model.MessageTextAttachment, error)
 	CreateMany(ctx context.Context, rows []model.MessageTextAttachment) ([]model.MessageTextAttachment, error)
@@ -190,14 +175,6 @@ type MessageTextAttachmentRepository interface {
 	ListByFile(ctx context.Context, fileID int64) ([]model.MessageTextAttachment, error)
 	Delete(ctx context.Context, textMessageID, fileID int64) error
 	DeleteByMessage(ctx context.Context, textMessageID int64) error
-}
-
-type MessageReactionRepository interface {
-	Create(ctx context.Context, row *model.MessageReaction) (model.MessageReaction, error)
-	Get(ctx context.Context, messageID, userID int64, emoji string) (model.MessageReaction, error)
-	ListByMessage(ctx context.Context, messageID int64) ([]model.MessageReaction, error)
-	ListByMessageIDs(ctx context.Context, messageIDs []int64) ([]model.MessageReaction, error)
-	Delete(ctx context.Context, messageID, userID int64, emoji string) error
 }
 
 type MessageTextMentionRepository interface {
@@ -215,42 +192,77 @@ type MessageTextPinRepository interface {
 	Delete(ctx context.Context, conversationID, textMessageID int64) error
 }
 
-type ConversationGroupMembershipRequestRepository interface {
-	Create(ctx context.Context, row *model.ConversationGroupMembershipRequest) (model.ConversationGroupMembershipRequest, error)
-	GetByID(ctx context.Context, id int64) (model.ConversationGroupMembershipRequest, error)
-	GetPending(ctx context.Context, groupConversationID, userID int64) (model.ConversationGroupMembershipRequest, error)
-	ListPendingByGroup(ctx context.Context, groupConversationID int64) ([]model.ConversationGroupMembershipRequest, error)
-	ListByUser(ctx context.Context, userID int64) ([]model.ConversationGroupMembershipRequest, error)
-	UpdateStatus(ctx context.Context, id int64, status string, updatedAt int64) error
+type MessageSystemRepository interface {
+	Create(ctx context.Context, row *model.MessageSystem) (model.MessageSystem, error)
+	Get(ctx context.Context, messageID int64) (model.MessageSystem, error)
+	GetByMessageIDs(ctx context.Context, messageIDs []int64) ([]model.MessageSystem, error)
 }
 
-type ConversationGroupInviteRepository interface {
-	Create(ctx context.Context, row *model.ConversationGroupInvite) (model.ConversationGroupInvite, error)
-	GetByCode(ctx context.Context, code string) (model.ConversationGroupInvite, error)
-	ListByGroup(ctx context.Context, groupConversationID int64) ([]model.ConversationGroupInvite, error)
-	IncrementUse(ctx context.Context, code string) error
-	Revoke(ctx context.Context, code string, revokedAt int64) error
-	UpdateExpiresAt(ctx context.Context, code string, expiresAt *int64) error
-	UpdateMaxUses(ctx context.Context, code string, maxUses *int64) error
-	Delete(ctx context.Context, code string) error
-	DeleteExpired(ctx context.Context, now int64) error
+type MessageReactionRepository interface {
+	Create(ctx context.Context, row *model.MessageReaction) (model.MessageReaction, error)
+	Get(ctx context.Context, messageID, userID int64, emoji string) (model.MessageReaction, error)
+	ListByMessage(ctx context.Context, messageID int64) ([]model.MessageReaction, error)
+	ListByMessageIDs(ctx context.Context, messageIDs []int64) ([]model.MessageReaction, error)
+	Delete(ctx context.Context, messageID, userID int64, emoji string) error
+}
+
+type FileRepository interface {
+	Create(ctx context.Context, row *model.File) (model.File, error)
+	GetByID(ctx context.Context, id int64) (model.File, error)
+	GetByStorageKey(ctx context.Context, storageKey string) (model.File, error)
+	GetByIDs(ctx context.Context, ids []int64) ([]model.File, error)
+	ListByUploader(ctx context.Context, uploaderID int64, limit int) ([]model.File, error)
+	ListBySHA256(ctx context.Context, sha256 []byte) ([]model.File, error)
+	ListPending(ctx context.Context, limit int) ([]model.File, error)
+	UpdateStatus(ctx context.Context, id int64, status string, updatedAt int64) error
+	UpdateMedia(ctx context.Context, id int64, width, height, durationMs *int64, updatedAt int64) error
+}
+
+type UserRepos struct {
+	UserRepository // repo.User.GetByID
+	RefreshToken   UserRefreshTokenRepository
+	Friendship     UserFriendshipRepository
+	Block          UserBlockRepository
+}
+
+type ConversationRepos struct {
+	ConversationCoreRepository // repo.Conversation.GetByID
+	Direct                     ConversationDirectRepository
+	Group                      GroupRepos
+}
+
+type GroupRepos struct {
+	ConversationGroupRepository // repo.Conversation.Group.Get
+	Invite                      ConversationGroupInviteRepository
+	MembershipRequest           ConversationGroupMembershipRequestRepository
+}
+
+type MemberRepos struct {
+	MemberCoreRepository // repo.Member.Get
+	Direct               MemberDirectRepository
+	Group                MemberGroupRepository
+}
+
+type MessageRepos struct {
+	MessageCoreRepository // repo.Message.GetByID
+	Text                  TextRepos
+	System                MessageSystemRepository
+	Reaction              MessageReactionRepository
+}
+
+type TextRepos struct {
+	MessageTextRepository // repo.Message.Text.Get
+	Attachment            MessageTextAttachmentRepository
+	Mention               MessageTextMentionRepository
+	Pin                   MessageTextPinRepository
 }
 
 type Repository struct {
-	User                               UserRepository
-	UserRefreshToken                   UserRefreshTokenRepository
-	UserFriendship                     UserFriendshipRepository
-	UserBlock                          UserBlockRepository
-	File                               FileRepository
-	Conversation                       ConversationRepository
-	Member                             MemberRepository
-	Message                            MessageRepository
-	MessageTextAttachment              MessageTextAttachmentRepository
-	MessageReaction                    MessageReactionRepository
-	MessageTextMention                 MessageTextMentionRepository
-	MessageTextPin                     MessageTextPinRepository
-	ConversationGroupMembershipRequest ConversationGroupMembershipRequestRepository
-	ConversationGroupInvite            ConversationGroupInviteRepository
+	User         UserRepos
+	Conversation ConversationRepos
+	Member       MemberRepos
+	Message      MessageRepos
+	File         FileRepository
 }
 
 type Utility struct {
