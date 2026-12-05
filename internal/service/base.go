@@ -28,36 +28,36 @@ type UserRepository interface {
 	Restore(ctx context.Context, id, updatedAt int64) error
 }
 
-type AuthRepository interface {
-	Create(ctx context.Context, row *model.Token) (model.Token, error)
-	GetByHash(ctx context.Context, tokenHash string) (model.Token, error)
-	GetByID(ctx context.Context, id int64) (model.Token, error)
-	ListByUser(ctx context.Context, userID int64) ([]model.Token, error)
+type UserRefreshTokenRepository interface {
+	Create(ctx context.Context, row *model.UserRefreshToken) (model.UserRefreshToken, error)
+	GetByHash(ctx context.Context, tokenHash string) (model.UserRefreshToken, error)
+	GetByID(ctx context.Context, id int64) (model.UserRefreshToken, error)
+	ListByUser(ctx context.Context, userID int64) ([]model.UserRefreshToken, error)
 	Revoke(ctx context.Context, id, revokedAt int64) error
 	RevokeAllByUser(ctx context.Context, userID, revokedAt int64) error
 	UpdateExpiresAt(ctx context.Context, id, expiresAt int64) error
 	DeleteExpired(ctx context.Context, now int64) error
-	ListExpired(ctx context.Context, now int64, limit int) ([]model.Token, error)
-	ListUnrevoked(ctx context.Context, limit int) ([]model.Token, error)
-	ListActive(ctx context.Context, now int64, limit int) ([]model.Token, error)
+	ListExpired(ctx context.Context, now int64, limit int) ([]model.UserRefreshToken, error)
+	ListUnrevoked(ctx context.Context, limit int) ([]model.UserRefreshToken, error)
+	ListActive(ctx context.Context, now int64, limit int) ([]model.UserRefreshToken, error)
 }
 
-type FriendshipRepository interface {
-	Create(ctx context.Context, row *model.Friendship) (model.Friendship, error)
-	GetByID(ctx context.Context, id int64) (model.Friendship, error)
-	GetPair(ctx context.Context, userID, otherID int64) (model.Friendship, error)
-	ListByUser(ctx context.Context, userID int64) ([]model.Friendship, error)
+type UserFriendshipRepository interface {
+	Create(ctx context.Context, row *model.UserFriendship) (model.UserFriendship, error)
+	GetByID(ctx context.Context, id int64) (model.UserFriendship, error)
+	GetPair(ctx context.Context, userID, otherID int64) (model.UserFriendship, error)
+	ListByUser(ctx context.Context, userID int64) ([]model.UserFriendship, error)
 	Accept(ctx context.Context, requesterID, addresseeID, updatedAt int64) error
 	DeletePair(ctx context.Context, userID, otherID int64) error
 	ListMutualFriendIDs(ctx context.Context, userID, otherID int64) ([]int64, error)
 }
 
-type BlockRepository interface {
-	Create(ctx context.Context, row *model.Block) (model.Block, error)
-	Get(ctx context.Context, blockerID, blockedID int64) (model.Block, error)
-	ListByBlocker(ctx context.Context, blockerID int64) ([]model.Block, error)
-	ListByBlocked(ctx context.Context, blockedID int64) ([]model.Block, error)
-	ListBetween(ctx context.Context, userID, otherID int64) ([]model.Block, error)
+type UserBlockRepository interface {
+	Create(ctx context.Context, row *model.UserBlock) (model.UserBlock, error)
+	Get(ctx context.Context, blockerID, blockedID int64) (model.UserBlock, error)
+	ListByBlocker(ctx context.Context, blockerID int64) ([]model.UserBlock, error)
+	ListByBlocked(ctx context.Context, blockedID int64) ([]model.UserBlock, error)
+	ListBetween(ctx context.Context, userID, otherID int64) ([]model.UserBlock, error)
 	Delete(ctx context.Context, blockerID, blockedID int64) error
 	DeleteAllByUser(ctx context.Context, userID int64) error
 }
@@ -85,20 +85,20 @@ type ConversationCoreRepository interface {
 }
 
 type ConversationDirectRepository interface {
-	Create(ctx context.Context, row *model.DirectConversation) (model.DirectConversation, error)
-	Get(ctx context.Context, conversationID int64) (model.DirectConversation, error)
-	GetByUsers(ctx context.Context, userAID, userBID int64) (model.DirectConversation, error)
-	ListByUser(ctx context.Context, userID int64) ([]model.DirectConversation, error)
+	Create(ctx context.Context, row *model.ConversationDirect) (model.ConversationDirect, error)
+	Get(ctx context.Context, conversationID int64) (model.ConversationDirect, error)
+	GetByUsers(ctx context.Context, userAID, userBID int64) (model.ConversationDirect, error)
+	ListByUser(ctx context.Context, userID int64) ([]model.ConversationDirect, error)
 }
 
 type ConversationGroupRepository interface {
-	Create(ctx context.Context, row *model.GroupConversation) (model.GroupConversation, error)
-	Get(ctx context.Context, conversationID int64) (model.GroupConversation, error)
+	Create(ctx context.Context, row *model.ConversationGroup) (model.ConversationGroup, error)
+	Get(ctx context.Context, conversationID int64) (model.ConversationGroup, error)
 	UpdateName(ctx context.Context, conversationID int64, name string) error
 	UpdateDescription(ctx context.Context, conversationID int64, description *string) error
 	UpdateAvatar(ctx context.Context, conversationID int64, avatarFileID *int64) error
 	UpdateViewHistory(ctx context.Context, conversationID int64, viewHistory bool) error
-	SearchByName(ctx context.Context, query string, limit int) ([]model.GroupConversation, error)
+	SearchByName(ctx context.Context, query string, limit int) ([]model.ConversationGroup, error)
 }
 
 type ConversationRepository struct {
@@ -122,18 +122,18 @@ type MemberCoreRepository interface {
 }
 
 type MemberDirectRepository interface {
-	Create(ctx context.Context, row *model.DirectMember) (model.DirectMember, error)
-	Get(ctx context.Context, memberID int64) (model.DirectMember, error)
-	ListByMemberIDs(ctx context.Context, memberIDs []int64) ([]model.DirectMember, error)
+	Create(ctx context.Context, row *model.MemberDirect) (model.MemberDirect, error)
+	Get(ctx context.Context, memberID int64) (model.MemberDirect, error)
+	ListByMemberIDs(ctx context.Context, memberIDs []int64) ([]model.MemberDirect, error)
 	SetClosed(ctx context.Context, memberID int64, closed bool) error
 	SetMuted(ctx context.Context, memberID int64, muted bool) error
 }
 
 type MemberGroupRepository interface {
-	Create(ctx context.Context, row *model.GroupMember) (model.GroupMember, error)
-	CreateMany(ctx context.Context, rows []model.GroupMember) ([]model.GroupMember, error)
-	Get(ctx context.Context, memberID int64) (model.GroupMember, error)
-	ListByMemberIDs(ctx context.Context, memberIDs []int64) ([]model.GroupMember, error)
+	Create(ctx context.Context, row *model.MemberGroup) (model.MemberGroup, error)
+	CreateMany(ctx context.Context, rows []model.MemberGroup) ([]model.MemberGroup, error)
+	Get(ctx context.Context, memberID int64) (model.MemberGroup, error)
+	ListByMemberIDs(ctx context.Context, memberIDs []int64) ([]model.MemberGroup, error)
 	SetRole(ctx context.Context, memberID int64, role string) error
 	SetNotification(ctx context.Context, memberID int64, level string) error
 	SetNotificationsMutedUntil(ctx context.Context, memberID int64, until *int64) error
@@ -164,16 +164,16 @@ type MessageCoreRepository interface {
 }
 
 type MessageTextRepository interface {
-	Create(ctx context.Context, row *model.TextMessage) (model.TextMessage, error)
-	Get(ctx context.Context, messageID int64) (model.TextMessage, error)
-	GetByMessageIDs(ctx context.Context, messageIDs []int64) ([]model.TextMessage, error)
+	Create(ctx context.Context, row *model.MessageText) (model.MessageText, error)
+	Get(ctx context.Context, messageID int64) (model.MessageText, error)
+	GetByMessageIDs(ctx context.Context, messageIDs []int64) ([]model.MessageText, error)
 	Update(ctx context.Context, messageID int64, content *string, editedAt int64) error
 }
 
 type MessageSystemRepository interface {
-	Create(ctx context.Context, row *model.SystemMessage) (model.SystemMessage, error)
-	Get(ctx context.Context, messageID int64) (model.SystemMessage, error)
-	GetByMessageIDs(ctx context.Context, messageIDs []int64) ([]model.SystemMessage, error)
+	Create(ctx context.Context, row *model.MessageSystem) (model.MessageSystem, error)
+	Get(ctx context.Context, messageID int64) (model.MessageSystem, error)
+	GetByMessageIDs(ctx context.Context, messageIDs []int64) ([]model.MessageSystem, error)
 }
 
 type MessageRepository struct {
@@ -182,52 +182,52 @@ type MessageRepository struct {
 	System MessageSystemRepository
 }
 
-type AttachmentRepository interface {
-	Create(ctx context.Context, row *model.Attachment) (model.Attachment, error)
-	CreateMany(ctx context.Context, rows []model.Attachment) ([]model.Attachment, error)
-	ListByTextMessage(ctx context.Context, textMessageID int64) ([]model.Attachment, error)
-	ListByTextMessageIDs(ctx context.Context, textMessageIDs []int64) ([]model.Attachment, error)
-	ListByFile(ctx context.Context, fileID int64) ([]model.Attachment, error)
+type MessageTextAttachmentRepository interface {
+	Create(ctx context.Context, row *model.MessageTextAttachment) (model.MessageTextAttachment, error)
+	CreateMany(ctx context.Context, rows []model.MessageTextAttachment) ([]model.MessageTextAttachment, error)
+	ListByTextMessage(ctx context.Context, textMessageID int64) ([]model.MessageTextAttachment, error)
+	ListByTextMessageIDs(ctx context.Context, textMessageIDs []int64) ([]model.MessageTextAttachment, error)
+	ListByFile(ctx context.Context, fileID int64) ([]model.MessageTextAttachment, error)
 	Delete(ctx context.Context, textMessageID, fileID int64) error
 	DeleteByMessage(ctx context.Context, textMessageID int64) error
 }
 
-type ReactionRepository interface {
-	Create(ctx context.Context, row *model.Reaction) (model.Reaction, error)
-	Get(ctx context.Context, messageID, userID int64, emoji string) (model.Reaction, error)
-	ListByMessage(ctx context.Context, messageID int64) ([]model.Reaction, error)
-	ListByMessageIDs(ctx context.Context, messageIDs []int64) ([]model.Reaction, error)
+type MessageReactionRepository interface {
+	Create(ctx context.Context, row *model.MessageReaction) (model.MessageReaction, error)
+	Get(ctx context.Context, messageID, userID int64, emoji string) (model.MessageReaction, error)
+	ListByMessage(ctx context.Context, messageID int64) ([]model.MessageReaction, error)
+	ListByMessageIDs(ctx context.Context, messageIDs []int64) ([]model.MessageReaction, error)
 	Delete(ctx context.Context, messageID, userID int64, emoji string) error
 }
 
-type MentionRepository interface {
-	CreateMany(ctx context.Context, rows []model.MessageMention) ([]model.MessageMention, error)
-	ListByMessage(ctx context.Context, messageID int64) ([]model.MessageMention, error)
-	ListByMessageIDs(ctx context.Context, messageIDs []int64) ([]model.MessageMention, error)
-	ListByUser(ctx context.Context, userID, beforeMessageID int64, limit int) ([]model.MessageMention, error)
-	DeleteByMessage(ctx context.Context, messageID int64) error
+type MessageTextMentionRepository interface {
+	CreateMany(ctx context.Context, rows []model.MessageTextMention) ([]model.MessageTextMention, error)
+	ListByTextMessage(ctx context.Context, textMessageID int64) ([]model.MessageTextMention, error)
+	ListByTextMessageIDs(ctx context.Context, textMessageIDs []int64) ([]model.MessageTextMention, error)
+	ListByUser(ctx context.Context, userID, beforeTextMessageID int64, limit int) ([]model.MessageTextMention, error)
+	DeleteByMessage(ctx context.Context, textMessageID int64) error
 }
 
-type PinRepository interface {
-	Create(ctx context.Context, row *model.PinnedMessage) (model.PinnedMessage, error)
-	Get(ctx context.Context, conversationID, messageID int64) (model.PinnedMessage, error)
-	ListByConversation(ctx context.Context, conversationID int64) ([]model.PinnedMessage, error)
-	Delete(ctx context.Context, conversationID, messageID int64) error
+type MessageTextPinRepository interface {
+	Create(ctx context.Context, row *model.MessageTextPin) (model.MessageTextPin, error)
+	Get(ctx context.Context, conversationID, textMessageID int64) (model.MessageTextPin, error)
+	ListByConversation(ctx context.Context, conversationID int64) ([]model.MessageTextPin, error)
+	Delete(ctx context.Context, conversationID, textMessageID int64) error
 }
 
-type JoinRequestRepository interface {
-	Create(ctx context.Context, row *model.JoinRequest) (model.JoinRequest, error)
-	GetByID(ctx context.Context, id int64) (model.JoinRequest, error)
-	GetPending(ctx context.Context, groupConversationID, userID int64) (model.JoinRequest, error)
-	ListPendingByGroup(ctx context.Context, groupConversationID int64) ([]model.JoinRequest, error)
-	ListByUser(ctx context.Context, userID int64) ([]model.JoinRequest, error)
+type ConversationGroupMembershipRequestRepository interface {
+	Create(ctx context.Context, row *model.ConversationGroupMembershipRequest) (model.ConversationGroupMembershipRequest, error)
+	GetByID(ctx context.Context, id int64) (model.ConversationGroupMembershipRequest, error)
+	GetPending(ctx context.Context, groupConversationID, userID int64) (model.ConversationGroupMembershipRequest, error)
+	ListPendingByGroup(ctx context.Context, groupConversationID int64) ([]model.ConversationGroupMembershipRequest, error)
+	ListByUser(ctx context.Context, userID int64) ([]model.ConversationGroupMembershipRequest, error)
 	UpdateStatus(ctx context.Context, id int64, status string, updatedAt int64) error
 }
 
-type InviteRepository interface {
-	Create(ctx context.Context, row *model.Invite) (model.Invite, error)
-	GetByCode(ctx context.Context, code string) (model.Invite, error)
-	ListByGroup(ctx context.Context, groupConversationID int64) ([]model.Invite, error)
+type ConversationGroupInviteRepository interface {
+	Create(ctx context.Context, row *model.ConversationGroupInvite) (model.ConversationGroupInvite, error)
+	GetByCode(ctx context.Context, code string) (model.ConversationGroupInvite, error)
+	ListByGroup(ctx context.Context, groupConversationID int64) ([]model.ConversationGroupInvite, error)
 	IncrementUse(ctx context.Context, code string) error
 	Revoke(ctx context.Context, code string, revokedAt int64) error
 	UpdateExpiresAt(ctx context.Context, code string, expiresAt *int64) error
@@ -237,20 +237,20 @@ type InviteRepository interface {
 }
 
 type Repository struct {
-	User         UserRepository
-	Auth         AuthRepository
-	Friendship   FriendshipRepository
-	Block        BlockRepository
-	File         FileRepository
-	Conversation ConversationRepository
-	Member       MemberRepository
-	Message      MessageRepository
-	Attachment   AttachmentRepository
-	Reaction     ReactionRepository
-	Mention      MentionRepository
-	Pin          PinRepository
-	JoinRequest  JoinRequestRepository
-	Invite       InviteRepository
+	User                               UserRepository
+	UserRefreshToken                   UserRefreshTokenRepository
+	UserFriendship                     UserFriendshipRepository
+	UserBlock                          UserBlockRepository
+	File                               FileRepository
+	Conversation                       ConversationRepository
+	Member                             MemberRepository
+	Message                            MessageRepository
+	MessageTextAttachment              MessageTextAttachmentRepository
+	MessageReaction                    MessageReactionRepository
+	MessageTextMention                 MessageTextMentionRepository
+	MessageTextPin                     MessageTextPinRepository
+	ConversationGroupMembershipRequest ConversationGroupMembershipRequestRepository
+	ConversationGroupInvite            ConversationGroupInviteRepository
 }
 
 type Utility struct {

@@ -1,23 +1,23 @@
 PRAGMA foreign_keys = OFF;
 
-DROP TABLE IF EXISTS join_requests;
-DROP TABLE IF EXISTS pinned_messages;
-DROP TABLE IF EXISTS message_mentions;
-DROP TABLE IF EXISTS reactions;
-DROP TABLE IF EXISTS attachments;
-DROP TABLE IF EXISTS invites;
-DROP TABLE IF EXISTS group_members;
-DROP TABLE IF EXISTS direct_members;
+DROP TABLE IF EXISTS conversation_group_membership_requests;
+DROP TABLE IF EXISTS message_text_pins;
+DROP TABLE IF EXISTS message_text_mentions;
+DROP TABLE IF EXISTS message_reactions;
+DROP TABLE IF EXISTS message_text_attachments;
+DROP TABLE IF EXISTS conversation_group_invites;
+DROP TABLE IF EXISTS member_groups;
+DROP TABLE IF EXISTS member_directs;
 DROP TABLE IF EXISTS members;
-DROP TABLE IF EXISTS text_messages;
-DROP TABLE IF EXISTS system_messages;
+DROP TABLE IF EXISTS message_texts;
+DROP TABLE IF EXISTS message_systems;
 DROP TABLE IF EXISTS messages;
-DROP TABLE IF EXISTS group_conversations;
-DROP TABLE IF EXISTS direct_conversations;
+DROP TABLE IF EXISTS conversation_groups;
+DROP TABLE IF EXISTS conversation_directs;
 DROP TABLE IF EXISTS conversations;
-DROP TABLE IF EXISTS friendships;
-DROP TABLE IF EXISTS blocks;
-DROP TABLE IF EXISTS tokens;
+DROP TABLE IF EXISTS user_friendships;
+DROP TABLE IF EXISTS user_blocks;
+DROP TABLE IF EXISTS user_refresh_tokens;
 DROP TABLE IF EXISTS files;
 DROP TABLE IF EXISTS users;
 

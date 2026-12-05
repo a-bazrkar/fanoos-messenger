@@ -68,12 +68,12 @@ const (
 	LeftReasonBanned LeftReason = "banned"
 )
 
-type JoinRequestStatus string
+type ConversationGroupMembershipRequestStatus string
 
 const (
-	JoinRequestStatusPending  JoinRequestStatus = "pending"
-	JoinRequestStatusApproved JoinRequestStatus = "approved"
-	JoinRequestStatusRejected JoinRequestStatus = "rejected"
+	ConversationGroupMembershipRequestStatusPending  ConversationGroupMembershipRequestStatus = "pending"
+	ConversationGroupMembershipRequestStatusApproved ConversationGroupMembershipRequestStatus = "approved"
+	ConversationGroupMembershipRequestStatusRejected ConversationGroupMembershipRequestStatus = "rejected"
 )
 
 type MessageKind string

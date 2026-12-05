@@ -15,15 +15,15 @@ func NewConversationGroup(db *database.DB) *ConversationGroup {
 	return &ConversationGroup{db: db}
 }
 
-func (r *ConversationGroup) Create(ctx context.Context, row *model.GroupConversation) (model.GroupConversation, error) {
+func (r *ConversationGroup) Create(ctx context.Context, row *model.ConversationGroup) (model.ConversationGroup, error) {
 	return createOne(ctx, r.db, row)
 }
 
-func (r *ConversationGroup) Get(ctx context.Context, conversationID int64) (model.GroupConversation, error) {
-	var row model.GroupConversation
+func (r *ConversationGroup) Get(ctx context.Context, conversationID int64) (model.ConversationGroup, error) {
+	var row model.ConversationGroup
 	err := r.db.GORM(ctx).Where("conversation_id = ?", conversationID).First(&row).Error
 	if err != nil {
-		return model.GroupConversation{}, dbErr(ctx, err)
+		return model.ConversationGroup{}, dbErr(ctx, err)
 	}
 	return row, nil
 }
@@ -41,15 +41,15 @@ func (r *ConversationGroup) UpdateAvatar(ctx context.Context, conversationID int
 }
 
 func (r *ConversationGroup) UpdateViewHistory(ctx context.Context, conversationID int64, viewHistory bool) error {
-	return r.update(ctx, conversationID, map[string]any{"view_history": viewHistory})
+	return r.update(ctx, conversationID, map[string]any{"is_history_visible": viewHistory})
 }
 
-func (r *ConversationGroup) SearchByName(ctx context.Context, query string, limit int) ([]model.GroupConversation, error) {
+func (r *ConversationGroup) SearchByName(ctx context.Context, query string, limit int) ([]model.ConversationGroup, error) {
 	pattern, ok := likePrefix(query)
 	if !ok {
 		return nil, nil
 	}
-	var rows []model.GroupConversation
+	var rows []model.ConversationGroup
 	err := r.db.GORM(ctx).
 		Where("name LIKE ? ESCAPE '\\'", pattern).
 		Order("name").
@@ -59,6 +59,6 @@ func (r *ConversationGroup) SearchByName(ctx context.Context, query string, limi
 }
 
 func (r *ConversationGroup) update(ctx context.Context, conversationID int64, values map[string]any) error {
-	err := r.db.GORM(ctx).Model(&model.GroupConversation{}).Where("conversation_id = ?", conversationID).Updates(values).Error
+	err := r.db.GORM(ctx).Model(&model.ConversationGroup{}).Where("conversation_id = ?", conversationID).Updates(values).Error
 	return dbErr(ctx, err)
 }

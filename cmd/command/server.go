@@ -69,11 +69,11 @@ func (cmd *Server) main(ctx context.Context, cfg *config.Config) error {
 
 	// create service
 	svc := service.NewService(transactor, service.Repository{
-		User:       repository.NewUser(db),
-		Auth:       repository.NewAuth(db),
-		Friendship: repository.NewFriendship(db),
-		Block:      repository.NewBlock(db),
-		File:       repository.NewFile(db),
+		User:             repository.NewUser(db),
+		UserRefreshToken: repository.NewUserRefreshToken(db),
+		UserFriendship:   repository.NewUserFriendship(db),
+		UserBlock:        repository.NewUserBlock(db),
+		File:             repository.NewFile(db),
 		Conversation: service.ConversationRepository{
 			Core:   repository.NewConversation(db),
 			Direct: repository.NewConversationDirect(db),
@@ -89,12 +89,12 @@ func (cmd *Server) main(ctx context.Context, cfg *config.Config) error {
 			Text:   repository.NewMessageText(db),
 			System: repository.NewMessageSystem(db),
 		},
-		Attachment:  repository.NewAttachment(db),
-		Reaction:    repository.NewReaction(db),
-		Mention:     repository.NewMention(db),
-		Pin:         repository.NewPin(db),
-		JoinRequest: repository.NewJoinRequest(db),
-		Invite:      repository.NewInvite(db),
+		MessageTextAttachment:              repository.NewMessageTextAttachment(db),
+		MessageReaction:                    repository.NewMessageReaction(db),
+		MessageTextMention:                 repository.NewMessageTextMention(db),
+		MessageTextPin:                     repository.NewMessageTextPin(db),
+		ConversationGroupMembershipRequest: repository.NewConversationGroupMembershipRequest(db),
+		ConversationGroupInvite:            repository.NewConversationGroupInvite(db),
 	}, service.Utility{
 		HashID: hashid,
 		Clock:  clock,

@@ -14,28 +14,28 @@ type Member struct {
 	User                 *User         `gorm:"foreignKey:UserID"`
 	LastReadMessage      *Message      `gorm:"foreignKey:LastReadMessageID"`
 	ClearedBeforeMessage *Message      `gorm:"foreignKey:ClearedBeforeMessageID"`
-	Direct               *DirectMember `gorm:"foreignKey:MemberID"`
-	Group                *GroupMember  `gorm:"foreignKey:MemberID"`
+	Direct               *MemberDirect `gorm:"foreignKey:MemberID"`
+	Group                *MemberGroup  `gorm:"foreignKey:MemberID"`
 }
 
 func (Member) TableName() string {
 	return "members"
 }
 
-type DirectMember struct {
-	MemberID  int64 `gorm:"primaryKey"`
-	HasClosed bool
-	HasMuted  bool
+type MemberDirect struct {
+	MemberID int64 `gorm:"primaryKey"`
+	IsClosed bool
+	IsMuted  bool
 
 	// relations
 	Member *Member `gorm:"foreignKey:MemberID"`
 }
 
-func (DirectMember) TableName() string {
-	return "direct_members"
+func (MemberDirect) TableName() string {
+	return "member_directs"
 }
 
-type GroupMember struct {
+type MemberGroup struct {
 	MemberID                int64 `gorm:"primaryKey"`
 	Role                    string
 	NotificationLevel       string
@@ -43,13 +43,13 @@ type GroupMember struct {
 	JoinedAt                int64
 	LeftAt                  *int64
 	LeftReason              *string
-	IsMemberMuted           bool
-	MemberMutedUntil        *int64
+	IsSilenced              bool
+	SilencedUntil           *int64
 
 	// relations
 	Member *Member `gorm:"foreignKey:MemberID"`
 }
 
-func (GroupMember) TableName() string {
-	return "group_members"
+func (MemberGroup) TableName() string {
+	return "member_groups"
 }

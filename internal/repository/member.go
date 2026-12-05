@@ -94,9 +94,9 @@ func (r *Member) ListMutualGroupIDs(ctx context.Context, userID, otherID int64) 
 		FROM members AS m1
 		JOIN members AS m2
 		  ON m2.conversation_id = m1.conversation_id AND m2.user_id = ?
-		JOIN group_members AS g1
+		JOIN member_groups AS g1
 		  ON g1.member_id = m1.id AND g1.left_at IS NULL
-		JOIN group_members AS g2
+		JOIN member_groups AS g2
 		  ON g2.member_id = m2.id AND g2.left_at IS NULL
 		JOIN conversations AS c
 		  ON c.id = m1.conversation_id AND c.type = 'group' AND c.deleted_at IS NULL

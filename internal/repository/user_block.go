@@ -7,43 +7,43 @@ import (
 	"github.com/a-bazrkar/love-backend-go/internal/packages/database"
 )
 
-type Block struct {
+type UserBlock struct {
 	db *database.DB
 }
 
-func NewBlock(db *database.DB) *Block {
-	return &Block{db: db}
+func NewUserBlock(db *database.DB) *UserBlock {
+	return &UserBlock{db: db}
 }
 
-func (r *Block) Create(ctx context.Context, row *model.Block) (model.Block, error) {
+func (r *UserBlock) Create(ctx context.Context, row *model.UserBlock) (model.UserBlock, error) {
 	return createOne(ctx, r.db, row)
 }
 
-func (r *Block) Get(ctx context.Context, blockerID, blockedID int64) (model.Block, error) {
-	var row model.Block
+func (r *UserBlock) Get(ctx context.Context, blockerID, blockedID int64) (model.UserBlock, error) {
+	var row model.UserBlock
 	err := r.db.GORM(ctx).
 		Where("blocker_id = ? AND blocked_id = ?", blockerID, blockedID).
 		First(&row).Error
 	if err != nil {
-		return model.Block{}, dbErr(ctx, err)
+		return model.UserBlock{}, dbErr(ctx, err)
 	}
 	return row, nil
 }
 
-func (r *Block) ListByBlocker(ctx context.Context, blockerID int64) ([]model.Block, error) {
-	var rows []model.Block
+func (r *UserBlock) ListByBlocker(ctx context.Context, blockerID int64) ([]model.UserBlock, error) {
+	var rows []model.UserBlock
 	err := r.db.GORM(ctx).Where("blocker_id = ?", blockerID).Order("blocked_at DESC").Find(&rows).Error
 	return rows, dbErr(ctx, err)
 }
 
-func (r *Block) ListByBlocked(ctx context.Context, blockedID int64) ([]model.Block, error) {
-	var rows []model.Block
+func (r *UserBlock) ListByBlocked(ctx context.Context, blockedID int64) ([]model.UserBlock, error) {
+	var rows []model.UserBlock
 	err := r.db.GORM(ctx).Where("blocked_id = ?", blockedID).Find(&rows).Error
 	return rows, dbErr(ctx, err)
 }
 
-func (r *Block) ListBetween(ctx context.Context, userID, otherID int64) ([]model.Block, error) {
-	var rows []model.Block
+func (r *UserBlock) ListBetween(ctx context.Context, userID, otherID int64) ([]model.UserBlock, error) {
+	var rows []model.UserBlock
 	err := r.db.GORM(ctx).
 		Where(
 			"(blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?)",
@@ -53,16 +53,16 @@ func (r *Block) ListBetween(ctx context.Context, userID, otherID int64) ([]model
 	return rows, dbErr(ctx, err)
 }
 
-func (r *Block) Delete(ctx context.Context, blockerID, blockedID int64) error {
+func (r *UserBlock) Delete(ctx context.Context, blockerID, blockedID int64) error {
 	err := r.db.GORM(ctx).
 		Where("blocker_id = ? AND blocked_id = ?", blockerID, blockedID).
-		Delete(&model.Block{}).Error
+		Delete(&model.UserBlock{}).Error
 	return dbErr(ctx, err)
 }
 
-func (r *Block) DeleteAllByUser(ctx context.Context, userID int64) error {
+func (r *UserBlock) DeleteAllByUser(ctx context.Context, userID int64) error {
 	err := r.db.GORM(ctx).
 		Where("blocker_id = ? OR blocked_id = ?", userID, userID).
-		Delete(&model.Block{}).Error
+		Delete(&model.UserBlock{}).Error
 	return dbErr(ctx, err)
 }

@@ -92,29 +92,29 @@ func TestSchemaRoundTrip(t *testing.T) {
 	}
 	pat = &createdPat
 
-	friendships := NewFriendship(db)
-	if _, err := friendships.Create(ctx, &model.Friendship{
+	user_friendships := NewUserFriendship(db)
+	if _, err := user_friendships.Create(ctx, &model.UserFriendship{
 		RequesterID: user.ID, AddresseeID: other.ID,
 		Status: string(constant.FriendStatusPending), CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := friendships.GetPair(ctx, other.ID, user.ID); err != nil {
+	if _, err := user_friendships.GetPair(ctx, other.ID, user.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := friendships.Create(ctx, &model.Friendship{
+	if _, err := user_friendships.Create(ctx, &model.UserFriendship{
 		RequesterID: user.ID, AddresseeID: pat.ID,
 		Status: string(constant.FriendStatusAccepted), CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := friendships.Create(ctx, &model.Friendship{
+	if _, err := user_friendships.Create(ctx, &model.UserFriendship{
 		RequesterID: other.ID, AddresseeID: pat.ID,
 		Status: string(constant.FriendStatusAccepted), CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
 		t.Fatal(err)
 	}
-	mutual, err := friendships.ListMutualFriendIDs(ctx, user.ID, other.ID)
+	mutual, err := user_friendships.ListMutualFriendIDs(ctx, user.ID, other.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,8 +122,8 @@ func TestSchemaRoundTrip(t *testing.T) {
 		t.Fatalf("mutual friends = %v", mutual)
 	}
 
-	blocks := NewBlock(db)
-	if _, err := blocks.Create(ctx, &model.Block{BlockerID: user.ID, BlockedID: other.ID, BlockedAt: now}); err != nil {
+	blocks := NewUserBlock(db)
+	if _, err := blocks.Create(ctx, &model.UserBlock{BlockerID: user.ID, BlockedID: other.ID, BlockedAt: now}); err != nil {
 		t.Fatal(err)
 	}
 	if err := blocks.DeleteAllByUser(ctx, user.ID); err != nil {
@@ -168,7 +168,7 @@ func TestSchemaRoundTrip(t *testing.T) {
 	if a > b {
 		a, b = b, a
 	}
-	if _, err := directConvos.Create(ctx, &model.DirectConversation{ConversationID: direct.ID, UserAID: a, UserBID: b}); err != nil {
+	if _, err := directConvos.Create(ctx, &model.ConversationDirect{ConversationID: direct.ID, UserAID: a, UserBID: b}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := directConvos.GetByUsers(ctx, other.ID, user.ID); err != nil {
@@ -180,7 +180,7 @@ func TestSchemaRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	name := "room"
-	if _, err := groupConvos.Create(ctx, &model.GroupConversation{ConversationID: group.ID, Name: name}); err != nil {
+	if _, err := groupConvos.Create(ctx, &model.ConversationGroup{ConversationID: group.ID, Name: name}); err != nil {
 		t.Fatal(err)
 	}
 	desc := "hello"
@@ -202,7 +202,7 @@ func TestSchemaRoundTrip(t *testing.T) {
 	if _, err := members.Create(ctx, member); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := directMembers.Create(ctx, &model.DirectMember{MemberID: member.ID}); err != nil {
+	if _, err := directMembers.Create(ctx, &model.MemberDirect{MemberID: member.ID}); err != nil {
 		t.Fatal(err)
 	}
 	if err := directMembers.SetClosed(ctx, member.ID, true); err != nil {
@@ -212,15 +212,15 @@ func TestSchemaRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !gotDirect.HasClosed {
-		t.Fatal("has_closed was not stored")
+	if !gotDirect.IsClosed {
+		t.Fatal("is_closed was not stored")
 	}
 
 	groupMember := &model.Member{ConversationID: group.ID, UserID: user.ID, LastReadAt: now, UpdatedAt: now}
 	if _, err := members.Create(ctx, groupMember); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := groupMembers.Create(ctx, &model.GroupMember{
+	if _, err := groupMembers.Create(ctx, &model.MemberGroup{
 		MemberID: groupMember.ID, Role: string(constant.MemberRoleOwner),
 		NotificationLevel: string(constant.NotificationLevelAll), JoinedAt: now,
 	}); err != nil {
@@ -262,7 +262,7 @@ func TestSchemaRoundTrip(t *testing.T) {
 		t.Fatalf("messages by sender = %+v, %v", sent, err)
 	}
 	content := "hi"
-	if _, err := textMessages.Create(ctx, &model.TextMessage{MessageID: msg.ID, Content: &content}); err != nil {
+	if _, err := textMessages.Create(ctx, &model.MessageText{MessageID: msg.ID, Content: &content}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := messages.GetByIdempotencyKey(ctx, user.ID, key); err != nil {
@@ -287,58 +287,58 @@ func TestSchemaRoundTrip(t *testing.T) {
 	if _, err := messages.Create(ctx, sys); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := systemMessages.Create(ctx, &model.SystemMessage{MessageID: sys.ID, Event: "member.joined"}); err != nil {
+	if _, err := systemMessages.Create(ctx, &model.MessageSystem{MessageID: sys.ID, Event: "member.joined"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := systemMessages.Get(ctx, sys.ID); err != nil {
 		t.Fatal(err)
 	}
 
-	if _, err := NewAttachment(db).Create(ctx, &model.Attachment{TextMessageID: msg.ID, FileID: file.ID, Position: 0}); err != nil {
+	if _, err := NewMessageTextAttachment(db).Create(ctx, &model.MessageTextAttachment{MessageTextID: msg.ID, FileID: file.ID, Position: 0}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := NewReaction(db).Create(ctx, &model.Reaction{MessageID: msg.ID, UserID: user.ID, Emoji: "👍", CreatedAt: now}); err != nil {
+	if _, err := NewMessageReaction(db).Create(ctx, &model.MessageReaction{MessageID: msg.ID, UserID: user.ID, Emoji: "👍", CreatedAt: now}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := NewInvite(db).Create(ctx, &model.Invite{
-		Code: "abc", GroupConversationID: group.ID, CreatedBy: user.ID, UseCount: 0, CreatedAt: now,
+	if _, err := NewConversationGroupInvite(db).Create(ctx, &model.ConversationGroupInvite{
+		Code: "abc", ConversationGroupID: group.ID, CreatedBy: user.ID, UseCount: 0, CreatedAt: now,
 	}); err != nil {
 		t.Fatal(err)
 	}
 
-	mentions, err := NewMention(db).CreateMany(ctx, []model.MessageMention{{MessageID: msg.ID, UserID: other.ID}})
+	mentions, err := NewMessageTextMention(db).CreateMany(ctx, []model.MessageTextMention{{MessageTextID: msg.ID, UserID: other.ID}})
 	if err != nil || len(mentions) != 1 {
 		t.Fatalf("mentions = %+v, %v", mentions, err)
 	}
-	pin, err := NewPin(db).Create(ctx, &model.PinnedMessage{
-		ConversationID: direct.ID, MessageID: msg.ID, PinnedBy: user.ID, PinnedAt: now,
+	pin, err := NewMessageTextPin(db).Create(ctx, &model.MessageTextPin{
+		ConversationID: direct.ID, MessageTextID: msg.ID, PinnedBy: user.ID, PinnedAt: now,
 	})
-	if err != nil || pin.MessageID != msg.ID {
+	if err != nil || pin.MessageTextID != msg.ID {
 		t.Fatalf("pin = %+v, %v", pin, err)
 	}
 
-	joinRequests := NewJoinRequest(db)
-	request, err := joinRequests.Create(ctx, &model.JoinRequest{
-		GroupConversationID: group.ID, UserID: pat.ID,
-		Status:    string(constant.JoinRequestStatusPending),
+	membershipRequests := NewConversationGroupMembershipRequest(db)
+	request, err := membershipRequests.Create(ctx, &model.ConversationGroupMembershipRequest{
+		ConversationGroupID: group.ID, UserID: pat.ID,
+		Status:    string(constant.ConversationGroupMembershipRequestStatusPending),
 		CreatedAt: now, UpdatedAt: now,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := joinRequests.UpdateStatus(ctx, request.ID, string(constant.JoinRequestStatusApproved), now+1); err != nil {
+	if err := membershipRequests.UpdateStatus(ctx, request.ID, string(constant.ConversationGroupMembershipRequestStatusApproved), now+1); err != nil {
 		t.Fatal(err)
 	}
-	approved, err := joinRequests.GetByID(ctx, request.ID)
-	if err != nil || approved.Status != string(constant.JoinRequestStatusApproved) {
-		t.Fatalf("join request = %+v, %v", approved, err)
+	approved, err := membershipRequests.GetByID(ctx, request.ID)
+	if err != nil || approved.Status != string(constant.ConversationGroupMembershipRequestStatusApproved) {
+		t.Fatalf("membership request = %+v, %v", approved, err)
 	}
 
 	shared := &model.Conversation{Type: string(constant.ConversationTypeGroup), CreatedBy: user.ID, CreatedAt: now, UpdatedAt: now}
 	if _, err := convos.Create(ctx, shared); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := groupConvos.Create(ctx, &model.GroupConversation{ConversationID: shared.ID, Name: "shared"}); err != nil {
+	if _, err := groupConvos.Create(ctx, &model.ConversationGroup{ConversationID: shared.ID, Name: "shared"}); err != nil {
 		t.Fatal(err)
 	}
 	sharedUser, err := members.Create(ctx, &model.Member{ConversationID: shared.ID, UserID: user.ID, LastReadAt: now, UpdatedAt: now})
@@ -349,7 +349,7 @@ func TestSchemaRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := groupMembers.CreateMany(ctx, []model.GroupMember{
+	if _, err := groupMembers.CreateMany(ctx, []model.MemberGroup{
 		{MemberID: sharedUser.ID, Role: string(constant.MemberRoleOwner), NotificationLevel: string(constant.NotificationLevelAll), JoinedAt: now},
 		{MemberID: sharedOther.ID, Role: string(constant.MemberRoleMember), NotificationLevel: string(constant.NotificationLevelAll), JoinedAt: now},
 	}); err != nil {
@@ -360,19 +360,19 @@ func TestSchemaRoundTrip(t *testing.T) {
 		t.Fatalf("mutual groups = %v, %v", sharedIDs, err)
 	}
 
-	active, err := NewAuth(db).ListActive(ctx, now, 10)
+	active, err := NewUserRefreshToken(db).ListActive(ctx, now, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(active) != 0 {
 		t.Fatalf("active tokens = %d", len(active))
 	}
-	if _, err := NewAuth(db).Create(ctx, &model.Token{
+	if _, err := NewUserRefreshToken(db).Create(ctx, &model.UserRefreshToken{
 		UserID: user.ID, TokenHash: "hash", CreatedAt: now, ExpiresAt: now + 1,
 	}); err != nil {
 		t.Fatal(err)
 	}
-	active, err = NewAuth(db).ListActive(ctx, now, 10)
+	active, err = NewUserRefreshToken(db).ListActive(ctx, now, 10)
 	if err != nil || len(active) != 1 {
 		t.Fatalf("active tokens = %+v, %v", active, err)
 	}

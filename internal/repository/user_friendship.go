@@ -8,29 +8,29 @@ import (
 	"github.com/a-bazrkar/love-backend-go/internal/packages/database"
 )
 
-type Friendship struct {
+type UserFriendship struct {
 	db *database.DB
 }
 
-func NewFriendship(db *database.DB) *Friendship {
-	return &Friendship{db: db}
+func NewUserFriendship(db *database.DB) *UserFriendship {
+	return &UserFriendship{db: db}
 }
 
-func (r *Friendship) Create(ctx context.Context, row *model.Friendship) (model.Friendship, error) {
+func (r *UserFriendship) Create(ctx context.Context, row *model.UserFriendship) (model.UserFriendship, error) {
 	return createOne(ctx, r.db, row)
 }
 
-func (r *Friendship) GetByID(ctx context.Context, id int64) (model.Friendship, error) {
-	var row model.Friendship
+func (r *UserFriendship) GetByID(ctx context.Context, id int64) (model.UserFriendship, error) {
+	var row model.UserFriendship
 	err := r.db.GORM(ctx).Where("id = ?", id).First(&row).Error
 	if err != nil {
-		return model.Friendship{}, dbErr(ctx, err)
+		return model.UserFriendship{}, dbErr(ctx, err)
 	}
 	return row, nil
 }
 
-func (r *Friendship) GetPair(ctx context.Context, userID, otherID int64) (model.Friendship, error) {
-	var row model.Friendship
+func (r *UserFriendship) GetPair(ctx context.Context, userID, otherID int64) (model.UserFriendship, error) {
+	var row model.UserFriendship
 	err := r.db.GORM(ctx).
 		Where(
 			"(requester_id = ? AND addressee_id = ?) OR (requester_id = ? AND addressee_id = ?)",
@@ -38,13 +38,13 @@ func (r *Friendship) GetPair(ctx context.Context, userID, otherID int64) (model.
 		).
 		First(&row).Error
 	if err != nil {
-		return model.Friendship{}, dbErr(ctx, err)
+		return model.UserFriendship{}, dbErr(ctx, err)
 	}
 	return row, nil
 }
 
-func (r *Friendship) ListByUser(ctx context.Context, userID int64) ([]model.Friendship, error) {
-	var rows []model.Friendship
+func (r *UserFriendship) ListByUser(ctx context.Context, userID int64) ([]model.UserFriendship, error) {
+	var rows []model.UserFriendship
 	err := r.db.GORM(ctx).
 		Where("requester_id = ? OR addressee_id = ?", userID, userID).
 		Order("updated_at DESC, id DESC").
@@ -52,8 +52,8 @@ func (r *Friendship) ListByUser(ctx context.Context, userID int64) ([]model.Frie
 	return rows, dbErr(ctx, err)
 }
 
-func (r *Friendship) Accept(ctx context.Context, requesterID, addresseeID, updatedAt int64) error {
-	err := r.db.GORM(ctx).Model(&model.Friendship{}).
+func (r *UserFriendship) Accept(ctx context.Context, requesterID, addresseeID, updatedAt int64) error {
+	err := r.db.GORM(ctx).Model(&model.UserFriendship{}).
 		Where("requester_id = ? AND addressee_id = ?", requesterID, addresseeID).
 		Updates(map[string]any{
 			"status":     string(constant.FriendStatusAccepted),
@@ -62,17 +62,17 @@ func (r *Friendship) Accept(ctx context.Context, requesterID, addresseeID, updat
 	return dbErr(ctx, err)
 }
 
-func (r *Friendship) DeletePair(ctx context.Context, userID, otherID int64) error {
+func (r *UserFriendship) DeletePair(ctx context.Context, userID, otherID int64) error {
 	err := r.db.GORM(ctx).
 		Where(
 			"(requester_id = ? AND addressee_id = ?) OR (requester_id = ? AND addressee_id = ?)",
 			userID, otherID, otherID, userID,
 		).
-		Delete(&model.Friendship{}).Error
+		Delete(&model.UserFriendship{}).Error
 	return dbErr(ctx, err)
 }
 
-func (r *Friendship) ListMutualFriendIDs(ctx context.Context, userID, otherID int64) ([]int64, error) {
+func (r *UserFriendship) ListMutualFriendIDs(ctx context.Context, userID, otherID int64) ([]int64, error) {
 	if userID == otherID {
 		return nil, nil
 	}
@@ -81,12 +81,12 @@ func (r *Friendship) ListMutualFriendIDs(ctx context.Context, userID, otherID in
 		SELECT a.friend_id
 		FROM (
 			SELECT CASE WHEN requester_id = ? THEN addressee_id ELSE requester_id END AS friend_id
-			FROM friendships
+			FROM user_friendships
 			WHERE status = 'accepted' AND (requester_id = ? OR addressee_id = ?)
 		) AS a
 		INNER JOIN (
 			SELECT CASE WHEN requester_id = ? THEN addressee_id ELSE requester_id END AS friend_id
-			FROM friendships
+			FROM user_friendships
 			WHERE status = 'accepted' AND (requester_id = ? OR addressee_id = ?)
 		) AS b ON b.friend_id = a.friend_id
 		ORDER BY a.friend_id
