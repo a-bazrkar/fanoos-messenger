@@ -1,5 +1,8 @@
 PRAGMA foreign_keys = OFF;
 
+DROP TABLE IF EXISTS join_requests;
+DROP TABLE IF EXISTS pinned_messages;
+DROP TABLE IF EXISTS message_mentions;
 DROP TABLE IF EXISTS reactions;
 DROP TABLE IF EXISTS attachments;
 DROP TABLE IF EXISTS invites;

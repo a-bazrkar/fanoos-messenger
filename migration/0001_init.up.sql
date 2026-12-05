@@ -12,6 +12,7 @@ CREATE TABLE users (
     display_name         TEXT NOT NULL,
     avatar_file_id       INTEGER REFERENCES files(id),
     status               TEXT NOT NULL DEFAULT 'online' CHECK (status IN ('online', 'dnd', 'offline')),
+    last_seen_at         INTEGER,
 
     -- common
     created_at           INTEGER NOT NULL,
@@ -40,6 +41,7 @@ CREATE TABLE tokens (
 
 CREATE INDEX tokens_user_idx    ON tokens (user_id);
 CREATE INDEX tokens_expires_idx ON tokens (expires_at);
+CREATE INDEX tokens_active_idx  ON tokens (expires_at, id) WHERE revoked_at IS NULL;
 
 
 -- ---------------------------- FRIENDSHIPS --------------------------------
@@ -104,6 +106,7 @@ CREATE TABLE files (
 ) STRICT;
 
 CREATE INDEX files_pending_idx ON files (created_at) WHERE status = 'pending';
+CREATE INDEX files_uploader_idx ON files (uploader_id, id);
 
 
 -- ---------------------------- CONVERSATIONS --------------------------------
@@ -152,6 +155,7 @@ CREATE TABLE group_conversations (
 
 CREATE INDEX group_conversations_avatar_idx
     ON group_conversations (avatar_file_id) WHERE avatar_file_id IS NOT NULL;
+CREATE INDEX group_conversations_name_idx ON group_conversations (name);
 
 
 -- ---------------------------- MEMBERS -------------------------------------
@@ -223,6 +227,7 @@ CREATE INDEX messages_conv_updated_idx
     ON messages (conversation_id, updated_at, id);
 CREATE UNIQUE INDEX messages_idempotency_uq
     ON messages (sender_id, idempotency_key) WHERE idempotency_key IS NOT NULL;
+CREATE INDEX messages_sender_idx ON messages (sender_id, id);
 
 
 -- ---------------------------- TEXT MESSAGES -------------------------------
@@ -292,3 +297,43 @@ CREATE TABLE invites (
 ) STRICT, WITHOUT ROWID;
 
 CREATE INDEX invites_group_conversation_idx ON invites (group_conversation_id);
+
+
+-- ---------------------------- MESSAGE MENTIONS ----------------------------
+
+CREATE TABLE message_mentions (
+    message_id INTEGER NOT NULL REFERENCES text_messages(message_id),
+    user_id    INTEGER NOT NULL REFERENCES users(id),
+    PRIMARY KEY (message_id, user_id)
+) STRICT, WITHOUT ROWID;
+
+CREATE INDEX message_mentions_user_idx ON message_mentions (user_id, message_id);
+
+
+-- ---------------------------- PINNED MESSAGES -----------------------------
+
+CREATE TABLE pinned_messages (
+    conversation_id INTEGER NOT NULL REFERENCES conversations(id),
+    message_id      INTEGER NOT NULL REFERENCES messages(id),
+    pinned_by       INTEGER NOT NULL REFERENCES users(id),
+    pinned_at       INTEGER NOT NULL,
+    PRIMARY KEY (conversation_id, message_id)
+) STRICT, WITHOUT ROWID;
+
+CREATE INDEX pinned_messages_message_idx ON pinned_messages (message_id);
+
+
+-- ---------------------------- JOIN REQUESTS -------------------------------
+
+CREATE TABLE join_requests (
+    id                    INTEGER PRIMARY KEY AUTOINCREMENT,
+    group_conversation_id INTEGER NOT NULL REFERENCES group_conversations(conversation_id),
+    user_id               INTEGER NOT NULL REFERENCES users(id),
+    status                TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'rejected')),
+    created_at            INTEGER NOT NULL,
+    updated_at            INTEGER NOT NULL
+) STRICT;
+
+CREATE UNIQUE INDEX join_requests_pending_uq ON join_requests (group_conversation_id, user_id) WHERE status = 'pending';
+CREATE INDEX join_requests_group_conversation_idx ON join_requests (group_conversation_id, status);
+CREATE INDEX join_requests_user_idx ON join_requests (user_id, status);

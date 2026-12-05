@@ -162,6 +162,12 @@ const (
 
 	DatabaseConnectionFailedCode errcore.Code = 10142
 	DatabaseConnectionFailedKey  errcore.Key  = "database.connection_failed"
+
+	DatabaseNotFoundCode errcore.Code = 10144
+	DatabaseNotFoundKey  errcore.Key  = "database.not_found"
+
+	DatabaseConflictCode errcore.Code = 10145
+	DatabaseConflictKey  errcore.Key  = "database.conflict"
 )
 
 // External codes

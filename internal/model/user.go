@@ -8,6 +8,7 @@ type User struct {
 	DisplayName  string
 	AvatarFileID *int64
 	Status       string
+	LastSeenAt   *int64
 	CreatedAt    int64
 	UpdatedAt    int64
 	DeletedAt    *int64

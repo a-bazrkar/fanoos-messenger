@@ -118,22 +118,22 @@ if errors.Is(err, errcore.New(nil, errs.UserNotFoundKey)) {
 
 ## 3. Repository
 
-A repository returns the driver error wrapped with the database key. It does not turn "record not found" into `user.not_found`. That decision is the service's, because the same query can mean a missing user in one call and a missing token in another.
+A repository returns a storage error. A missing row is `database.not_found`. A unique or primary-key violation is `database.conflict`. Any other driver failure is `database.query_failed`. It does not turn "record not found" into `user.not_found`. That decision is the service's, because the same query can mean a missing user in one call and a missing token in another.
 
-`GetByID` today returns the GORM error directly. This is the shape it should have:
+`GetByID` goes through `dbErr`:
 
 ```go
 func (r *User) GetByID(ctx context.Context, id int64) (model.User, error) {
     var row model.User
     err := r.db.GORM(ctx).Where("id = ?", id).First(&row).Error
     if err != nil {
-        return model.User{}, errcore.Wrap(ctx, errs.DatabaseQueryFailedKey, err)
+        return model.User{}, dbErr(ctx, err)
     }
     return row, nil
 }
 ```
 
-`Wrap` keeps the GORM error on the unwrap chain, so `errors.Is(err, gorm.ErrRecordNotFound)` still works in the service. The client message, if this error is returned unchanged, is "A database operation failed", not the SQL text. The SQL text is on the log line.
+`dbErr` wraps `gorm.ErrRecordNotFound` as `database.not_found` and keeps the driver error on the unwrap chain. The client message, if this error is returned unchanged, is "The requested record was not found", not the SQL text. The SQL text is on the log line. A list that matches nothing is an empty slice, not `database.not_found`.
 
 The repository does not call `c.JSON`, `Classify`, or `Log`.
 
@@ -157,7 +157,7 @@ func (s *Service) GetUser(ctx context.Context, publicID string) (model.User, err
         }
         return user, nil
     }
-    if errors.Is(err, gorm.ErrRecordNotFound) {
+    if errors.Is(err, errcore.New(nil, errs.DatabaseNotFoundKey)) {
         return model.User{}, errcore.New(ctx, errs.UserNotFoundKey)
     }
     return model.User{}, err
