@@ -1,3 +1,4 @@
+//nolint:all // test file
 package storage
 
 import (

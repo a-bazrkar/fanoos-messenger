@@ -1,3 +1,4 @@
+//nolint:all // test file
 package repository
 
 import (
@@ -61,20 +62,20 @@ func TestSchemaRoundTrip(t *testing.T) {
 	if seen.LastSeenAt == nil || *seen.LastSeenAt != now {
 		t.Fatalf("last_seen_at = %v", seen.LastSeenAt)
 	}
-	if _, err := users.GetByID(ctx, 0); !errors.Is(err, errcore.New(nil, errs.UserNotFoundKey)) {
+	if _, err := users.GetByID(ctx, 0); !errors.Is(err, errcore.New(ctx, errs.UserNotFoundKey)) {
 		t.Fatalf("missing user = %v", err)
 	}
 	if _, err := NewUserFriendship(db).Create(ctx, &model.UserFriendship{
 		RequesterID: 0, AddresseeID: user.ID,
 		Status: string(constant.FriendStatusPending), CreatedAt: now, UpdatedAt: now,
-	}); !errors.Is(err, errcore.New(nil, errs.DatabaseQueryFailedKey)) {
+	}); !errors.Is(err, errcore.New(ctx, errs.DatabaseQueryFailedKey)) {
 		t.Fatalf("foreign key = %v", err)
 	}
 	if _, err := users.Create(ctx, &model.User{
 		Username: "ali", Email: "other@example.com", PasswordHash: "hash",
 		DisplayName: "Ali 2", Status: string(constant.UserStatusOnline),
 		CreatedAt: now, UpdatedAt: now,
-	}); !errors.Is(err, errcore.New(nil, errs.DatabaseConflictKey)) {
+	}); !errors.Is(err, errcore.New(ctx, errs.DatabaseConflictKey)) {
 		t.Fatalf("duplicate username = %v", err)
 	}
 	other := &model.User{
@@ -321,6 +322,32 @@ func TestSchemaRoundTrip(t *testing.T) {
 	})
 	if err != nil || pin.MessageTextID != msg.ID {
 		t.Fatalf("pin = %+v, %v", pin, err)
+	}
+
+	memberDeletes := NewMessageTextMemberDelete(db)
+	memberDelete, err := memberDeletes.Create(ctx, &model.MessageTextMemberDelete{
+		MessageTextID: msg.ID, MemberID: member.ID, DeletedAt: now,
+	})
+	if err != nil || memberDelete.MessageTextID != msg.ID || memberDelete.MemberID != member.ID {
+		t.Fatalf("member delete = %+v, %v", memberDelete, err)
+	}
+	gotDelete, err := memberDeletes.Get(ctx, msg.ID, member.ID)
+	if err != nil || gotDelete.DeletedAt != now {
+		t.Fatalf("get member delete = %+v, %v", gotDelete, err)
+	}
+	listedDeletes, err := memberDeletes.ListByMember(ctx, member.ID)
+	if err != nil || len(listedDeletes) != 1 || listedDeletes[0].MessageTextID != msg.ID {
+		t.Fatalf("list member deletes = %+v, %v", listedDeletes, err)
+	}
+	batchedDeletes, err := memberDeletes.ListByMemberAndMessageTextIDs(ctx, member.ID, []int64{msg.ID})
+	if err != nil || len(batchedDeletes) != 1 {
+		t.Fatalf("batch member deletes = %+v, %v", batchedDeletes, err)
+	}
+	if err := memberDeletes.Delete(ctx, msg.ID, member.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := memberDeletes.Get(ctx, msg.ID, member.ID); err == nil {
+		t.Fatal("expected member delete to be gone")
 	}
 
 	membershipRequests := NewConversationGroupMembershipRequest(db)

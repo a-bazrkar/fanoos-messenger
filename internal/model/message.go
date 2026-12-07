@@ -82,6 +82,20 @@ func (MessageTextPin) TableName() string {
 	return "message_text_pins"
 }
 
+type MessageTextMemberDelete struct {
+	MessageTextID int64 `gorm:"primaryKey"`
+	MemberID      int64 `gorm:"primaryKey"`
+	DeletedAt     int64
+
+	// relations
+	MessageText *MessageText `gorm:"foreignKey:MessageTextID"`
+	Member      *Member      `gorm:"foreignKey:MemberID"`
+}
+
+func (MessageTextMemberDelete) TableName() string {
+	return "message_text_member_deletes"
+}
+
 type MessageSystem struct {
 	MessageID int64 `gorm:"primaryKey"`
 	Event     string

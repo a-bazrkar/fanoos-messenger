@@ -192,6 +192,15 @@ type MessageTextPinRepository interface {
 	Delete(ctx context.Context, conversationID, textMessageID int64) error
 }
 
+type MessageTextMemberDeleteRepository interface {
+	Create(ctx context.Context, row *model.MessageTextMemberDelete) (model.MessageTextMemberDelete, error)
+	Get(ctx context.Context, messageTextID, memberID int64) (model.MessageTextMemberDelete, error)
+	ListByMember(ctx context.Context, memberID int64) ([]model.MessageTextMemberDelete, error)
+	ListByMemberAndMessageTextIDs(ctx context.Context, memberID int64, messageTextIDs []int64) ([]model.MessageTextMemberDelete, error)
+	Delete(ctx context.Context, messageTextID, memberID int64) error
+	DeleteByMessage(ctx context.Context, messageTextID int64) error
+}
+
 type MessageSystemRepository interface {
 	Create(ctx context.Context, row *model.MessageSystem) (model.MessageSystem, error)
 	Get(ctx context.Context, messageID int64) (model.MessageSystem, error)
@@ -253,6 +262,7 @@ type MessageRepos struct {
 type TextRepos struct {
 	MessageTextRepository // repo.Message.Text.Get
 	Attachment            MessageTextAttachmentRepository
+	MemberDelete          MessageTextMemberDeleteRepository
 	Mention               MessageTextMentionRepository
 	Pin                   MessageTextPinRepository
 }

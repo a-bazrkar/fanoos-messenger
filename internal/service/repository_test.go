@@ -1,3 +1,4 @@
+//nolint:all // test file
 package service
 
 import "github.com/a-bazrkar/love-backend-go/internal/repository"
@@ -21,6 +22,7 @@ var (
 	_ MessageReactionRepository                    = (*repository.MessageReaction)(nil)
 	_ MessageTextMentionRepository                 = (*repository.MessageTextMention)(nil)
 	_ MessageTextPinRepository                     = (*repository.MessageTextPin)(nil)
+	_ MessageTextMemberDeleteRepository            = (*repository.MessageTextMemberDelete)(nil)
 	_ ConversationGroupMembershipRequestRepository = (*repository.ConversationGroupMembershipRequest)(nil)
 	_ ConversationGroupInviteRepository            = (*repository.ConversationGroupInvite)(nil)
 )

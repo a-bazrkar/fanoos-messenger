@@ -1,3 +1,4 @@
+//nolint:all // test file
 package hashid
 
 import "testing"

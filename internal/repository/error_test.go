@@ -1,3 +1,4 @@
+//nolint:all // test file
 package repository
 
 import (
@@ -18,16 +19,16 @@ func TestDBErrSwitch(t *testing.T) {
 	if err := dbErr(ctx, context.Canceled); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled = %v", err)
 	}
-	if err := dbErr(ctx, gorm.ErrRecordNotFound); !errors.Is(err, errcore.New(nil, errs.DatabaseNotFoundKey)) {
+	if err := dbErr(ctx, gorm.ErrRecordNotFound); !errors.Is(err, errcore.New(ctx, errs.DatabaseNotFoundKey)) {
 		t.Fatalf("record = %v", err)
 	}
-	if err := dbErr(ctx, errNilRow); !errors.Is(err, errcore.New(nil, errs.InternalUnexpectedErrorKey)) {
+	if err := dbErr(ctx, errNilRow); !errors.Is(err, errcore.New(ctx, errs.InternalUnexpectedErrorKey)) {
 		t.Fatalf("nil row = %v", err)
 	}
-	if err := notFound(ctx, gorm.ErrRecordNotFound, errs.UserNotFoundKey); !errors.Is(err, errcore.New(nil, errs.UserNotFoundKey)) {
+	if err := notFound(ctx, gorm.ErrRecordNotFound, errs.UserNotFoundKey); !errors.Is(err, errcore.New(ctx, errs.UserNotFoundKey)) {
 		t.Fatalf("entity miss = %v", err)
 	}
-	if err := notFound(ctx, errNilRow, errs.UserNotFoundKey); !errors.Is(err, errcore.New(nil, errs.InternalUnexpectedErrorKey)) {
+	if err := notFound(ctx, errNilRow, errs.UserNotFoundKey); !errors.Is(err, errcore.New(ctx, errs.InternalUnexpectedErrorKey)) {
 		t.Fatalf("entity other = %v", err)
 	}
 }

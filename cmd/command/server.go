@@ -94,6 +94,7 @@ func (cmd *Server) main(ctx context.Context, cfg *config.Config) error {
 			Text: service.TextRepos{
 				MessageTextRepository: repository.NewMessageText(db),
 				Attachment:            repository.NewMessageTextAttachment(db),
+				MemberDelete:          repository.NewMessageTextMemberDelete(db),
 				Mention:               repository.NewMessageTextMention(db),
 				Pin:                   repository.NewMessageTextPin(db),
 			},

@@ -230,6 +230,16 @@ CREATE UNIQUE INDEX messages_idempotency_uq
 CREATE INDEX messages_sender_idx ON messages (sender_id, id);
 
 
+-- ---------------------------- SYSTEM MESSAGES -----------------------------
+
+CREATE TABLE message_systems (
+    message_id INTEGER PRIMARY KEY REFERENCES messages(id),
+    event      TEXT NOT NULL,
+    data       TEXT
+
+) STRICT;
+
+
 -- ---------------------------- TEXT MESSAGES -------------------------------
 
 CREATE TABLE message_texts (
@@ -242,14 +252,19 @@ CREATE TABLE message_texts (
 ) STRICT;
 
 
--- ---------------------------- SYSTEM MESSAGES -----------------------------
+-- ---------------------------- MEMBER MESSAGE DELETES --------------------
 
-CREATE TABLE message_systems (
-    message_id INTEGER PRIMARY KEY REFERENCES messages(id),
-    event      TEXT NOT NULL,
-    data       TEXT
+CREATE TABLE message_text_member_deletes (
+    message_text_id INTEGER NOT NULL REFERENCES message_texts(message_id),
+    member_id       INTEGER NOT NULL REFERENCES members(id),
+    deleted_at      INTEGER NOT NULL,
 
-) STRICT;
+    PRIMARY KEY (message_text_id, member_id)
+
+) STRICT, WITHOUT ROWID;
+
+CREATE INDEX message_text_member_deletes_member_idx
+    ON message_text_member_deletes (member_id, message_text_id);
 
 
 -- ---------------------------- ATTACHMENTS ---------------------------------
@@ -280,25 +295,6 @@ CREATE TABLE message_reactions (
 ) STRICT, WITHOUT ROWID;
 
 
--- ---------------------------- INVITES -------------------------------------
-
-CREATE TABLE conversation_group_invites (
-    code                  TEXT PRIMARY KEY,
-    conversation_group_id INTEGER NOT NULL REFERENCES conversation_groups(conversation_id),
-    created_by            INTEGER NOT NULL REFERENCES users(id),
-    max_uses              INTEGER CHECK (max_uses IS NULL OR max_uses > 0),
-    use_count             INTEGER NOT NULL CHECK (use_count >= 0),
-    expires_at            INTEGER,
-    revoked_at            INTEGER,
-    created_at            INTEGER NOT NULL,
-
-    CHECK (max_uses IS NULL OR use_count <= max_uses)
-
-) STRICT, WITHOUT ROWID;
-
-CREATE INDEX conversation_group_invites_conversation_group_idx ON conversation_group_invites (conversation_group_id);
-
-
 -- ---------------------------- MESSAGE MENTIONS ----------------------------
 
 CREATE TABLE message_text_mentions (
@@ -325,6 +321,25 @@ CREATE TABLE message_text_pins (
 ) STRICT, WITHOUT ROWID;
 
 CREATE INDEX message_text_pins_message_text_idx ON message_text_pins (message_text_id);
+
+
+-- ---------------------------- INVITES -------------------------------------
+
+CREATE TABLE conversation_group_invites (
+    code                  TEXT PRIMARY KEY,
+    conversation_group_id INTEGER NOT NULL REFERENCES conversation_groups(conversation_id),
+    created_by            INTEGER NOT NULL REFERENCES users(id),
+    max_uses              INTEGER CHECK (max_uses IS NULL OR max_uses > 0),
+    use_count             INTEGER NOT NULL CHECK (use_count >= 0),
+    expires_at            INTEGER,
+    revoked_at            INTEGER,
+    created_at            INTEGER NOT NULL,
+
+    CHECK (max_uses IS NULL OR use_count <= max_uses)
+
+) STRICT, WITHOUT ROWID;
+
+CREATE INDEX conversation_group_invites_conversation_group_idx ON conversation_group_invites (conversation_group_id);
 
 
 -- ---------------------------- MEMBERSHIP REQUESTS ------------------------
