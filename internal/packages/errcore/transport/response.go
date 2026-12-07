@@ -8,8 +8,6 @@ import (
 	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore/classify"
 )
 
-const closeReasonLimit = 123
-
 // PublicError is the only error object returned to clients.
 // Stack is present only when debug is on and a stack was captured.
 type PublicError struct {
@@ -32,8 +30,6 @@ type Event struct {
 	Error PublicError `json:"error"`
 }
 
-const EventTypeError = "error"
-
 // Public returns the client-visible code and message.
 // A stack is included only when debug is on.
 // A category marked WithInternalServerError is shown as internal.unexpected_error.
@@ -43,38 +39,38 @@ func Public(class classify.Classification) PublicError {
 
 // publicReady builds the client object from an already prepared and masked class.
 func publicReady(class classify.Classification) PublicError {
-	out := PublicError{Code: int(class.Code), Key: string(class.Key), Message: class.Message}
+	publicError := PublicError{Code: int(class.Code), Key: string(class.Key), Message: class.Message}
+
+	// Client retry fields only when the definition sends them to the client.
 	if class.RetrySend == errcore.SendClientAndServer {
-		out.Retryable = class.Retryable
+		publicError.Retryable = class.Retryable
 		if class.RetryAfterMs > 0 {
-			out.RetryAfterMs = class.RetryAfterMs
+			publicError.RetryAfterMs = class.RetryAfterMs
 		}
 	}
+
 	if !errcore.Debug() {
-		return out
+		return publicError
 	}
+
+	// Prefer an attached panic stack; otherwise use captured caller frames.
 	if class.Stack != "" {
-		out.Stack = splitStack(class.Stack)
-		return out
+		publicError.Stack = splitStack(class.Stack)
+		return publicError
 	}
 	if len(class.Operation.Frames) > 0 {
-		out.Stack = class.Operation.Frames
+		publicError.Stack = class.Operation.Frames
 	}
-	return out
+	return publicError
 }
 
-// splitStack turns a panic stack into lines and keeps at most 64.
+// splitStack turns a panic stack into lines and keeps at most MaxPanicStackLines.
 func splitStack(stack string) []string {
 	lines := strings.Split(strings.TrimRight(stack, "\n"), "\n")
-	if len(lines) > 64 {
-		return lines[:64]
+	if len(lines) > errcore.MaxPanicStackLines {
+		return lines[:errcore.MaxPanicStackLines]
 	}
 	return lines
-}
-
-// HTTPBodyFrom builds the HTTP JSON body.
-func HTTPBodyFrom(class classify.Classification) HTTPBody {
-	return HTTPBody{Error: Public(class)}
 }
 
 // EventFrom builds a recoverable WebSocket error event.
@@ -91,17 +87,21 @@ func maskInternal(class classify.Classification) classify.Classification {
 	if !class.Category.HasInternalServerError() {
 		return class
 	}
-	fb := errcore.Fallback()
-	class.Code = fb.Code
-	class.Key = fb.Key
-	class.Message = fb.Message
+
+	// Swap public identity for the registered fallback definition.
+	fallback := errcore.Fallback()
+	class.Code = fallback.Code
+	class.Key = fallback.Key
+	class.Message = fallback.Message
+
 	if class.KeepOriginalStatus {
 		return class
 	}
-	class.HTTPStatus = fb.HTTPStatus
+
+	// Also replace status and close code unless the definition kept them.
+	class.HTTPStatus = fallback.HTTPStatus
 	if class.Socket == errcore.CloseWithoutEvent || class.Socket == errcore.CloseWithEvent {
-		// Use the fallback category's explicit close code, not a derived 4000+status.
-		class.CloseCode = fb.Category.CloseCode()
+		class.CloseCode = fallback.Category.CloseCode()
 	}
 	return class
 }
@@ -109,18 +109,18 @@ func maskInternal(class classify.Classification) classify.Classification {
 // prepare fills an empty code, key, message, or status from the registered fallback.
 // Classify already fills these. This is the last guard before a client body.
 func prepare(class classify.Classification) classify.Classification {
-	fb := errcore.Fallback()
+	fallback := errcore.Fallback()
 	if class.Code == 0 {
-		class.Code = fb.Code
+		class.Code = fallback.Code
 	}
 	if class.Key == "" {
-		class.Key = fb.Key
+		class.Key = fallback.Key
 	}
 	if class.Message == "" {
-		class.Message = fb.Message
+		class.Message = fallback.Message
 	}
-	if class.HTTPStatus < 400 || class.HTTPStatus > 599 {
-		class.HTTPStatus = fb.HTTPStatus
+	if class.HTTPStatus < errcore.HTTPStatusMin || class.HTTPStatus > errcore.HTTPStatusMax {
+		class.HTTPStatus = fallback.HTTPStatus
 	}
 	return class
 }

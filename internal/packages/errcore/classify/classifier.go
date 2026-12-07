@@ -20,12 +20,12 @@ func Classify(err error) Classification {
 	op := app.Operation()
 	def, ok := errcore.Lookup(app.Key)
 	if !ok {
-		out := make(map[string]any, len(app.Metadata)+1)
+		metadata := make(map[string]any, len(app.Metadata)+1)
 		for k, v := range app.Metadata {
-			out[k] = v
+			metadata[k] = v
 		}
-		out["unregistered_code"] = string(app.Key)
-		return fromDefinition(errcore.Fallback(), err, out, op)
+		metadata["unregistered_code"] = string(app.Key)
+		return fromDefinition(errcore.Fallback(), err, metadata, op)
 	}
 	return fromDefinition(def, err, app.Metadata, op)
 }

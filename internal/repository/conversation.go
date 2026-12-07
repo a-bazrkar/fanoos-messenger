@@ -2,71 +2,102 @@ package repository
 
 import (
 	"context"
+	"errors"
 
 	"github.com/a-bazrkar/love-backend-go/internal/constant"
 	"github.com/a-bazrkar/love-backend-go/internal/errs"
 	"github.com/a-bazrkar/love-backend-go/internal/model"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/database"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore"
+	"github.com/a-bazrkar/love-backend-go/internal/repository/dbutil"
+	"gorm.io/gorm"
 )
 
+// Conversation persists conversation rows.
 type Conversation struct {
 	db *database.DB
 }
 
+// NewConversation constructs a Conversation repository.
 func NewConversation(db *database.DB) *Conversation {
 	return &Conversation{db: db}
 }
 
+// Create inserts a conversation and returns the stored row.
 func (r *Conversation) Create(ctx context.Context, row *model.Conversation) (model.Conversation, error) {
-	return createOne(ctx, r.db, row)
+	return dbutil.CreateOne(ctx, r.db, row)
 }
 
+// GetByID loads a conversation by primary key.
 func (r *Conversation) GetByID(ctx context.Context, id int64) (model.Conversation, error) {
-	var row model.Conversation
-	err := r.db.GORM(ctx).Where("id = ?", id).First(&row).Error
+	var conversation model.Conversation
+	err := r.db.GORM(ctx).Where("id = ?", id).First(&conversation).Error
 	if err != nil {
-		return model.Conversation{}, notFound(ctx, err, errs.ConversationNotFoundKey)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return model.Conversation{}, errcore.New(ctx, errs.ConversationNotFoundKey)
+		}
+		return model.Conversation{}, dbutil.ClassifyError(ctx, err)
 	}
-	return row, nil
+
+	return conversation, nil
 }
 
+// GetByIDs loads conversations for the given ids.
 func (r *Conversation) GetByIDs(ctx context.Context, ids []int64) ([]model.Conversation, error) {
-	if len(ids) == 0 {
-		return nil, nil
+	var conversations []model.Conversation
+	err := r.db.GORM(ctx).Where("id IN ?", ids).Find(&conversations).Error
+	if err != nil {
+		return nil, dbutil.ClassifyError(ctx, err)
 	}
-	var rows []model.Conversation
-	err := r.db.GORM(ctx).Where("id IN ?", ids).Find(&rows).Error
-	return rows, dbErr(ctx, err)
+
+	return conversations, nil
 }
 
+// GetSelf loads the active self conversation for a creator.
 func (r *Conversation) GetSelf(ctx context.Context, createdBy int64) (model.Conversation, error) {
-	var row model.Conversation
+	var conversation model.Conversation
 	err := r.db.GORM(ctx).
 		Where("type = ? AND created_by = ? AND deleted_at IS NULL", constant.ConversationTypeSelf, createdBy).
-		First(&row).Error
+		First(&conversation).Error
 	if err != nil {
-		return model.Conversation{}, notFound(ctx, err, errs.ConversationNotFoundKey)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return model.Conversation{}, errcore.New(ctx, errs.ConversationNotFoundKey)
+		}
+		return model.Conversation{}, dbutil.ClassifyError(ctx, err)
 	}
-	return row, nil
+
+	return conversation, nil
 }
 
-func (r *Conversation) UpdateTimestamp(ctx context.Context, id, updatedAt int64) error {
+// UpdateTimestamp updates a conversation's updated_at and returns the reloaded row.
+func (r *Conversation) UpdateTimestamp(ctx context.Context, id, updatedAt int64) (model.Conversation, error) {
 	err := r.db.GORM(ctx).Model(&model.Conversation{}).Where("id = ?", id).Update("updated_at", updatedAt).Error
-	return dbErr(ctx, err)
+	if err != nil {
+		return model.Conversation{}, dbutil.ClassifyError(ctx, err)
+	}
+	return r.GetByID(ctx, id)
 }
 
-func (r *Conversation) SoftDelete(ctx context.Context, id, deletedAt, updatedAt int64) error {
+// SoftDelete soft-deletes a conversation and returns the reloaded row.
+func (r *Conversation) SoftDelete(ctx context.Context, id, deletedAt, updatedAt int64) (model.Conversation, error) {
 	err := r.db.GORM(ctx).Model(&model.Conversation{}).Where("id = ?", id).Updates(map[string]any{
 		"deleted_at": deletedAt,
 		"updated_at": updatedAt,
 	}).Error
-	return dbErr(ctx, err)
+	if err != nil {
+		return model.Conversation{}, dbutil.ClassifyError(ctx, err)
+	}
+	return r.GetByID(ctx, id)
 }
 
-func (r *Conversation) Restore(ctx context.Context, id, updatedAt int64) error {
+// Restore clears soft-delete on a conversation and returns the reloaded row.
+func (r *Conversation) Restore(ctx context.Context, id, updatedAt int64) (model.Conversation, error) {
 	err := r.db.GORM(ctx).Model(&model.Conversation{}).Where("id = ?", id).Updates(map[string]any{
 		"deleted_at": nil,
 		"updated_at": updatedAt,
 	}).Error
-	return dbErr(ctx, err)
+	if err != nil {
+		return model.Conversation{}, dbutil.ClassifyError(ctx, err)
+	}
+	return r.GetByID(ctx, id)
 }

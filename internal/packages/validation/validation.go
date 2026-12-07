@@ -16,19 +16,13 @@ func New() *Validator {
 	return &Validator{validate: validator.New()}
 }
 
-// Validate checks s using its validate tags.
-func (v *Validator) Validate(s any) error {
+// Validate checks value using its validate tags.
+func (v *Validator) Validate(value any) error {
 	if v == nil || v.validate == nil {
 		return errors.New("validation: nil validator")
 	}
-	return v.validate.Struct(s)
+	return v.validate.Struct(value)
 }
 
-// Struct validates s using its validate tags.
-func (v *Validator) Struct(s any) error {
-	return v.Validate(s)
-}
-
-// i have created this package for future custom validation rules
-// for now, we are using the default validation rules from go-playground/validator
-// but we can add custom validation rules here in the future
+// Custom validation rules can be registered here later.
+// For now this package wraps the default go-playground/validator rules.

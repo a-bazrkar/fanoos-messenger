@@ -2,94 +2,138 @@ package repository
 
 import (
 	"context"
+	"errors"
 
 	"github.com/a-bazrkar/love-backend-go/internal/errs"
 	"github.com/a-bazrkar/love-backend-go/internal/model"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/database"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore"
+	"github.com/a-bazrkar/love-backend-go/internal/repository/dbutil"
+	"gorm.io/gorm"
 )
 
+// Member persists conversation membership rows.
 type Member struct {
 	db *database.DB
 }
 
+// NewMember constructs a Member repository.
 func NewMember(db *database.DB) *Member {
 	return &Member{db: db}
 }
 
+// Create inserts a membership and returns the stored row.
 func (r *Member) Create(ctx context.Context, row *model.Member) (model.Member, error) {
-	return createOne(ctx, r.db, row)
+	return dbutil.CreateOne(ctx, r.db, row)
 }
 
+// CreateMany inserts memberships and returns the stored rows.
 func (r *Member) CreateMany(ctx context.Context, rows []model.Member) ([]model.Member, error) {
-	return createMany(ctx, r.db, rows)
+	return dbutil.CreateMany(ctx, r.db, rows)
 }
 
+// Get loads a membership by conversation and user.
 func (r *Member) Get(ctx context.Context, conversationID, userID int64) (model.Member, error) {
-	var row model.Member
+	var member model.Member
 	err := r.db.GORM(ctx).
 		Where("conversation_id = ? AND user_id = ?", conversationID, userID).
-		First(&row).Error
+		First(&member).Error
 	if err != nil {
-		return model.Member{}, notFound(ctx, err, errs.MemberNotFoundKey)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return model.Member{}, errcore.New(ctx, errs.MemberNotFoundKey)
+		}
+		return model.Member{}, dbutil.ClassifyError(ctx, err)
 	}
-	return row, nil
+
+	return member, nil
 }
 
+// GetByID loads a membership by primary key.
 func (r *Member) GetByID(ctx context.Context, id int64) (model.Member, error) {
-	var row model.Member
-	err := r.db.GORM(ctx).Where("id = ?", id).First(&row).Error
+	var member model.Member
+	err := r.db.GORM(ctx).Where("id = ?", id).First(&member).Error
 	if err != nil {
-		return model.Member{}, notFound(ctx, err, errs.MemberNotFoundKey)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return model.Member{}, errcore.New(ctx, errs.MemberNotFoundKey)
+		}
+		return model.Member{}, dbutil.ClassifyError(ctx, err)
 	}
-	return row, nil
+
+	return member, nil
 }
 
+// ListByConversation lists memberships in a conversation.
 func (r *Member) ListByConversation(ctx context.Context, conversationID int64) ([]model.Member, error) {
-	var rows []model.Member
-	err := r.db.GORM(ctx).Where("conversation_id = ?", conversationID).Find(&rows).Error
-	return rows, dbErr(ctx, err)
+	var members []model.Member
+	err := r.db.GORM(ctx).Where("conversation_id = ?", conversationID).Find(&members).Error
+	if err != nil {
+		return nil, dbutil.ClassifyError(ctx, err)
+	}
+
+	return members, nil
 }
 
+// ListByUser lists memberships for a user across conversations.
 func (r *Member) ListByUser(ctx context.Context, userID int64) ([]model.Member, error) {
-	var rows []model.Member
-	err := r.db.GORM(ctx).Where("user_id = ?", userID).Find(&rows).Error
-	return rows, dbErr(ctx, err)
+	var members []model.Member
+	err := r.db.GORM(ctx).Where("user_id = ?", userID).Find(&members).Error
+	if err != nil {
+		return nil, dbutil.ClassifyError(ctx, err)
+	}
+
+	return members, nil
 }
 
+// ListUserIDs lists user ids of every member in a conversation.
 func (r *Member) ListUserIDs(ctx context.Context, conversationID int64) ([]int64, error) {
-	var ids []int64
+	var userIDs []int64
 	err := r.db.GORM(ctx).Model(&model.Member{}).
 		Where("conversation_id = ?", conversationID).
-		Pluck("user_id", &ids).Error
-	return ids, dbErr(ctx, err)
+		Pluck("user_id", &userIDs).Error
+	if err != nil {
+		return nil, dbutil.ClassifyError(ctx, err)
+	}
+
+	return userIDs, nil
 }
 
+// CountByConversation counts memberships in a conversation.
 func (r *Member) CountByConversation(ctx context.Context, conversationID int64) (int64, error) {
-	var n int64
-	err := r.db.GORM(ctx).Model(&model.Member{}).Where("conversation_id = ?", conversationID).Count(&n).Error
-	return n, dbErr(ctx, err)
+	var count int64
+	err := r.db.GORM(ctx).Model(&model.Member{}).Where("conversation_id = ?", conversationID).Count(&count).Error
+	if err != nil {
+		return 0, dbutil.ClassifyError(ctx, err)
+	}
+
+	return count, nil
 }
 
-func (r *Member) SetLastRead(ctx context.Context, conversationID, userID, readAt int64, messageID *int64, updatedAt int64) error {
-	return r.update(ctx, conversationID, userID, map[string]any{
+// SetLastRead updates the last-read cursor and returns the reloaded membership.
+func (r *Member) SetLastRead(ctx context.Context, conversationID, userID, readAt int64, messageID *int64, updatedAt int64) (model.Member, error) {
+	if err := r.update(ctx, conversationID, userID, map[string]any{
 		"last_read_at":         readAt,
 		"last_read_message_id": messageID,
 		"updated_at":           updatedAt,
-	})
+	}); err != nil {
+		return model.Member{}, err
+	}
+	return r.Get(ctx, conversationID, userID)
 }
 
-func (r *Member) SetClearedBefore(ctx context.Context, conversationID, userID int64, messageID *int64, updatedAt int64) error {
-	return r.update(ctx, conversationID, userID, map[string]any{
+// SetClearedBefore updates the cleared-before cursor and returns the reloaded membership.
+func (r *Member) SetClearedBefore(ctx context.Context, conversationID, userID int64, messageID *int64, updatedAt int64) (model.Member, error) {
+	if err := r.update(ctx, conversationID, userID, map[string]any{
 		"cleared_before_message_id": messageID,
 		"updated_at":                updatedAt,
-	})
+	}); err != nil {
+		return model.Member{}, err
+	}
+	return r.Get(ctx, conversationID, userID)
 }
 
+// ListMutualGroupIDs lists active group conversations both users still belong to.
 func (r *Member) ListMutualGroupIDs(ctx context.Context, userID, otherID int64) ([]int64, error) {
-	if userID == otherID {
-		return nil, nil
-	}
-	var ids []int64
+	var conversationIDs []int64
 	err := r.db.GORM(ctx).Raw(`
 		SELECT m1.conversation_id
 		FROM members AS m1
@@ -103,16 +147,21 @@ func (r *Member) ListMutualGroupIDs(ctx context.Context, userID, otherID int64) 
 		  ON c.id = m1.conversation_id AND c.type = 'group' AND c.deleted_at IS NULL
 		WHERE m1.user_id = ?
 		ORDER BY m1.conversation_id
-	`, otherID, userID).Pluck("conversation_id", &ids).Error
+	`, otherID, userID).Pluck("conversation_id", &conversationIDs).Error
 	if err != nil {
-		return nil, dbErr(ctx, err)
+		return nil, dbutil.ClassifyError(ctx, err)
 	}
-	return ids, nil
+
+	return conversationIDs, nil
 }
 
 func (r *Member) update(ctx context.Context, conversationID, userID int64, values map[string]any) error {
 	err := r.db.GORM(ctx).Model(&model.Member{}).
 		Where("conversation_id = ? AND user_id = ?", conversationID, userID).
 		Updates(values).Error
-	return dbErr(ctx, err)
+	if err != nil {
+		return dbutil.ClassifyError(ctx, err)
+	}
+
+	return nil
 }

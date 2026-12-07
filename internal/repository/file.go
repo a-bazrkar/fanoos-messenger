@@ -2,92 +2,134 @@ package repository
 
 import (
 	"context"
+	"errors"
 
 	"github.com/a-bazrkar/love-backend-go/internal/constant"
 	"github.com/a-bazrkar/love-backend-go/internal/errs"
 	"github.com/a-bazrkar/love-backend-go/internal/model"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/database"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore"
+	"github.com/a-bazrkar/love-backend-go/internal/repository/dbutil"
+	"gorm.io/gorm"
 )
 
+// File persists file rows.
 type File struct {
 	db *database.DB
 }
 
+// NewFile constructs a File repository.
 func NewFile(db *database.DB) *File {
 	return &File{db: db}
 }
 
+// Create inserts a file and returns the stored row.
 func (r *File) Create(ctx context.Context, row *model.File) (model.File, error) {
-	return createOne(ctx, r.db, row)
+	return dbutil.CreateOne(ctx, r.db, row)
 }
 
+// GetByID loads a file by primary key.
 func (r *File) GetByID(ctx context.Context, id int64) (model.File, error) {
-	var row model.File
-	err := r.db.GORM(ctx).Where("id = ?", id).First(&row).Error
+	var file model.File
+	err := r.db.GORM(ctx).Where("id = ?", id).First(&file).Error
 	if err != nil {
-		return model.File{}, notFound(ctx, err, errs.FileNotFoundKey)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return model.File{}, errcore.New(ctx, errs.FileNotFoundKey)
+		}
+		return model.File{}, dbutil.ClassifyError(ctx, err)
 	}
-	return row, nil
+
+	return file, nil
 }
 
+// GetByStorageKey loads a file by storage key.
 func (r *File) GetByStorageKey(ctx context.Context, storageKey string) (model.File, error) {
-	var row model.File
-	err := r.db.GORM(ctx).Where("storage_key = ?", storageKey).First(&row).Error
+	var file model.File
+	err := r.db.GORM(ctx).Where("storage_key = ?", storageKey).First(&file).Error
 	if err != nil {
-		return model.File{}, notFound(ctx, err, errs.FileNotFoundKey)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return model.File{}, errcore.New(ctx, errs.FileNotFoundKey)
+		}
+		return model.File{}, dbutil.ClassifyError(ctx, err)
 	}
-	return row, nil
+
+	return file, nil
 }
 
+// GetByIDs loads files for the given ids.
 func (r *File) GetByIDs(ctx context.Context, ids []int64) ([]model.File, error) {
-	if len(ids) == 0 {
-		return nil, nil
+	var files []model.File
+	err := r.db.GORM(ctx).Where("id IN ?", ids).Find(&files).Error
+	if err != nil {
+		return nil, dbutil.ClassifyError(ctx, err)
 	}
-	var rows []model.File
-	err := r.db.GORM(ctx).Where("id IN ?", ids).Find(&rows).Error
-	return rows, dbErr(ctx, err)
+
+	return files, nil
 }
 
+// ListByUploader lists recent files uploaded by a user.
 func (r *File) ListByUploader(ctx context.Context, uploaderID int64, limit int) ([]model.File, error) {
-	var rows []model.File
+	var files []model.File
 	err := r.db.GORM(ctx).
 		Where("uploader_id = ?", uploaderID).
 		Order("id DESC").
 		Limit(limit).
-		Find(&rows).Error
-	return rows, dbErr(ctx, err)
+		Find(&files).Error
+	if err != nil {
+		return nil, dbutil.ClassifyError(ctx, err)
+	}
+
+	return files, nil
 }
 
+// ListBySHA256 lists files that share a content hash.
 func (r *File) ListBySHA256(ctx context.Context, sha256 []byte) ([]model.File, error) {
-	var rows []model.File
-	err := r.db.GORM(ctx).Where("sha256 = ?", sha256).Find(&rows).Error
-	return rows, dbErr(ctx, err)
+	var files []model.File
+	err := r.db.GORM(ctx).Where("sha256 = ?", sha256).Find(&files).Error
+	if err != nil {
+		return nil, dbutil.ClassifyError(ctx, err)
+	}
+
+	return files, nil
 }
 
+// ListPending lists pending uploads in creation order.
 func (r *File) ListPending(ctx context.Context, limit int) ([]model.File, error) {
-	var rows []model.File
+	var files []model.File
 	err := r.db.GORM(ctx).
 		Where("status = ?", string(constant.FileStatusPending)).
 		Order("created_at, id").
 		Limit(limit).
-		Find(&rows).Error
-	return rows, dbErr(ctx, err)
+		Find(&files).Error
+	if err != nil {
+		return nil, dbutil.ClassifyError(ctx, err)
+	}
+
+	return files, nil
 }
 
-func (r *File) UpdateStatus(ctx context.Context, id int64, status string, updatedAt int64) error {
+// UpdateStatus updates a file's status and returns the reloaded row.
+func (r *File) UpdateStatus(ctx context.Context, id int64, status string, updatedAt int64) (model.File, error) {
 	err := r.db.GORM(ctx).Model(&model.File{}).Where("id = ?", id).Updates(map[string]any{
 		"status":     status,
 		"updated_at": updatedAt,
 	}).Error
-	return dbErr(ctx, err)
+	if err != nil {
+		return model.File{}, dbutil.ClassifyError(ctx, err)
+	}
+	return r.GetByID(ctx, id)
 }
 
-func (r *File) UpdateMedia(ctx context.Context, id int64, width, height, durationMs *int64, updatedAt int64) error {
+// UpdateMedia updates media dimensions/duration and returns the reloaded row.
+func (r *File) UpdateMedia(ctx context.Context, id int64, width, height, durationMs *int64, updatedAt int64) (model.File, error) {
 	err := r.db.GORM(ctx).Model(&model.File{}).Where("id = ?", id).Updates(map[string]any{
 		"width":       width,
 		"height":      height,
 		"duration_ms": durationMs,
 		"updated_at":  updatedAt,
 	}).Error
-	return dbErr(ctx, err)
+	if err != nil {
+		return model.File{}, dbutil.ClassifyError(ctx, err)
+	}
+	return r.GetByID(ctx, id)
 }

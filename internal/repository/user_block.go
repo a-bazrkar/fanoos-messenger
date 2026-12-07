@@ -2,68 +2,105 @@ package repository
 
 import (
 	"context"
+	"errors"
 
 	"github.com/a-bazrkar/love-backend-go/internal/errs"
 	"github.com/a-bazrkar/love-backend-go/internal/model"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/database"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore"
+	"github.com/a-bazrkar/love-backend-go/internal/repository/dbutil"
+	"gorm.io/gorm"
 )
 
+// UserBlock persists user block rows.
 type UserBlock struct {
 	db *database.DB
 }
 
+// NewUserBlock constructs a UserBlock repository.
 func NewUserBlock(db *database.DB) *UserBlock {
 	return &UserBlock{db: db}
 }
 
+// Create inserts a block and returns the stored row.
 func (r *UserBlock) Create(ctx context.Context, row *model.UserBlock) (model.UserBlock, error) {
-	return createOne(ctx, r.db, row)
+	return dbutil.CreateOne(ctx, r.db, row)
 }
 
+// Get loads a block for a blocker/blocked pair.
 func (r *UserBlock) Get(ctx context.Context, blockerID, blockedID int64) (model.UserBlock, error) {
-	var row model.UserBlock
+	var block model.UserBlock
 	err := r.db.GORM(ctx).
 		Where("blocker_id = ? AND blocked_id = ?", blockerID, blockedID).
-		First(&row).Error
+		First(&block).Error
 	if err != nil {
-		return model.UserBlock{}, notFound(ctx, err, errs.BlockNotFoundKey)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return model.UserBlock{}, errcore.New(ctx, errs.BlockNotFoundKey)
+		}
+		return model.UserBlock{}, dbutil.ClassifyError(ctx, err)
 	}
-	return row, nil
+
+	return block, nil
 }
 
+// ListByBlocker lists blocks created by a user, newest first.
 func (r *UserBlock) ListByBlocker(ctx context.Context, blockerID int64) ([]model.UserBlock, error) {
-	var rows []model.UserBlock
-	err := r.db.GORM(ctx).Where("blocker_id = ?", blockerID).Order("blocked_at DESC").Find(&rows).Error
-	return rows, dbErr(ctx, err)
+	var blocks []model.UserBlock
+	err := r.db.GORM(ctx).Where("blocker_id = ?", blockerID).Order("blocked_at DESC").Find(&blocks).Error
+	if err != nil {
+		return nil, dbutil.ClassifyError(ctx, err)
+	}
+
+	return blocks, nil
 }
 
+// ListByBlocked lists blocks targeting a user.
 func (r *UserBlock) ListByBlocked(ctx context.Context, blockedID int64) ([]model.UserBlock, error) {
-	var rows []model.UserBlock
-	err := r.db.GORM(ctx).Where("blocked_id = ?", blockedID).Find(&rows).Error
-	return rows, dbErr(ctx, err)
+	var blocks []model.UserBlock
+	err := r.db.GORM(ctx).Where("blocked_id = ?", blockedID).Find(&blocks).Error
+	if err != nil {
+		return nil, dbutil.ClassifyError(ctx, err)
+	}
+
+	return blocks, nil
 }
 
+// ListBetween lists blocks in either direction between two users.
 func (r *UserBlock) ListBetween(ctx context.Context, userID, otherID int64) ([]model.UserBlock, error) {
-	var rows []model.UserBlock
+	var blocks []model.UserBlock
 	err := r.db.GORM(ctx).
 		Where(
 			"(blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?)",
 			userID, otherID, otherID, userID,
 		).
-		Find(&rows).Error
-	return rows, dbErr(ctx, err)
+		Find(&blocks).Error
+	if err != nil {
+		return nil, dbutil.ClassifyError(ctx, err)
+	}
+
+	return blocks, nil
 }
 
+// Delete hard-deletes a block for a blocker/blocked pair.
 func (r *UserBlock) Delete(ctx context.Context, blockerID, blockedID int64) error {
 	err := r.db.GORM(ctx).
 		Where("blocker_id = ? AND blocked_id = ?", blockerID, blockedID).
 		Delete(&model.UserBlock{}).Error
-	return dbErr(ctx, err)
+	if err != nil {
+		return dbutil.ClassifyError(ctx, err)
+	}
+
+	return nil
 }
 
+// DeleteAllByUser hard-deletes every block involving a user as either side.
 func (r *UserBlock) DeleteAllByUser(ctx context.Context, userID int64) error {
 	err := r.db.GORM(ctx).
 		Where("blocker_id = ? OR blocked_id = ?", userID, userID).
 		Delete(&model.UserBlock{}).Error
-	return dbErr(ctx, err)
+	if err != nil {
+		return dbutil.ClassifyError(ctx, err)
+	}
+
+	return nil
 }

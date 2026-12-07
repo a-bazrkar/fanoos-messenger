@@ -45,12 +45,12 @@ func (r *Registry) Keys() []Key {
 	if r == nil {
 		return nil
 	}
-	out := make([]Key, 0, len(r.byKey))
+	keys := make([]Key, 0, len(r.byKey))
 	for key := range r.byKey {
-		out = append(out, key)
+		keys = append(keys, key)
 	}
-	slices.Sort(out)
-	return out
+	slices.Sort(keys)
+	return keys
 }
 
 // defaultRegistry is the process registry installed by SetDefault.
@@ -116,8 +116,8 @@ func Validate(defs []Definition) error {
 
 // validateOne checks one definition against the public contract.
 func validateOne(def Definition) error {
-	if def.Code < 10000 || def.Code > 19999 {
-		return fmt.Errorf("code %d for %s is outside 10000-19999", def.Code, def.Key)
+	if def.Code < AppErrorCodeMin || def.Code > AppErrorCodeMax {
+		return fmt.Errorf("code %d for %s is outside %d-%d", def.Code, def.Key, AppErrorCodeMin, AppErrorCodeMax)
 	}
 	if !codePattern.MatchString(string(def.Key)) {
 		return fmt.Errorf("invalid key %q", def.Key)
@@ -164,8 +164,8 @@ func validateSocket(def Definition) error {
 			return fmt.Errorf("close code %d set without a close policy for %s", def.CloseCode, def.Key)
 		}
 	case CloseWithoutEvent, CloseWithEvent:
-		if def.CloseCode < 4000 || def.CloseCode > 4999 {
-			return fmt.Errorf("close code %d for %s is outside 4000-4999", def.CloseCode, def.Key)
+		if def.CloseCode < WebSocketCloseCodeMin || def.CloseCode > WebSocketCloseCodeMax {
+			return fmt.Errorf("close code %d for %s is outside %d-%d", def.CloseCode, def.Key, WebSocketCloseCodeMin, WebSocketCloseCodeMax)
 		}
 	default:
 		return fmt.Errorf("invalid socket policy %q for %s", def.Socket, def.Key)

@@ -2,76 +2,118 @@ package repository
 
 import (
 	"context"
+	"errors"
 
 	"github.com/a-bazrkar/love-backend-go/internal/errs"
 	"github.com/a-bazrkar/love-backend-go/internal/model"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/database"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore"
+	"github.com/a-bazrkar/love-backend-go/internal/repository/dbutil"
 	"gorm.io/gorm"
 )
 
+// ConversationGroupInvite persists group invite rows.
 type ConversationGroupInvite struct {
 	db *database.DB
 }
 
+// NewConversationGroupInvite constructs a ConversationGroupInvite repository.
 func NewConversationGroupInvite(db *database.DB) *ConversationGroupInvite {
 	return &ConversationGroupInvite{db: db}
 }
 
+// Create inserts an invite and returns the stored row.
 func (r *ConversationGroupInvite) Create(ctx context.Context, row *model.ConversationGroupInvite) (model.ConversationGroupInvite, error) {
-	return createOne(ctx, r.db, row)
+	return dbutil.CreateOne(ctx, r.db, row)
 }
 
+// GetByCode loads an invite by code.
 func (r *ConversationGroupInvite) GetByCode(ctx context.Context, code string) (model.ConversationGroupInvite, error) {
-	var row model.ConversationGroupInvite
-	err := r.db.GORM(ctx).Where("code = ?", code).First(&row).Error
+	var invite model.ConversationGroupInvite
+	err := r.db.GORM(ctx).Where("code = ?", code).First(&invite).Error
 	if err != nil {
-		return model.ConversationGroupInvite{}, notFound(ctx, err, errs.InviteNotFoundKey)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return model.ConversationGroupInvite{}, errcore.New(ctx, errs.InviteNotFoundKey)
+		}
+		return model.ConversationGroupInvite{}, dbutil.ClassifyError(ctx, err)
 	}
-	return row, nil
+
+	return invite, nil
 }
 
+// ListByGroup lists invites for a group conversation.
 func (r *ConversationGroupInvite) ListByGroup(ctx context.Context, groupConversationID int64) ([]model.ConversationGroupInvite, error) {
-	var rows []model.ConversationGroupInvite
-	err := r.db.GORM(ctx).Where("conversation_group_id = ?", groupConversationID).Find(&rows).Error
-	return rows, dbErr(ctx, err)
+	var invites []model.ConversationGroupInvite
+	err := r.db.GORM(ctx).Where("conversation_group_id = ?", groupConversationID).Find(&invites).Error
+	if err != nil {
+		return nil, dbutil.ClassifyError(ctx, err)
+	}
+
+	return invites, nil
 }
 
-func (r *ConversationGroupInvite) IncrementUse(ctx context.Context, code string) error {
+// IncrementUse increments use_count and returns the reloaded invite.
+func (r *ConversationGroupInvite) IncrementUse(ctx context.Context, code string) (model.ConversationGroupInvite, error) {
 	err := r.db.GORM(ctx).Model(&model.ConversationGroupInvite{}).
 		Where("code = ?", code).
 		Update("use_count", gorm.Expr("use_count + 1")).Error
-	return dbErr(ctx, err)
+	if err != nil {
+		return model.ConversationGroupInvite{}, dbutil.ClassifyError(ctx, err)
+	}
+	return r.GetByCode(ctx, code)
 }
 
-func (r *ConversationGroupInvite) Revoke(ctx context.Context, code string, revokedAt int64) error {
+// Revoke sets revoked_at and returns the reloaded invite.
+func (r *ConversationGroupInvite) Revoke(ctx context.Context, code string, revokedAt int64) (model.ConversationGroupInvite, error) {
 	err := r.db.GORM(ctx).Model(&model.ConversationGroupInvite{}).
 		Where("code = ?", code).
 		Update("revoked_at", revokedAt).Error
-	return dbErr(ctx, err)
+	if err != nil {
+		return model.ConversationGroupInvite{}, dbutil.ClassifyError(ctx, err)
+	}
+	return r.GetByCode(ctx, code)
 }
 
-func (r *ConversationGroupInvite) UpdateExpiresAt(ctx context.Context, code string, expiresAt *int64) error {
+// UpdateExpiresAt updates expires_at and returns the reloaded invite.
+func (r *ConversationGroupInvite) UpdateExpiresAt(ctx context.Context, code string, expiresAt *int64) (model.ConversationGroupInvite, error) {
 	err := r.db.GORM(ctx).Model(&model.ConversationGroupInvite{}).
 		Where("code = ?", code).
 		Update("expires_at", expiresAt).Error
-	return dbErr(ctx, err)
+	if err != nil {
+		return model.ConversationGroupInvite{}, dbutil.ClassifyError(ctx, err)
+	}
+	return r.GetByCode(ctx, code)
 }
 
-func (r *ConversationGroupInvite) UpdateMaxUses(ctx context.Context, code string, maxUses *int64) error {
+// UpdateMaxUses updates max_uses and returns the reloaded invite.
+func (r *ConversationGroupInvite) UpdateMaxUses(ctx context.Context, code string, maxUses *int64) (model.ConversationGroupInvite, error) {
 	err := r.db.GORM(ctx).Model(&model.ConversationGroupInvite{}).
 		Where("code = ?", code).
 		Update("max_uses", maxUses).Error
-	return dbErr(ctx, err)
+	if err != nil {
+		return model.ConversationGroupInvite{}, dbutil.ClassifyError(ctx, err)
+	}
+	return r.GetByCode(ctx, code)
 }
 
+// Delete hard-deletes an invite by code.
 func (r *ConversationGroupInvite) Delete(ctx context.Context, code string) error {
 	err := r.db.GORM(ctx).Where("code = ?", code).Delete(&model.ConversationGroupInvite{}).Error
-	return dbErr(ctx, err)
+	if err != nil {
+		return dbutil.ClassifyError(ctx, err)
+	}
+
+	return nil
 }
 
+// DeleteExpired hard-deletes invites whose expires_at is at or before now.
 func (r *ConversationGroupInvite) DeleteExpired(ctx context.Context, now int64) error {
 	err := r.db.GORM(ctx).
 		Where("expires_at IS NOT NULL AND expires_at <= ?", now).
 		Delete(&model.ConversationGroupInvite{}).Error
-	return dbErr(ctx, err)
+	if err != nil {
+		return dbutil.ClassifyError(ctx, err)
+	}
+
+	return nil
 }

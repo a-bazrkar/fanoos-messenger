@@ -11,12 +11,6 @@ import (
 	"strings"
 )
 
-const schemaMigrations = `
-CREATE TABLE IF NOT EXISTS schema_migrations (
-    version BIGINT NOT NULL PRIMARY KEY,
-    dirty BOOLEAN NOT NULL
-)`
-
 // Migrator applies versioned SQL files and records the current version.
 type Migrator struct {
 	sql   *sql.DB
@@ -41,31 +35,42 @@ func NewMigratorFS(db *DB, files fs.FS) (*Migrator, error) {
 	return &Migrator{sql: sqlDB, files: files}, nil
 }
 
-// Up applies pending migrations. n is how many to apply; 0 applies all of them.
-func (m *Migrator) Up(ctx context.Context, n int) error {
-	current, dirty, err := m.Version(ctx)
+// Up applies pending migrations. maxSteps is how many to apply; 0 applies all of them.
+func (m *Migrator) Up(ctx context.Context, maxSteps int) error {
+	// Read the current version and refuse to continue when dirty.
+	currentVersion, dirty, err := m.Version(ctx)
 	if err != nil {
 		return err
 	}
 	if dirty {
-		return fmt.Errorf("database: migration %d is dirty", current)
+		return fmt.Errorf("database: migration %d is dirty", currentVersion)
 	}
-	steps, err := m.pending(current)
+
+	// Collect migrations newer than the current version.
+	allSteps, err := migrationFiles(m.files)
 	if err != nil {
 		return err
 	}
-	if n > 0 && n < len(steps) {
-		steps = steps[:n]
+	var pendingSteps []migrationStep
+	for _, step := range allSteps {
+		if step.version > currentVersion {
+			pendingSteps = append(pendingSteps, step)
+		}
 	}
-	for _, step := range steps {
+	if maxSteps > 0 && maxSteps < len(pendingSteps) {
+		pendingSteps = pendingSteps[:maxSteps]
+	}
+
+	// Apply each pending up script and clear the dirty flag.
+	for _, step := range pendingSteps {
 		if err := m.setVersion(ctx, step.version, true); err != nil {
 			return err
 		}
-		body, err := fs.ReadFile(m.files, step.up)
+		script, err := fs.ReadFile(m.files, step.up)
 		if err != nil {
 			return fmt.Errorf("database: read %s: %w", step.up, err)
 		}
-		if err := execScript(ctx, m.sql, string(body)); err != nil {
+		if err := execScript(ctx, m.sql, string(script)); err != nil {
 			return fmt.Errorf("database: migrate up %d: %w", step.version, err)
 		}
 		if err := m.setVersion(ctx, step.version, false); err != nil {
@@ -75,36 +80,57 @@ func (m *Migrator) Up(ctx context.Context, n int) error {
 	return nil
 }
 
-// Down rolls back migrations. n is how many to roll back; 0 rolls back all of them.
-func (m *Migrator) Down(ctx context.Context, n int) error {
-	stepsLeft := n
+// Down rolls back migrations. maxSteps is how many to roll back; 0 rolls back all of them.
+func (m *Migrator) Down(ctx context.Context, maxSteps int) error {
+	stepsLeft := maxSteps
 	for {
-		current, dirty, err := m.Version(ctx)
+		// Read the current version and refuse to continue when dirty.
+		currentVersion, dirty, err := m.Version(ctx)
 		if err != nil {
 			return err
 		}
-		if current == 0 {
-			if n == 0 {
+		if currentVersion == 0 {
+			if maxSteps == 0 {
 				return nil
 			}
 			return fmt.Errorf("database: no migration to roll back")
 		}
 		if dirty {
-			return fmt.Errorf("database: migration %d is dirty", current)
+			return fmt.Errorf("database: migration %d is dirty", currentVersion)
 		}
-		step, previous, err := m.step(current)
+
+		// Resolve the current step and the previous version.
+		allSteps, err := migrationFiles(m.files)
 		if err != nil {
 			return err
 		}
-		if err := m.setVersion(ctx, current, true); err != nil {
+		var (
+			currentStep migrationStep
+			previous    int64
+			found       bool
+		)
+		for _, step := range allSteps {
+			if step.version == currentVersion {
+				currentStep = step
+				found = true
+				break
+			}
+			previous = step.version
+		}
+		if !found {
+			return fmt.Errorf("database: down file for version %d is missing", currentVersion)
+		}
+
+		// Run the down script, then record the previous clean version.
+		if err := m.setVersion(ctx, currentVersion, true); err != nil {
 			return err
 		}
-		body, err := fs.ReadFile(m.files, step.down)
+		script, err := fs.ReadFile(m.files, currentStep.down)
 		if err != nil {
-			return fmt.Errorf("database: read %s: %w", step.down, err)
+			return fmt.Errorf("database: read %s: %w", currentStep.down, err)
 		}
-		if err := execScript(ctx, m.sql, string(body)); err != nil {
-			return fmt.Errorf("database: migrate down %d: %w", current, err)
+		if err := execScript(ctx, m.sql, string(script)); err != nil {
+			return fmt.Errorf("database: migrate down %d: %w", currentVersion, err)
 		}
 		if previous == 0 {
 			if err := m.clearVersion(ctx); err != nil {
@@ -113,7 +139,7 @@ func (m *Migrator) Down(ctx context.Context, n int) error {
 		} else if err := m.setVersion(ctx, previous, false); err != nil {
 			return err
 		}
-		if n == 0 {
+		if maxSteps == 0 {
 			continue
 		}
 		stepsLeft--
@@ -161,7 +187,7 @@ func (m *Migrator) ensureTable(ctx context.Context) error {
 	if m.sql == nil {
 		return fmt.Errorf("database: pool is closed")
 	}
-	if _, err := m.sql.ExecContext(ctx, schemaMigrations); err != nil {
+	if _, err := m.sql.ExecContext(ctx, SchemaMigrationsSQL); err != nil {
 		return fmt.Errorf("database: schema_migrations: %w", err)
 	}
 	return nil
@@ -190,35 +216,6 @@ func (m *Migrator) setVersion(ctx context.Context, version int64, dirty bool) er
 func (m *Migrator) clearVersion(ctx context.Context) error {
 	_, err := m.sql.ExecContext(ctx, `DELETE FROM schema_migrations`)
 	return err
-}
-
-func (m *Migrator) pending(current int64) ([]migrationStep, error) {
-	steps, err := migrationFiles(m.files)
-	if err != nil {
-		return nil, err
-	}
-	var pending []migrationStep
-	for _, step := range steps {
-		if step.version > current {
-			pending = append(pending, step)
-		}
-	}
-	return pending, nil
-}
-
-func (m *Migrator) step(current int64) (migrationStep, int64, error) {
-	steps, err := migrationFiles(m.files)
-	if err != nil {
-		return migrationStep{}, 0, err
-	}
-	var previous int64
-	for _, step := range steps {
-		if step.version == current {
-			return step, previous, nil
-		}
-		previous = step.version
-	}
-	return migrationStep{}, 0, fmt.Errorf("database: down file for version %d is missing", current)
 }
 
 func migrationFiles(files fs.FS) ([]migrationStep, error) {

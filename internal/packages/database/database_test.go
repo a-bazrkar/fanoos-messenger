@@ -19,7 +19,7 @@ func testConfig(path string) Config {
 }
 
 func TestBuildDSN(t *testing.T) {
-	dsn := buildDSN(testConfig(":memory:"))
+	dsn := buildDSN(testConfig(MemoryPath))
 	for _, want := range []string{
 		"file::memory:?cache=shared&",
 		"_pragma=foreign_keys(1)",
@@ -39,7 +39,7 @@ func TestBuildDSN(t *testing.T) {
 
 func TestNewAndNestedTransactor(t *testing.T) {
 	ctx := context.Background()
-	db, tx, err := New(ctx, testConfig(":memory:"))
+	db, tx, err := New(ctx, testConfig(MemoryPath))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func TestNewMigratorFSFailsClosed(t *testing.T) {
 func TestCancelledContextRejected(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, _, err := New(ctx, testConfig(":memory:")); err == nil {
+	if _, _, err := New(ctx, testConfig(MemoryPath)); err == nil {
 		t.Fatal("cancelled context was accepted")
 	}
 }

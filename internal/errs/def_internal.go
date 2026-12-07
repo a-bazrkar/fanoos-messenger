@@ -11,3 +11,11 @@ func (Internal) UnexpectedError() errcore.Definition {
 func (Internal) PanicRecovered() errcore.Definition {
 	return errcore.Def(InternalPanicRecoveredCode, InternalPanicRecoveredKey, InternalCategory, "An unexpected error occurred").WithAlert()
 }
+
+func (Internal) ContextCanceled() errcore.Definition {
+	return errcore.Def(ContextCanceledCode, ContextCanceledKey, InternalCategory, "The request was canceled")
+}
+
+func (Internal) ContextDeadlineExceeded() errcore.Definition {
+	return errcore.Def(ContextDeadlineExceededCode, ContextDeadlineExceededKey, InternalCategory, "The request deadline was exceeded")
+}

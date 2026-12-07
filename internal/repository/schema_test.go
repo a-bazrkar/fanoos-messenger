@@ -55,7 +55,7 @@ func TestSchemaRoundTrip(t *testing.T) {
 		t.Fatal("created user id was not returned")
 	}
 	user = &createdUser
-	if err := users.UpdateLastSeen(ctx, user.ID, now); err != nil {
+	if _, err := users.UpdateLastSeen(ctx, user.ID, now); err != nil {
 		t.Fatal(err)
 	}
 	seen, err := users.GetByID(ctx, user.ID)
@@ -194,10 +194,10 @@ func TestSchemaRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	desc := "hello"
-	if err := groupConvos.UpdateName(ctx, group.ID, name); err != nil {
+	if _, err := groupConvos.UpdateName(ctx, group.ID, name); err != nil {
 		t.Fatal(err)
 	}
-	if err := groupConvos.UpdateDescription(ctx, group.ID, &desc); err != nil {
+	if _, err := groupConvos.UpdateDescription(ctx, group.ID, &desc); err != nil {
 		t.Fatal(err)
 	}
 	foundGroups, err := groupConvos.SearchByName(ctx, "ro", 10)
@@ -215,7 +215,7 @@ func TestSchemaRoundTrip(t *testing.T) {
 	if _, err := directMembers.Create(ctx, &model.MemberDirect{MemberID: member.ID}); err != nil {
 		t.Fatal(err)
 	}
-	if err := directMembers.SetClosed(ctx, member.ID, true); err != nil {
+	if _, err := directMembers.SetClosed(ctx, member.ID, true); err != nil {
 		t.Fatal(err)
 	}
 	gotDirect, err := directMembers.Get(ctx, member.ID)
@@ -245,7 +245,7 @@ func TestSchemaRoundTrip(t *testing.T) {
 	}
 	leftAt := now
 	reason := string(constant.LeftReasonLeft)
-	if err := groupMembers.SetLeft(ctx, groupMember.ID, &leftAt, &reason); err != nil {
+	if _, err := groupMembers.SetLeft(ctx, groupMember.ID, &leftAt, &reason); err != nil {
 		t.Fatal(err)
 	}
 	left, err := groupMembers.Get(ctx, groupMember.ID)
@@ -267,7 +267,7 @@ func TestSchemaRoundTrip(t *testing.T) {
 	if _, err := messages.Create(ctx, msg); err != nil {
 		t.Fatal(err)
 	}
-	sent, err := messages.ListBySender(ctx, user.ID, 0, 10)
+	sent, err := messages.ListBySender(ctx, user.ID, 10)
 	if err != nil || len(sent) != 1 || sent[0].ID != msg.ID {
 		t.Fatalf("messages by sender = %+v, %v", sent, err)
 	}
@@ -279,7 +279,7 @@ func TestSchemaRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	edited := "hi!"
-	if err := textMessages.Update(ctx, msg.ID, &edited, now+1); err != nil {
+	if _, err := textMessages.Update(ctx, msg.ID, &edited, now+1); err != nil {
 		t.Fatal(err)
 	}
 	text, err := textMessages.Get(ctx, msg.ID)
@@ -362,7 +362,7 @@ func TestSchemaRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := membershipRequests.UpdateStatus(ctx, request.ID, string(constant.ConversationGroupMembershipRequestStatusApproved), now+1); err != nil {
+	if _, err := membershipRequests.UpdateStatus(ctx, request.ID, string(constant.ConversationGroupMembershipRequestStatusApproved), now+1); err != nil {
 		t.Fatal(err)
 	}
 	approved, err := membershipRequests.GetByID(ctx, request.ID)

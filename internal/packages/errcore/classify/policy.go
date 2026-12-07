@@ -32,58 +32,72 @@ func Log(log logger.Logger, class Classification, ctx context.Context, scope Sco
 	if !class.ShouldLog || log == nil {
 		return
 	}
-	ev := log.WithLevel(loggerLevel(class.LogLevel))
-	ev.Int64("error_code", int64(class.Code))
-	ev.Str("error_key", string(class.Key))
-	ev.Str("error_category", class.Category.Name())
+
+	event := log.WithLevel(loggerLevel(class.LogLevel))
+
+	// Base identity fields for the error.
+	event.Int64("error_code", int64(class.Code))
+	event.Str("error_key", string(class.Key))
+	event.Str("error_category", class.Category.Name())
 	if class.Cause != nil {
-		ev.Err(class.Cause)
+		event.Err(class.Cause)
 	}
-	if id := firstString(class.Operation.RequestID, ctxString(errcore.RequestID(ctx))); id != "" {
-		ev.Str("request_id", id)
+
+	// Prefer ids captured on the operation, then fall back to ctx values.
+	requestID, _ := errcore.RequestID(ctx)
+	if id := firstString(class.Operation.RequestID, requestID); id != "" {
+		event.Str("request_id", id)
 	}
-	if id := firstString(class.Operation.TraceID, ctxString(errcore.TraceID(ctx))); id != "" {
-		ev.Str("trace_id", id)
+	traceID, _ := errcore.TraceID(ctx)
+	if id := firstString(class.Operation.TraceID, traceID); id != "" {
+		event.Str("trace_id", id)
 	}
 	if class.Operation.HasUserID {
-		ev.Int64("user_id", class.Operation.UserID)
+		event.Int64("user_id", class.Operation.UserID)
 	} else if id, ok := errcore.UserID(ctx); ok {
-		ev.Int64("user_id", id)
+		event.Int64("user_id", id)
 	}
 	if class.Operation.HasConversationID {
-		ev.Int64("conversation_id", class.Operation.ConversationID)
+		event.Int64("conversation_id", class.Operation.ConversationID)
 	} else if id, ok := errcore.ConversationID(ctx); ok {
-		ev.Int64("conversation_id", id)
+		event.Int64("conversation_id", id)
 	}
-	if id := firstString(class.Operation.ConnectionID, ctxString(errcore.ConnectionID(ctx))); id != "" {
-		ev.Str("connection_id", id)
+	connectionID, _ := errcore.ConnectionID(ctx)
+	if id := firstString(class.Operation.ConnectionID, connectionID); id != "" {
+		event.Str("connection_id", id)
 	}
+
+	// Scope labels for transport and route.
 	if scope.Transport != "" {
-		ev.Str("transport", scope.Transport)
+		event.Str("transport", scope.Transport)
 	}
 	if scope.Component != "" && scope.Component != scope.Transport {
-		ev.Str("component", scope.Component)
+		event.Str("component", scope.Component)
 	}
-	if method := firstString(scope.Method, firstString(class.Operation.Method, ctxString(errcore.Method(ctx)))); method != "" {
-		ev.Str("method", method)
+	methodValue, _ := errcore.Method(ctx)
+	if method := firstString(scope.Method, firstString(class.Operation.Method, methodValue)); method != "" {
+		event.Str("method", method)
 	}
-	if path := firstString(scope.Path, firstString(class.Operation.Path, ctxString(errcore.Path(ctx)))); path != "" {
-		ev.Str("path", path)
+	pathValue, _ := errcore.Path(ctx)
+	if path := firstString(scope.Path, firstString(class.Operation.Path, pathValue)); path != "" {
+		event.Str("path", path)
 	}
+
+	// Optional detail fields.
 	if len(class.Metadata) > 0 {
-		ev.Interface("metadata", class.Metadata)
+		event.Interface("metadata", class.Metadata)
 	}
 	if class.Stack != "" {
-		ev.Str("stack", class.Stack)
+		event.Str("stack", class.Stack)
 	}
-	ev.Bool("alert", class.ShouldAlert)
+	event.Bool("alert", class.ShouldAlert)
 	if class.RetrySend == errcore.SendServerOnly || class.RetrySend == errcore.SendClientAndServer {
-		ev.Bool("retryable", class.Retryable)
+		event.Bool("retryable", class.Retryable)
 		if class.RetryAfterMs > 0 {
-			ev.Int64("retry_after_ms", int64(class.RetryAfterMs))
+			event.Int64("retry_after_ms", int64(class.RetryAfterMs))
 		}
 	}
-	ev.Msg("error")
+	event.Msg("error")
 }
 
 func firstString(primary, fallback string) string {
@@ -91,8 +105,4 @@ func firstString(primary, fallback string) string {
 		return primary
 	}
 	return fallback
-}
-
-func ctxString(v string, _ bool) string {
-	return v
 }

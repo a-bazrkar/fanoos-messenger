@@ -26,44 +26,53 @@ func captureOperation(ctx context.Context) Operation {
 	if ctx == nil {
 		return Operation{}
 	}
-	var op Operation
+
+	var operation Operation
+
+	// Copy request and trace ids when present.
 	if id, ok := RequestID(ctx); ok {
-		op.RequestID = id
+		operation.RequestID = id
 	}
 	if id, ok := TraceID(ctx); ok {
-		op.TraceID = id
+		operation.TraceID = id
 	}
+
+	// Copy numeric entity ids and mark them present.
 	if id, ok := UserID(ctx); ok {
-		op.UserID = id
-		op.HasUserID = true
+		operation.UserID = id
+		operation.HasUserID = true
 	}
 	if id, ok := ConversationID(ctx); ok {
-		op.ConversationID = id
-		op.HasConversationID = true
+		operation.ConversationID = id
+		operation.HasConversationID = true
 	}
+
+	// Copy connection and route labels.
 	if id, ok := ConnectionID(ctx); ok {
-		op.ConnectionID = id
+		operation.ConnectionID = id
 	}
 	if method, ok := Method(ctx); ok {
-		op.Method = method
+		operation.Method = method
 	}
 	if path, ok := Path(ctx); ok {
-		op.Path = path
+		operation.Path = path
 	}
-	return op
+
+	return operation
 }
 
-// captureFrames records caller frames outside this package, up to 32.
+// captureFrames records caller frames outside this package, up to MaxStackFrames.
 func captureFrames() []string {
 	var pcs [64]uintptr
 	n := runtime.Callers(1, pcs[:])
 	frames := runtime.CallersFrames(pcs[:n])
-	out := make([]string, 0, 16)
+	captured := make([]string, 0, 16)
 	for {
 		frame, more := frames.Next()
 		if !skipFrame(frame.Function) {
-			out = append(out, formatFrame(frame))
-			if len(out) == 32 {
+			// Keep path as runtime reported; only shorten the function name.
+			captured = append(captured, fmt.Sprintf("%s:%d %s", frame.File, frame.Line, shortFunc(frame.Function)))
+			if len(captured) == MaxStackFrames {
 				break
 			}
 		}
@@ -71,17 +80,12 @@ func captureFrames() []string {
 			break
 		}
 	}
-	return out
+	return captured
 }
 
 // skipFrame drops runtime frames and frames inside this package.
 func skipFrame(fn string) bool {
 	return fn == "" || strings.HasPrefix(fn, "runtime.") || strings.Contains(fn, "/errcore.") || strings.Contains(fn, "/errcore/")
-}
-
-// formatFrame keeps the path runtime reported. It only shortens the function name.
-func formatFrame(frame runtime.Frame) string {
-	return fmt.Sprintf("%s:%d %s", frame.File, frame.Line, shortFunc(frame.Function))
 }
 
 // shortFunc keeps the last package element and the function name.

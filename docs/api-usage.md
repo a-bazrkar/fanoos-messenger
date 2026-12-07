@@ -117,33 +117,38 @@ if errors.Is(err, errcore.New(nil, errs.UserNotFoundKey)) {
 
 ## 3. Repository
 
-A repository turns a missing row into that entity's `not_found` key with `errcore.New`. `user.not_found` is the user lookup. The same call uses `friend.not_found`, `block.not_found`, `file.not_found`, `conversation.not_found`, `message.not_found`, `member.not_found`, `reaction.not_found`, or `invite.not_found` for those entities. Any other driver error goes through `dbErr`. Context cancellation and a deadline are returned unchanged.
+A repository turns a missing row into that entity's `not_found` key with `errcore.New`. `user.not_found` is the user lookup. The same call uses `friend.not_found`, `block.not_found`, `file.not_found`, `conversation.not_found`, `message.not_found`, `member.not_found`, `reaction.not_found`, or `invite.not_found` for those entities. Every other driver or context failure goes through `dbutil.ClassifyError`.
 
-`dbErr` switches on the driver error and keeps it on the unwrap chain. `DATABASE` uses `WithInternalServerError`, so the client still sees `internal.unexpected_error` and HTTP 500. The log keeps the database key.
+`ClassifyError` maps context cancel/deadline onto `context.canceled` / `context.deadline_exceeded` (both `INTERNAL`, so the client still sees `internal.unexpected_error`) and maps other driver errors with `databaseKey`. `DATABASE` uses `WithInternalServerError`, so the client still sees `internal.unexpected_error` and HTTP 500. The log keeps the specific key.
 
 | Driver error | Key |
 | --- | --- |
-| `gorm.ErrRecordNotFound` on a call that did not pass an entity key | `database.not_found` |
+| `context.Canceled` | `context.canceled` |
+| `context.DeadlineExceeded` | `context.deadline_exceeded` |
+| `gorm.ErrRecordNotFound` on a call that did not check an entity key | `database.not_found` |
 | unique or primary-key violation | `database.conflict` |
 | the database file or a table is locked | `database.busy` |
 | read-only, permission, I/O, corrupt, full, or a file that cannot be opened | `database.connection_failed` |
 | other constraint or query failure | `database.query_failed` |
 | anything else, including a nil row | `internal.unexpected_error` |
 
-`GetByID` goes through `notFound`:
+`GetByID` checks not-found explicitly:
 
 ```go
 func (r *User) GetByID(ctx context.Context, id int64) (model.User, error) {
-    var row model.User
-    err := r.db.GORM(ctx).Where("id = ?", id).First(&row).Error
+    var user model.User
+    err := r.db.GORM(ctx).Where("id = ?", id).First(&user).Error
     if err != nil {
-        return model.User{}, notFound(ctx, err, errs.UserNotFoundKey)
+        if errors.Is(err, gorm.ErrRecordNotFound) {
+            return model.User{}, errcore.New(ctx, errs.UserNotFoundKey)
+        }
+        return model.User{}, dbutil.ClassifyError(ctx, err)
     }
-    return row, nil
+    return user, nil
 }
 ```
 
-`notFound` returns `errcore.New` for `gorm.ErrRecordNotFound` and `dbErr` for every other error. The client message for a miss is "User not found" and HTTP 404. A driver failure's client message is "An unexpected error occurred", and the SQL text stays on the cause and on the log line. A list that matches nothing is an empty slice and is not an error. A row with no `not_found` key, such as a refresh token, a pin, or a membership request, still uses `dbErr`, so a miss there is `database.not_found`.
+Creates use `dbutil.CreateOne` / `dbutil.CreateMany`. The client message for a miss is "User not found" and HTTP 404. A driver failure's client message is "An unexpected error occurred", and the SQL text stays on the cause and on the log line. A list that matches nothing is an empty slice and is not an error. A row with no entity `not_found` key, such as a refresh token, a pin, or a membership request, uses `ClassifyError` only, so a miss there is `database.not_found`.
 
 The repository does not call `c.JSON`, `Classify`, or `Log`.
 

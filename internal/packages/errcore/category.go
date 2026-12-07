@@ -6,72 +6,79 @@ import (
 	"sync/atomic"
 )
 
-// categoryName is the public category label: uppercase words and underscores.
-var categoryName = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
+// categoryNamePattern is the public category label: uppercase words and underscores.
+var categoryNamePattern = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
 
 // Category is one class of error. The application builds each value with NewCategory
 // and registers the set before definitions are loaded.
 type Category struct {
-	name                string
-	status              int
-	closeCode           int
-	level               LogLevel
-	rateLimit           bool
-	internalServerError bool
+	categoryName              string
+	httpStatus                int
+	websocketCloseCode        int
+	logLevel                  LogLevel
+	rateLimitEnabled          bool
+	maskAsInternalServerError bool
 }
 
 // NewCategory binds a category name to an HTTP status, a WebSocket close code, and a log level.
-// closeCode is the private-use code (4000–4999) CloseSocket copies onto a definition.
-func NewCategory(name string, status int, closeCode int, level LogLevel) Category {
-	return Category{name: name, status: status, closeCode: closeCode, level: level}
+// websocketCloseCode is the private-use code (4000–4999) CloseSocket copies onto a definition.
+func NewCategory(categoryName string, httpStatus int, websocketCloseCode int, logLevel LogLevel) Category {
+	return Category{
+		categoryName:       categoryName,
+		httpStatus:         httpStatus,
+		websocketCloseCode: websocketCloseCode,
+		logLevel:           logLevel,
+	}
 }
 
 // WithRateLimit marks the category so a retry policy other than SendNone fills
 // retry_after_ms from the limiter that rejected the call.
-func (c Category) WithRateLimit() Category {
-	c.rateLimit = true
-	return c
+func (category Category) WithRateLimit() Category {
+	category.rateLimitEnabled = true
+	return category
 }
 
 // WithInternalServerError marks the category so the client receives the
 // registered internal.unexpected_error definition. Logs keep the original error.
-func (c Category) WithInternalServerError() Category {
-	c.internalServerError = true
-	return c
+func (category Category) WithInternalServerError() Category {
+	category.maskAsInternalServerError = true
+	return category
 }
 
 // Name is the label written on the log line.
-func (c Category) Name() string { return c.name }
+func (category Category) Name() string { return category.categoryName }
 
 // Status is the HTTP status bound at construction.
-func (c Category) Status() int { return c.status }
+func (category Category) Status() int { return category.httpStatus }
 
 // CloseCode is the WebSocket close code bound at construction.
-func (c Category) CloseCode() int { return c.closeCode }
+func (category Category) CloseCode() int { return category.websocketCloseCode }
 
 // Level is the log level bound at construction.
-func (c Category) Level() LogLevel { return c.level }
+func (category Category) Level() LogLevel { return category.logLevel }
 
 // HasRateLimit reports whether this category fills retry_after_ms from a limiter.
-func (c Category) HasRateLimit() bool { return c.rateLimit }
+func (category Category) HasRateLimit() bool { return category.rateLimitEnabled }
 
 // HasInternalServerError reports whether client responses in this category are
 // replaced by the registered internal.unexpected_error definition.
-func (c Category) HasInternalServerError() bool { return c.internalServerError }
+func (category Category) HasInternalServerError() bool {
+	return category.maskAsInternalServerError
+}
 
 // checkCategory reports a name, status, close code, or log level that cannot be registered.
-func checkCategory(c Category) error {
-	if !categoryName.MatchString(c.name) {
-		return fmt.Errorf("invalid name %q", c.name)
+func checkCategory(category Category) error {
+	if !categoryNamePattern.MatchString(category.categoryName) {
+		return fmt.Errorf("invalid name %q", category.categoryName)
 	}
-	if c.status < 400 || c.status > 599 {
-		return fmt.Errorf("http status %d for %s", c.status, c.name)
+	if category.httpStatus < HTTPStatusMin || category.httpStatus > HTTPStatusMax {
+		return fmt.Errorf("http status %d for %s", category.httpStatus, category.categoryName)
 	}
-	if c.closeCode < 4000 || c.closeCode > 4999 {
-		return fmt.Errorf("close code %d for %s is outside 4000-4999", c.closeCode, c.name)
+	if category.websocketCloseCode < WebSocketCloseCodeMin || category.websocketCloseCode > WebSocketCloseCodeMax {
+		return fmt.Errorf("close code %d for %s is outside %d-%d", category.websocketCloseCode, category.categoryName, WebSocketCloseCodeMin, WebSocketCloseCodeMax)
 	}
-	if !validLevel(c.level) {
-		return fmt.Errorf("invalid log level %q for %s", c.level, c.name)
+	if !validLevel(category.logLevel) {
+		return fmt.Errorf("invalid log level %q for %s", category.logLevel, category.categoryName)
 	}
 	return nil
 }
@@ -89,24 +96,24 @@ func MustRegisterCategories(categories ...Category) {
 		panic("errcore: no categories")
 	}
 	byName := make(map[string]Category, len(categories))
-	for _, c := range categories {
-		if err := checkCategory(c); err != nil {
+	for _, category := range categories {
+		if err := checkCategory(category); err != nil {
 			panic(fmt.Errorf("errcore: category: %w", err))
 		}
-		if _, ok := byName[c.name]; ok {
-			panic("errcore: duplicate category " + c.name)
+		if _, ok := byName[category.categoryName]; ok {
+			panic("errcore: duplicate category " + category.categoryName)
 		}
-		byName[c.name] = c
+		byName[category.categoryName] = category
 	}
 	categorySet.Store(&categoryTable{byName: byName})
 }
 
-// RegisteredCategory reports whether c is one of the categories installed by MustRegisterCategories.
-func RegisteredCategory(c Category) bool {
+// RegisteredCategory reports whether category is one of the categories installed by MustRegisterCategories.
+func RegisteredCategory(category Category) bool {
 	table := categorySet.Load()
 	if table == nil {
 		return false
 	}
-	got, ok := table.byName[c.name]
-	return ok && got == c
+	got, ok := table.byName[category.categoryName]
+	return ok && got == category
 }

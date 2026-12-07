@@ -567,10 +567,6 @@ func prepare(class classify.Classification) classify.Classification {
     return class
 }
 
-func HTTPBodyFrom(class classify.Classification) HTTPBody {
-    return HTTPBody{Error: Public(class)}
-}
-
 func EventFrom(class classify.Classification) Event {
     return Event{Type: EventTypeError, Error: Public(class)}
 }
@@ -585,7 +581,7 @@ func AbortWithError(c *gin.Context, log logger.Logger, err error) {
     }
     class := classify.Classify(err)
     if !isHandled(c) {
-        markHandled(c)
+        c.Set(contextHandledKey, true)
         classify.Log(log, class, requestContext(c), httpScope(c))
     }
     WriteHTTPError(c, class)
@@ -600,7 +596,7 @@ func WriteHTTPError(c *gin.Context, class classify.Classification) {
         return
     }
     class = maskInternal(prepare(class))
-    c.AbortWithStatusJSON(class.HTTPStatus, HTTPBodyFrom(class))
+    c.AbortWithStatusJSON(class.HTTPStatus, HTTPBody{Error: publicReady(class)})
 }
 ```
 
@@ -929,7 +925,7 @@ Fields, and when they are omitted:
    3. `prepare` fills any empty public field from `Fallback`.
    4. A category marked `WithInternalServerError` replaces the client code, key, and message with `internal.unexpected_error`. HTTP status becomes the fallback's too. When the original socket policy closes, close code becomes the fallback category's close code. `KeepOriginalStatus` leaves both status and close code alone. Retry, socket policy, stack, and frames stay.
    5. The status written on the response is that result.
-   6. The body is `HTTPBodyFrom`, which is `{"error": Public(class)}`.
+   6. The body is `HTTPBody{Error: publicReady(class)}`, which is `{"error": ...}` after prepare/mask.
 
 Client object for an unexpected failure whose definition is code `10161`, key `internal.unexpected_error`, HTTP 500, the default open-socket policy, and `SendNone`:
 

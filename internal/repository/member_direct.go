@@ -2,50 +2,72 @@ package repository
 
 import (
 	"context"
+	"errors"
 
 	"github.com/a-bazrkar/love-backend-go/internal/errs"
 	"github.com/a-bazrkar/love-backend-go/internal/model"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/database"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore"
+	"github.com/a-bazrkar/love-backend-go/internal/repository/dbutil"
+	"gorm.io/gorm"
 )
 
+// MemberDirect persists direct-chat membership metadata.
 type MemberDirect struct {
 	db *database.DB
 }
 
+// NewMemberDirect constructs a MemberDirect repository.
 func NewMemberDirect(db *database.DB) *MemberDirect {
 	return &MemberDirect{db: db}
 }
 
+// Create inserts direct membership metadata and returns the stored row.
 func (r *MemberDirect) Create(ctx context.Context, row *model.MemberDirect) (model.MemberDirect, error) {
-	return createOne(ctx, r.db, row)
+	return dbutil.CreateOne(ctx, r.db, row)
 }
 
+// Get loads direct membership metadata by member id.
 func (r *MemberDirect) Get(ctx context.Context, memberID int64) (model.MemberDirect, error) {
-	var row model.MemberDirect
-	err := r.db.GORM(ctx).Where("member_id = ?", memberID).First(&row).Error
+	var memberDirect model.MemberDirect
+	err := r.db.GORM(ctx).Where("member_id = ?", memberID).First(&memberDirect).Error
 	if err != nil {
-		return model.MemberDirect{}, notFound(ctx, err, errs.MemberNotFoundKey)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return model.MemberDirect{}, errcore.New(ctx, errs.MemberNotFoundKey)
+		}
+		return model.MemberDirect{}, dbutil.ClassifyError(ctx, err)
 	}
-	return row, nil
+
+	return memberDirect, nil
 }
 
+// ListByMemberIDs lists direct membership rows for the given member ids.
 func (r *MemberDirect) ListByMemberIDs(ctx context.Context, memberIDs []int64) ([]model.MemberDirect, error) {
-	if len(memberIDs) == 0 {
-		return nil, nil
+	var memberDirects []model.MemberDirect
+	err := r.db.GORM(ctx).Where("member_id IN ?", memberIDs).Find(&memberDirects).Error
+	if err != nil {
+		return nil, dbutil.ClassifyError(ctx, err)
 	}
-	var rows []model.MemberDirect
-	err := r.db.GORM(ctx).Where("member_id IN ?", memberIDs).Find(&rows).Error
-	return rows, dbErr(ctx, err)
+
+	return memberDirects, nil
 }
 
-func (r *MemberDirect) SetClosed(ctx context.Context, memberID int64, closed bool) error {
+// SetClosed updates closed state and returns the reloaded row.
+func (r *MemberDirect) SetClosed(ctx context.Context, memberID int64, closed bool) (model.MemberDirect, error) {
 	err := r.db.GORM(ctx).Model(&model.MemberDirect{}).Where("member_id = ?", memberID).
 		Update("is_closed", closed).Error
-	return dbErr(ctx, err)
+	if err != nil {
+		return model.MemberDirect{}, dbutil.ClassifyError(ctx, err)
+	}
+	return r.Get(ctx, memberID)
 }
 
-func (r *MemberDirect) SetMuted(ctx context.Context, memberID int64, muted bool) error {
+// SetMuted updates muted state and returns the reloaded row.
+func (r *MemberDirect) SetMuted(ctx context.Context, memberID int64, muted bool) (model.MemberDirect, error) {
 	err := r.db.GORM(ctx).Model(&model.MemberDirect{}).Where("member_id = ?", memberID).
 		Update("is_muted", muted).Error
-	return dbErr(ctx, err)
+	if err != nil {
+		return model.MemberDirect{}, dbutil.ClassifyError(ctx, err)
+	}
+	return r.Get(ctx, memberID)
 }

@@ -32,10 +32,18 @@ func New(ctx context.Context, cfg Config) (*DB, *Transactor, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
-	if err := ensureDir(cfg.Path); err != nil {
-		return nil, nil, err
+
+	// Ensure the parent directory exists for on-disk databases.
+	if cfg.Path != "" && cfg.Path != MemoryPath {
+		dir := filepath.Dir(cfg.Path)
+		if dir != "." && dir != "" {
+			if err := os.MkdirAll(dir, DirMode); err != nil {
+				return nil, nil, fmt.Errorf("database: create directory: %w", err)
+			}
+		}
 	}
 
+	// Open GORM over the shared SQLite pool.
 	gormDB, err := gorm.Open(sqlite.Open(buildDSN(cfg)), &gorm.Config{
 		SkipDefaultTransaction: true,
 	})
@@ -50,6 +58,7 @@ func New(ctx context.Context, cfg Config) (*DB, *Transactor, error) {
 	sqlDB.SetMaxOpenConns(cfg.MaxOpenConns)
 	sqlDB.SetMaxIdleConns(cfg.MaxIdleConns)
 
+	// Fail closed if the pool cannot answer a ping.
 	if err := sqlDB.PingContext(ctx); err != nil {
 		_ = sqlDB.Close()
 		return nil, nil, fmt.Errorf("database: ping: %w", err)
@@ -60,16 +69,16 @@ func New(ctx context.Context, cfg Config) (*DB, *Transactor, error) {
 
 // EnableMetrics records query counts and durations for this pool.
 // Call it only when metrics are enabled.
-func (r *DB) EnableMetrics() {
-	if r == nil {
+func (db *DB) EnableMetrics() {
+	if db == nil {
 		return
 	}
-	metrics.Instrument(r.base)
+	metrics.Instrument(db.base)
 }
 
 // Close closes the shared pool.
-func (r *DB) Close() error {
-	sqlDB, err := r.base.DB()
+func (db *DB) Close() error {
+	sqlDB, err := db.base.DB()
 	if err != nil {
 		return err
 	}
@@ -77,27 +86,23 @@ func (r *DB) Close() error {
 }
 
 // GORM returns the transaction stored in ctx, or the plain pool when there is none.
-func (r *DB) GORM(ctx context.Context) *gorm.DB {
+func (db *DB) GORM(ctx context.Context) *gorm.DB {
 	if tx, ok := txFromContext(ctx); ok {
 		return tx.WithContext(ctx)
 	}
-	return r.base.WithContext(ctx)
+	return db.base.WithContext(ctx)
 }
 
 // Run starts a transaction and passes a context that DB.GORM will see.
 // A Run inside a Run uses a savepoint. The transaction rolls back when fn returns an error.
 func (t *Transactor) Run(ctx context.Context, fn func(ctx context.Context) error) error {
-	db := t.base
+	gormDB := t.base
 	if tx, ok := txFromContext(ctx); ok {
-		db = tx
+		gormDB = tx
 	}
-	return db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return fn(withTx(ctx, tx))
+	return gormDB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		return fn(context.WithValue(ctx, txKey{}, tx))
 	})
-}
-
-func withTx(ctx context.Context, tx *gorm.DB) context.Context {
-	return context.WithValue(ctx, txKey{}, tx)
 }
 
 func txFromContext(ctx context.Context) (*gorm.DB, bool) {
@@ -105,26 +110,12 @@ func txFromContext(ctx context.Context) (*gorm.DB, bool) {
 	return tx, ok && tx != nil
 }
 
-func ensureDir(path string) error {
-	if path == "" || path == ":memory:" {
-		return nil
-	}
-	dir := filepath.Dir(path)
-	if dir == "." || dir == "" {
-		return nil
-	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("database: create directory: %w", err)
-	}
-	return nil
-}
-
 func buildDSN(cfg Config) string {
 	pragmas := fmt.Sprintf(
 		"_pragma=foreign_keys(1)&_pragma=busy_timeout(%d)&_pragma=journal_mode(WAL)", cfg.BusyTimeout.Milliseconds(),
 	)
 
-	if cfg.Path == ":memory:" {
+	if cfg.Path == MemoryPath {
 		return "file::memory:?cache=shared&" + pragmas
 	}
 	return "file:" + cfg.Path + "?" + pragmas

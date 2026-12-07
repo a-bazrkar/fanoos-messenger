@@ -129,7 +129,7 @@ func TestValidKeyAndOpenRejects(t *testing.T) {
 	if !validKey(obj.Key) {
 		t.Fatalf("produced invalid key %q", obj.Key)
 	}
-	if validKey("zz/"+obj.Key[3:]) {
+	if validKey("zz/" + obj.Key[3:]) {
 		t.Fatal("prefix mismatch accepted")
 	}
 	if validKey("ab/short") {

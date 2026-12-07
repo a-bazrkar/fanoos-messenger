@@ -48,19 +48,21 @@ func Respond(conn *websocket.Conn, class classify.Classification) error {
 	if conn == nil {
 		return stderrors.New("transport: nil connection")
 	}
+
+	// Prepare and mask once, then branch on socket policy.
 	class = maskInternal(prepare(class))
 	switch class.Socket {
 	case errcore.CloseWithoutEvent:
 		decision, _ := closeDecision(class)
 		return WriteClose(conn, decision.Code, decision.Reason)
 	case errcore.CloseWithEvent:
-		if err := writeEvent(conn, class); err != nil {
+		if err := conn.WriteJSON(Event{Type: EventTypeError, Error: publicReady(class)}); err != nil {
 			return err
 		}
 		decision, _ := closeDecision(class)
 		return WriteClose(conn, decision.Code, decision.Reason)
 	default:
-		return writeEvent(conn, class)
+		return conn.WriteJSON(Event{Type: EventTypeError, Error: publicReady(class)})
 	}
 }
 
@@ -70,10 +72,7 @@ func WriteEvent(w JSONWriter, class classify.Classification) error {
 	if w == nil {
 		return stderrors.New("transport: nil writer")
 	}
-	return writeEvent(w, maskInternal(prepare(class)))
-}
-
-func writeEvent(w JSONWriter, class classify.Classification) error {
+	class = maskInternal(prepare(class))
 	return w.WriteJSON(Event{Type: EventTypeError, Error: publicReady(class)})
 }
 
@@ -88,14 +87,14 @@ func CloseConn(conn *websocket.Conn, class classify.Classification) error {
 	return WriteClose(conn, decision.Code, decision.Reason)
 }
 
-// WriteClose sends a private-use close frame. code must be in 4000–4999.
+// WriteClose sends a private-use close frame. code must be in the private-use range.
 // The reason is truncated to the protocol limit and is safe to show to the client.
 func WriteClose(conn *websocket.Conn, code int, reason string) error {
 	if conn == nil {
 		return stderrors.New("transport: nil connection")
 	}
-	if code < 4000 || code > 4999 {
-		return fmt.Errorf("transport: close code %d is outside 4000-4999", code)
+	if code < errcore.WebSocketCloseCodeMin || code > errcore.WebSocketCloseCodeMax {
+		return fmt.Errorf("transport: close code %d is outside %d-%d", code, errcore.WebSocketCloseCodeMin, errcore.WebSocketCloseCodeMax)
 	}
 	reason = truncateReason(reason)
 	if reason == "" {

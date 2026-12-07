@@ -2,136 +2,203 @@ package repository
 
 import (
 	"context"
+	"errors"
 
 	"github.com/a-bazrkar/love-backend-go/internal/errs"
 	"github.com/a-bazrkar/love-backend-go/internal/model"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/database"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore"
+	"github.com/a-bazrkar/love-backend-go/internal/repository/dbutil"
+	"gorm.io/gorm"
 )
 
+// User persists user rows.
 type User struct {
 	db *database.DB
 }
 
+// NewUser constructs a User repository.
 func NewUser(db *database.DB) *User {
 	return &User{db: db}
 }
 
+// Create inserts a user and returns the stored row.
 func (r *User) Create(ctx context.Context, row *model.User) (model.User, error) {
-	return createOne(ctx, r.db, row)
+	return dbutil.CreateOne(ctx, r.db, row)
 }
 
+// GetByID loads a user by primary key.
 func (r *User) GetByID(ctx context.Context, id int64) (model.User, error) {
-	var row model.User
-	err := r.db.GORM(ctx).Where("id = ?", id).First(&row).Error
+	var user model.User
+	err := r.db.GORM(ctx).Where("id = ?", id).First(&user).Error
 	if err != nil {
-		return model.User{}, notFound(ctx, err, errs.UserNotFoundKey)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return model.User{}, errcore.New(ctx, errs.UserNotFoundKey)
+		}
+		return model.User{}, dbutil.ClassifyError(ctx, err)
 	}
-	return row, nil
+
+	return user, nil
 }
 
+// GetByUsername loads an active user by username.
 func (r *User) GetByUsername(ctx context.Context, username string) (model.User, error) {
-	var row model.User
-	err := r.db.GORM(ctx).Where("username = ? AND deleted_at IS NULL", username).First(&row).Error
+	var user model.User
+	err := r.db.GORM(ctx).Where("username = ? AND deleted_at IS NULL", username).First(&user).Error
 	if err != nil {
-		return model.User{}, notFound(ctx, err, errs.UserNotFoundKey)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return model.User{}, errcore.New(ctx, errs.UserNotFoundKey)
+		}
+		return model.User{}, dbutil.ClassifyError(ctx, err)
 	}
-	return row, nil
+
+	return user, nil
 }
 
+// GetByEmail loads an active user by email.
 func (r *User) GetByEmail(ctx context.Context, email string) (model.User, error) {
-	var row model.User
-	err := r.db.GORM(ctx).Where("email = ? AND deleted_at IS NULL", email).First(&row).Error
+	var user model.User
+	err := r.db.GORM(ctx).Where("email = ? AND deleted_at IS NULL", email).First(&user).Error
 	if err != nil {
-		return model.User{}, notFound(ctx, err, errs.UserNotFoundKey)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return model.User{}, errcore.New(ctx, errs.UserNotFoundKey)
+		}
+		return model.User{}, dbutil.ClassifyError(ctx, err)
 	}
-	return row, nil
+
+	return user, nil
 }
 
+// GetByIDs loads users for the given ids, ordered by id.
 func (r *User) GetByIDs(ctx context.Context, ids []int64) ([]model.User, error) {
-	if len(ids) == 0 {
-		return nil, nil
+	var users []model.User
+	err := r.db.GORM(ctx).Where("id IN ?", ids).Order("id").Find(&users).Error
+	if err != nil {
+		return nil, dbutil.ClassifyError(ctx, err)
 	}
-	var rows []model.User
-	err := r.db.GORM(ctx).Where("id IN ?", ids).Order("id").Find(&rows).Error
-	return rows, dbErr(ctx, err)
+
+	return users, nil
 }
 
+// Search finds active users by username or display name prefix.
 func (r *User) Search(ctx context.Context, query string, limit int) ([]model.User, error) {
-	pattern, ok := likePrefix(query)
-	if !ok {
-		return nil, nil
-	}
-	var rows []model.User
+	pattern := dbutil.LikePrefix(query)
+
+	var users []model.User
 	err := r.db.GORM(ctx).
 		Where("(username LIKE ? ESCAPE '\\' OR display_name LIKE ? ESCAPE '\\') AND deleted_at IS NULL", pattern, pattern).
 		Order("username").
 		Limit(limit).
-		Find(&rows).Error
-	return rows, dbErr(ctx, err)
+		Find(&users).Error
+	if err != nil {
+		return nil, dbutil.ClassifyError(ctx, err)
+	}
+
+	return users, nil
 }
 
-func (r *User) UpdateUsername(ctx context.Context, id int64, username string, updatedAt int64) error {
-	return r.update(ctx, id, map[string]any{
+// UpdateUsername updates a user's username and returns the reloaded row.
+func (r *User) UpdateUsername(ctx context.Context, id int64, username string, updatedAt int64) (model.User, error) {
+	if err := r.update(ctx, id, map[string]any{
 		"username":   username,
 		"updated_at": updatedAt,
-	})
+	}); err != nil {
+		return model.User{}, err
+	}
+	return r.GetByID(ctx, id)
 }
 
-func (r *User) UpdateEmail(ctx context.Context, id int64, email string, updatedAt int64) error {
-	return r.update(ctx, id, map[string]any{
+// UpdateEmail updates a user's email and returns the reloaded row.
+func (r *User) UpdateEmail(ctx context.Context, id int64, email string, updatedAt int64) (model.User, error) {
+	if err := r.update(ctx, id, map[string]any{
 		"email":      email,
 		"updated_at": updatedAt,
-	})
+	}); err != nil {
+		return model.User{}, err
+	}
+	return r.GetByID(ctx, id)
 }
 
-func (r *User) UpdatePassword(ctx context.Context, id int64, passwordHash string, updatedAt int64) error {
-	return r.update(ctx, id, map[string]any{
+// UpdatePassword updates a user's password hash and returns the reloaded row.
+func (r *User) UpdatePassword(ctx context.Context, id int64, passwordHash string, updatedAt int64) (model.User, error) {
+	if err := r.update(ctx, id, map[string]any{
 		"password_hash": passwordHash,
 		"updated_at":    updatedAt,
-	})
+	}); err != nil {
+		return model.User{}, err
+	}
+	return r.GetByID(ctx, id)
 }
 
-func (r *User) UpdateDisplayName(ctx context.Context, id int64, displayName string, updatedAt int64) error {
-	return r.update(ctx, id, map[string]any{
+// UpdateDisplayName updates a user's display name and returns the reloaded row.
+func (r *User) UpdateDisplayName(ctx context.Context, id int64, displayName string, updatedAt int64) (model.User, error) {
+	if err := r.update(ctx, id, map[string]any{
 		"display_name": displayName,
 		"updated_at":   updatedAt,
-	})
+	}); err != nil {
+		return model.User{}, err
+	}
+	return r.GetByID(ctx, id)
 }
 
-func (r *User) UpdateAvatar(ctx context.Context, id int64, avatarFileID *int64, updatedAt int64) error {
-	return r.update(ctx, id, map[string]any{
+// UpdateAvatar updates a user's avatar file id and returns the reloaded row.
+func (r *User) UpdateAvatar(ctx context.Context, id int64, avatarFileID *int64, updatedAt int64) (model.User, error) {
+	if err := r.update(ctx, id, map[string]any{
 		"avatar_file_id": avatarFileID,
 		"updated_at":     updatedAt,
-	})
+	}); err != nil {
+		return model.User{}, err
+	}
+	return r.GetByID(ctx, id)
 }
 
-func (r *User) UpdateStatus(ctx context.Context, id int64, status string, updatedAt int64) error {
-	return r.update(ctx, id, map[string]any{
+// UpdateStatus updates a user's status and returns the reloaded row.
+func (r *User) UpdateStatus(ctx context.Context, id int64, status string, updatedAt int64) (model.User, error) {
+	if err := r.update(ctx, id, map[string]any{
 		"status":     status,
 		"updated_at": updatedAt,
-	})
+	}); err != nil {
+		return model.User{}, err
+	}
+	return r.GetByID(ctx, id)
 }
 
-func (r *User) UpdateLastSeen(ctx context.Context, id int64, lastSeenAt int64) error {
+// UpdateLastSeen updates a user's last-seen timestamp and returns the reloaded row.
+func (r *User) UpdateLastSeen(ctx context.Context, id int64, lastSeenAt int64) (model.User, error) {
 	err := r.db.GORM(ctx).Model(&model.User{}).Where("id = ?", id).Update("last_seen_at", lastSeenAt).Error
-	return dbErr(ctx, err)
+	if err != nil {
+		return model.User{}, dbutil.ClassifyError(ctx, err)
+	}
+	return r.GetByID(ctx, id)
 }
 
-func (r *User) SoftDelete(ctx context.Context, id, deletedAt, updatedAt int64) error {
-	return r.update(ctx, id, map[string]any{
+// SoftDelete soft-deletes a user and returns the reloaded row.
+func (r *User) SoftDelete(ctx context.Context, id, deletedAt, updatedAt int64) (model.User, error) {
+	if err := r.update(ctx, id, map[string]any{
 		"deleted_at": deletedAt,
 		"updated_at": updatedAt,
-	})
+	}); err != nil {
+		return model.User{}, err
+	}
+	return r.GetByID(ctx, id)
 }
 
-func (r *User) Restore(ctx context.Context, id, updatedAt int64) error {
-	return r.update(ctx, id, map[string]any{
+// Restore clears soft-delete on a user and returns the reloaded row.
+func (r *User) Restore(ctx context.Context, id, updatedAt int64) (model.User, error) {
+	if err := r.update(ctx, id, map[string]any{
 		"deleted_at": nil,
 		"updated_at": updatedAt,
-	})
+	}); err != nil {
+		return model.User{}, err
+	}
+	return r.GetByID(ctx, id)
 }
 
 func (r *User) update(ctx context.Context, id int64, values map[string]any) error {
 	err := r.db.GORM(ctx).Model(&model.User{}).Where("id = ?", id).Updates(values).Error
-	return dbErr(ctx, err)
+	if err != nil {
+		return dbutil.ClassifyError(ctx, err)
+	}
+
+	return nil
 }

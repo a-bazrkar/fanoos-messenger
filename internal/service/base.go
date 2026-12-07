@@ -17,15 +17,15 @@ type UserRepository interface {
 	GetByEmail(ctx context.Context, email string) (model.User, error)
 	GetByIDs(ctx context.Context, ids []int64) ([]model.User, error)
 	Search(ctx context.Context, query string, limit int) ([]model.User, error)
-	UpdateUsername(ctx context.Context, id int64, username string, updatedAt int64) error
-	UpdateEmail(ctx context.Context, id int64, email string, updatedAt int64) error
-	UpdatePassword(ctx context.Context, id int64, passwordHash string, updatedAt int64) error
-	UpdateDisplayName(ctx context.Context, id int64, displayName string, updatedAt int64) error
-	UpdateAvatar(ctx context.Context, id int64, avatarFileID *int64, updatedAt int64) error
-	UpdateStatus(ctx context.Context, id int64, status string, updatedAt int64) error
-	UpdateLastSeen(ctx context.Context, id int64, lastSeenAt int64) error
-	SoftDelete(ctx context.Context, id, deletedAt, updatedAt int64) error
-	Restore(ctx context.Context, id, updatedAt int64) error
+	UpdateUsername(ctx context.Context, id int64, username string, updatedAt int64) (model.User, error)
+	UpdateEmail(ctx context.Context, id int64, email string, updatedAt int64) (model.User, error)
+	UpdatePassword(ctx context.Context, id int64, passwordHash string, updatedAt int64) (model.User, error)
+	UpdateDisplayName(ctx context.Context, id int64, displayName string, updatedAt int64) (model.User, error)
+	UpdateAvatar(ctx context.Context, id int64, avatarFileID *int64, updatedAt int64) (model.User, error)
+	UpdateStatus(ctx context.Context, id int64, status string, updatedAt int64) (model.User, error)
+	UpdateLastSeen(ctx context.Context, id int64, lastSeenAt int64) (model.User, error)
+	SoftDelete(ctx context.Context, id, deletedAt, updatedAt int64) (model.User, error)
+	Restore(ctx context.Context, id, updatedAt int64) (model.User, error)
 }
 
 type UserRefreshTokenRepository interface {
@@ -33,9 +33,9 @@ type UserRefreshTokenRepository interface {
 	GetByHash(ctx context.Context, tokenHash string) (model.UserRefreshToken, error)
 	GetByID(ctx context.Context, id int64) (model.UserRefreshToken, error)
 	ListByUser(ctx context.Context, userID int64) ([]model.UserRefreshToken, error)
-	Revoke(ctx context.Context, id, revokedAt int64) error
+	Revoke(ctx context.Context, id, revokedAt int64) (model.UserRefreshToken, error)
 	RevokeAllByUser(ctx context.Context, userID, revokedAt int64) error
-	UpdateExpiresAt(ctx context.Context, id, expiresAt int64) error
+	UpdateExpiresAt(ctx context.Context, id, expiresAt int64) (model.UserRefreshToken, error)
 	DeleteExpired(ctx context.Context, now int64) error
 	ListExpired(ctx context.Context, now int64, limit int) ([]model.UserRefreshToken, error)
 	ListUnrevoked(ctx context.Context, limit int) ([]model.UserRefreshToken, error)
@@ -47,7 +47,7 @@ type UserFriendshipRepository interface {
 	GetByID(ctx context.Context, id int64) (model.UserFriendship, error)
 	GetPair(ctx context.Context, userID, otherID int64) (model.UserFriendship, error)
 	ListByUser(ctx context.Context, userID int64) ([]model.UserFriendship, error)
-	Accept(ctx context.Context, requesterID, addresseeID, updatedAt int64) error
+	Accept(ctx context.Context, requesterID, addresseeID, updatedAt int64) (model.UserFriendship, error)
 	DeletePair(ctx context.Context, userID, otherID int64) error
 	ListMutualFriendIDs(ctx context.Context, userID, otherID int64) ([]int64, error)
 }
@@ -67,9 +67,9 @@ type ConversationCoreRepository interface {
 	GetByID(ctx context.Context, id int64) (model.Conversation, error)
 	GetByIDs(ctx context.Context, ids []int64) ([]model.Conversation, error)
 	GetSelf(ctx context.Context, createdBy int64) (model.Conversation, error)
-	UpdateTimestamp(ctx context.Context, id, updatedAt int64) error
-	SoftDelete(ctx context.Context, id, deletedAt, updatedAt int64) error
-	Restore(ctx context.Context, id, updatedAt int64) error
+	UpdateTimestamp(ctx context.Context, id, updatedAt int64) (model.Conversation, error)
+	SoftDelete(ctx context.Context, id, deletedAt, updatedAt int64) (model.Conversation, error)
+	Restore(ctx context.Context, id, updatedAt int64) (model.Conversation, error)
 }
 
 type ConversationDirectRepository interface {
@@ -82,10 +82,10 @@ type ConversationDirectRepository interface {
 type ConversationGroupRepository interface {
 	Create(ctx context.Context, row *model.ConversationGroup) (model.ConversationGroup, error)
 	Get(ctx context.Context, conversationID int64) (model.ConversationGroup, error)
-	UpdateName(ctx context.Context, conversationID int64, name string) error
-	UpdateDescription(ctx context.Context, conversationID int64, description *string) error
-	UpdateAvatar(ctx context.Context, conversationID int64, avatarFileID *int64) error
-	UpdateViewHistory(ctx context.Context, conversationID int64, viewHistory bool) error
+	UpdateName(ctx context.Context, conversationID int64, name string) (model.ConversationGroup, error)
+	UpdateDescription(ctx context.Context, conversationID int64, description *string) (model.ConversationGroup, error)
+	UpdateAvatar(ctx context.Context, conversationID int64, avatarFileID *int64) (model.ConversationGroup, error)
+	UpdateViewHistory(ctx context.Context, conversationID int64, viewHistory bool) (model.ConversationGroup, error)
 	SearchByName(ctx context.Context, query string, limit int) ([]model.ConversationGroup, error)
 }
 
@@ -93,10 +93,10 @@ type ConversationGroupInviteRepository interface {
 	Create(ctx context.Context, row *model.ConversationGroupInvite) (model.ConversationGroupInvite, error)
 	GetByCode(ctx context.Context, code string) (model.ConversationGroupInvite, error)
 	ListByGroup(ctx context.Context, groupConversationID int64) ([]model.ConversationGroupInvite, error)
-	IncrementUse(ctx context.Context, code string) error
-	Revoke(ctx context.Context, code string, revokedAt int64) error
-	UpdateExpiresAt(ctx context.Context, code string, expiresAt *int64) error
-	UpdateMaxUses(ctx context.Context, code string, maxUses *int64) error
+	IncrementUse(ctx context.Context, code string) (model.ConversationGroupInvite, error)
+	Revoke(ctx context.Context, code string, revokedAt int64) (model.ConversationGroupInvite, error)
+	UpdateExpiresAt(ctx context.Context, code string, expiresAt *int64) (model.ConversationGroupInvite, error)
+	UpdateMaxUses(ctx context.Context, code string, maxUses *int64) (model.ConversationGroupInvite, error)
 	Delete(ctx context.Context, code string) error
 	DeleteExpired(ctx context.Context, now int64) error
 }
@@ -107,7 +107,7 @@ type ConversationGroupMembershipRequestRepository interface {
 	GetPending(ctx context.Context, groupConversationID, userID int64) (model.ConversationGroupMembershipRequest, error)
 	ListPendingByGroup(ctx context.Context, groupConversationID int64) ([]model.ConversationGroupMembershipRequest, error)
 	ListByUser(ctx context.Context, userID int64) ([]model.ConversationGroupMembershipRequest, error)
-	UpdateStatus(ctx context.Context, id int64, status string, updatedAt int64) error
+	UpdateStatus(ctx context.Context, id int64, status string, updatedAt int64) (model.ConversationGroupMembershipRequest, error)
 }
 
 type MemberCoreRepository interface {
@@ -119,8 +119,8 @@ type MemberCoreRepository interface {
 	ListByUser(ctx context.Context, userID int64) ([]model.Member, error)
 	ListUserIDs(ctx context.Context, conversationID int64) ([]int64, error)
 	CountByConversation(ctx context.Context, conversationID int64) (int64, error)
-	SetLastRead(ctx context.Context, conversationID, userID, readAt int64, messageID *int64, updatedAt int64) error
-	SetClearedBefore(ctx context.Context, conversationID, userID int64, messageID *int64, updatedAt int64) error
+	SetLastRead(ctx context.Context, conversationID, userID, readAt int64, messageID *int64, updatedAt int64) (model.Member, error)
+	SetClearedBefore(ctx context.Context, conversationID, userID int64, messageID *int64, updatedAt int64) (model.Member, error)
 	ListMutualGroupIDs(ctx context.Context, userID, otherID int64) ([]int64, error)
 }
 
@@ -128,8 +128,8 @@ type MemberDirectRepository interface {
 	Create(ctx context.Context, row *model.MemberDirect) (model.MemberDirect, error)
 	Get(ctx context.Context, memberID int64) (model.MemberDirect, error)
 	ListByMemberIDs(ctx context.Context, memberIDs []int64) ([]model.MemberDirect, error)
-	SetClosed(ctx context.Context, memberID int64, closed bool) error
-	SetMuted(ctx context.Context, memberID int64, muted bool) error
+	SetClosed(ctx context.Context, memberID int64, closed bool) (model.MemberDirect, error)
+	SetMuted(ctx context.Context, memberID int64, muted bool) (model.MemberDirect, error)
 }
 
 type MemberGroupRepository interface {
@@ -137,11 +137,11 @@ type MemberGroupRepository interface {
 	CreateMany(ctx context.Context, rows []model.MemberGroup) ([]model.MemberGroup, error)
 	Get(ctx context.Context, memberID int64) (model.MemberGroup, error)
 	ListByMemberIDs(ctx context.Context, memberIDs []int64) ([]model.MemberGroup, error)
-	SetRole(ctx context.Context, memberID int64, role string) error
-	SetNotification(ctx context.Context, memberID int64, level string) error
-	SetNotificationsMutedUntil(ctx context.Context, memberID int64, until *int64) error
-	SetLeft(ctx context.Context, memberID int64, leftAt *int64, reason *string) error
-	SetMemberMuted(ctx context.Context, memberID int64, muted bool, until *int64) error
+	SetRole(ctx context.Context, memberID int64, role string) (model.MemberGroup, error)
+	SetNotification(ctx context.Context, memberID int64, level string) (model.MemberGroup, error)
+	SetNotificationsMutedUntil(ctx context.Context, memberID int64, until *int64) (model.MemberGroup, error)
+	SetLeft(ctx context.Context, memberID int64, leftAt *int64, reason *string) (model.MemberGroup, error)
+	SetMemberMuted(ctx context.Context, memberID int64, muted bool, until *int64) (model.MemberGroup, error)
 }
 
 type MessageCoreRepository interface {
@@ -149,22 +149,25 @@ type MessageCoreRepository interface {
 	GetByID(ctx context.Context, id int64) (model.Message, error)
 	GetByIDs(ctx context.Context, ids []int64) ([]model.Message, error)
 	GetByIdempotencyKey(ctx context.Context, senderID int64, key string) (model.Message, error)
-	ListBefore(ctx context.Context, conversationID, beforeID, afterID int64, limit int) ([]model.Message, error)
+	ListNewest(ctx context.Context, conversationID int64, limit int) ([]model.Message, error)
+	ListBefore(ctx context.Context, conversationID, beforeID int64, limit int) ([]model.Message, error)
+	ListBeforeAfter(ctx context.Context, conversationID, beforeID, afterID int64, limit int) ([]model.Message, error)
 	ListAfter(ctx context.Context, conversationID, afterID int64, limit int) ([]model.Message, error)
 	ListUpdatedSince(ctx context.Context, conversationID, updatedAt, id int64, limit int) ([]model.Message, error)
 	Latest(ctx context.Context, conversationID int64) (model.Message, error)
 	CountAfter(ctx context.Context, conversationID, afterID int64) (int64, error)
-	ListBySender(ctx context.Context, senderID, beforeID int64, limit int) ([]model.Message, error)
-	UpdateTimestamp(ctx context.Context, id, updatedAt int64) error
-	SoftDelete(ctx context.Context, id, deletedAt, updatedAt int64) error
-	Restore(ctx context.Context, id, updatedAt int64) error
+	ListBySender(ctx context.Context, senderID int64, limit int) ([]model.Message, error)
+	ListBySenderBefore(ctx context.Context, senderID, beforeID int64, limit int) ([]model.Message, error)
+	UpdateTimestamp(ctx context.Context, id, updatedAt int64) (model.Message, error)
+	SoftDelete(ctx context.Context, id, deletedAt, updatedAt int64) (model.Message, error)
+	Restore(ctx context.Context, id, updatedAt int64) (model.Message, error)
 }
 
 type MessageTextRepository interface {
 	Create(ctx context.Context, row *model.MessageText) (model.MessageText, error)
 	Get(ctx context.Context, messageID int64) (model.MessageText, error)
 	GetByMessageIDs(ctx context.Context, messageIDs []int64) ([]model.MessageText, error)
-	Update(ctx context.Context, messageID int64, content *string, editedAt int64) error
+	Update(ctx context.Context, messageID int64, content *string, editedAt int64) (model.MessageText, error)
 }
 
 type MessageTextAttachmentRepository interface {
@@ -181,7 +184,8 @@ type MessageTextMentionRepository interface {
 	CreateMany(ctx context.Context, rows []model.MessageTextMention) ([]model.MessageTextMention, error)
 	ListByTextMessage(ctx context.Context, textMessageID int64) ([]model.MessageTextMention, error)
 	ListByTextMessageIDs(ctx context.Context, textMessageIDs []int64) ([]model.MessageTextMention, error)
-	ListByUser(ctx context.Context, userID, beforeTextMessageID int64, limit int) ([]model.MessageTextMention, error)
+	ListByUser(ctx context.Context, userID int64, limit int) ([]model.MessageTextMention, error)
+	ListByUserBefore(ctx context.Context, userID, beforeTextMessageID int64, limit int) ([]model.MessageTextMention, error)
 	DeleteByMessage(ctx context.Context, textMessageID int64) error
 }
 
@@ -223,8 +227,8 @@ type FileRepository interface {
 	ListByUploader(ctx context.Context, uploaderID int64, limit int) ([]model.File, error)
 	ListBySHA256(ctx context.Context, sha256 []byte) ([]model.File, error)
 	ListPending(ctx context.Context, limit int) ([]model.File, error)
-	UpdateStatus(ctx context.Context, id int64, status string, updatedAt int64) error
-	UpdateMedia(ctx context.Context, id int64, width, height, durationMs *int64, updatedAt int64) error
+	UpdateStatus(ctx context.Context, id int64, status string, updatedAt int64) (model.File, error)
+	UpdateMedia(ctx context.Context, id int64, width, height, durationMs *int64, updatedAt int64) (model.File, error)
 }
 
 type UserRepos struct {

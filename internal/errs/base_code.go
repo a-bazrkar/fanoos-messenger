@@ -183,4 +183,10 @@ const (
 
 	InternalPanicRecoveredCode errcore.Code = errcore.InternalPanicRecoveredCode
 	InternalPanicRecoveredKey  errcore.Key  = errcore.InternalPanicRecoveredKey
+
+	ContextCanceledCode errcore.Code = 10163
+	ContextCanceledKey  errcore.Key  = "context.canceled"
+
+	ContextDeadlineExceededCode errcore.Code = 10164
+	ContextDeadlineExceededKey  errcore.Key  = "context.deadline_exceeded"
 )

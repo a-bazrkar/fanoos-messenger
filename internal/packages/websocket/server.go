@@ -302,5 +302,5 @@ func writeHTTPError(log logger.Logger, w http.ResponseWriter, r *http.Request, e
 		status = http.StatusInternalServerError
 	}
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(transport.HTTPBodyFrom(class))
+	_ = json.NewEncoder(w).Encode(transport.HTTPBody{Error: transport.Public(class)})
 }

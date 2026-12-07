@@ -2,67 +2,94 @@ package repository
 
 import (
 	"context"
+	"errors"
 
 	"github.com/a-bazrkar/love-backend-go/internal/constant"
 	"github.com/a-bazrkar/love-backend-go/internal/errs"
 	"github.com/a-bazrkar/love-backend-go/internal/model"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/database"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore"
+	"github.com/a-bazrkar/love-backend-go/internal/repository/dbutil"
+	"gorm.io/gorm"
 )
 
+// UserFriendship persists friendship rows.
 type UserFriendship struct {
 	db *database.DB
 }
 
+// NewUserFriendship constructs a UserFriendship repository.
 func NewUserFriendship(db *database.DB) *UserFriendship {
 	return &UserFriendship{db: db}
 }
 
+// Create inserts a friendship and returns the stored row.
 func (r *UserFriendship) Create(ctx context.Context, row *model.UserFriendship) (model.UserFriendship, error) {
-	return createOne(ctx, r.db, row)
+	return dbutil.CreateOne(ctx, r.db, row)
 }
 
+// GetByID loads a friendship by primary key.
 func (r *UserFriendship) GetByID(ctx context.Context, id int64) (model.UserFriendship, error) {
-	var row model.UserFriendship
-	err := r.db.GORM(ctx).Where("id = ?", id).First(&row).Error
+	var friendship model.UserFriendship
+	err := r.db.GORM(ctx).Where("id = ?", id).First(&friendship).Error
 	if err != nil {
-		return model.UserFriendship{}, notFound(ctx, err, errs.FriendNotFoundKey)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return model.UserFriendship{}, errcore.New(ctx, errs.FriendNotFoundKey)
+		}
+		return model.UserFriendship{}, dbutil.ClassifyError(ctx, err)
 	}
-	return row, nil
+
+	return friendship, nil
 }
 
+// GetPair loads a friendship in either requester/addressee direction.
 func (r *UserFriendship) GetPair(ctx context.Context, userID, otherID int64) (model.UserFriendship, error) {
-	var row model.UserFriendship
+	var friendship model.UserFriendship
 	err := r.db.GORM(ctx).
 		Where(
 			"(requester_id = ? AND addressee_id = ?) OR (requester_id = ? AND addressee_id = ?)",
 			userID, otherID, otherID, userID,
 		).
-		First(&row).Error
+		First(&friendship).Error
 	if err != nil {
-		return model.UserFriendship{}, notFound(ctx, err, errs.FriendNotFoundKey)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return model.UserFriendship{}, errcore.New(ctx, errs.FriendNotFoundKey)
+		}
+		return model.UserFriendship{}, dbutil.ClassifyError(ctx, err)
 	}
-	return row, nil
+
+	return friendship, nil
 }
 
+// ListByUser lists friendships involving a user, newest first.
 func (r *UserFriendship) ListByUser(ctx context.Context, userID int64) ([]model.UserFriendship, error) {
-	var rows []model.UserFriendship
+	var friendships []model.UserFriendship
 	err := r.db.GORM(ctx).
 		Where("requester_id = ? OR addressee_id = ?", userID, userID).
 		Order("updated_at DESC, id DESC").
-		Find(&rows).Error
-	return rows, dbErr(ctx, err)
+		Find(&friendships).Error
+	if err != nil {
+		return nil, dbutil.ClassifyError(ctx, err)
+	}
+
+	return friendships, nil
 }
 
-func (r *UserFriendship) Accept(ctx context.Context, requesterID, addresseeID, updatedAt int64) error {
+// Accept marks a directed request as accepted and returns the reloaded friendship.
+func (r *UserFriendship) Accept(ctx context.Context, requesterID, addresseeID, updatedAt int64) (model.UserFriendship, error) {
 	err := r.db.GORM(ctx).Model(&model.UserFriendship{}).
 		Where("requester_id = ? AND addressee_id = ?", requesterID, addresseeID).
 		Updates(map[string]any{
 			"status":     string(constant.FriendStatusAccepted),
 			"updated_at": updatedAt,
 		}).Error
-	return dbErr(ctx, err)
+	if err != nil {
+		return model.UserFriendship{}, dbutil.ClassifyError(ctx, err)
+	}
+	return r.GetPair(ctx, requesterID, addresseeID)
 }
 
+// DeletePair hard-deletes the friendship row in either direction between two users.
 func (r *UserFriendship) DeletePair(ctx context.Context, userID, otherID int64) error {
 	err := r.db.GORM(ctx).
 		Where(
@@ -70,14 +97,16 @@ func (r *UserFriendship) DeletePair(ctx context.Context, userID, otherID int64) 
 			userID, otherID, otherID, userID,
 		).
 		Delete(&model.UserFriendship{}).Error
-	return dbErr(ctx, err)
+	if err != nil {
+		return dbutil.ClassifyError(ctx, err)
+	}
+
+	return nil
 }
 
+// ListMutualFriendIDs intersects accepted friend sets for two users.
 func (r *UserFriendship) ListMutualFriendIDs(ctx context.Context, userID, otherID int64) ([]int64, error) {
-	if userID == otherID {
-		return nil, nil
-	}
-	var ids []int64
+	var friendIDs []int64
 	err := r.db.GORM(ctx).Raw(`
 		SELECT a.friend_id
 		FROM (
@@ -91,9 +120,10 @@ func (r *UserFriendship) ListMutualFriendIDs(ctx context.Context, userID, otherI
 			WHERE status = 'accepted' AND (requester_id = ? OR addressee_id = ?)
 		) AS b ON b.friend_id = a.friend_id
 		ORDER BY a.friend_id
-	`, userID, userID, userID, otherID, otherID, otherID).Pluck("friend_id", &ids).Error
+	`, userID, userID, userID, otherID, otherID, otherID).Pluck("friend_id", &friendIDs).Error
 	if err != nil {
-		return nil, dbErr(ctx, err)
+		return nil, dbutil.ClassifyError(ctx, err)
 	}
-	return ids, nil
+
+	return friendIDs, nil
 }

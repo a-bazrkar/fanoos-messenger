@@ -73,9 +73,9 @@ func Definitions() []Definition {
 		return nil
 	}
 	keys := reg.Keys()
-	out := make([]Definition, len(keys))
+	definitions := make([]Definition, len(keys))
 	for i, key := range keys {
-		out[i], _ = reg.Lookup(key)
+		definitions[i], _ = reg.Lookup(key)
 	}
-	return out
+	return definitions
 }

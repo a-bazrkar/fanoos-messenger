@@ -2,46 +2,64 @@ package repository
 
 import (
 	"context"
+	"errors"
 
 	"github.com/a-bazrkar/love-backend-go/internal/errs"
 	"github.com/a-bazrkar/love-backend-go/internal/model"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/database"
+	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore"
+	"github.com/a-bazrkar/love-backend-go/internal/repository/dbutil"
+	"gorm.io/gorm"
 )
 
+// MessageText persists text message payloads.
 type MessageText struct {
 	db *database.DB
 }
 
+// NewMessageText constructs a MessageText repository.
 func NewMessageText(db *database.DB) *MessageText {
 	return &MessageText{db: db}
 }
 
+// Create inserts a text payload and returns the stored row.
 func (r *MessageText) Create(ctx context.Context, row *model.MessageText) (model.MessageText, error) {
-	return createOne(ctx, r.db, row)
+	return dbutil.CreateOne(ctx, r.db, row)
 }
 
+// Get loads the text payload for a message id.
 func (r *MessageText) Get(ctx context.Context, messageID int64) (model.MessageText, error) {
-	var row model.MessageText
-	err := r.db.GORM(ctx).Where("message_id = ?", messageID).First(&row).Error
+	var text model.MessageText
+	err := r.db.GORM(ctx).Where("message_id = ?", messageID).First(&text).Error
 	if err != nil {
-		return model.MessageText{}, notFound(ctx, err, errs.MessageNotFoundKey)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return model.MessageText{}, errcore.New(ctx, errs.MessageNotFoundKey)
+		}
+		return model.MessageText{}, dbutil.ClassifyError(ctx, err)
 	}
-	return row, nil
+
+	return text, nil
 }
 
+// GetByMessageIDs loads text payloads for the given message ids.
 func (r *MessageText) GetByMessageIDs(ctx context.Context, messageIDs []int64) ([]model.MessageText, error) {
-	if len(messageIDs) == 0 {
-		return nil, nil
+	var texts []model.MessageText
+	err := r.db.GORM(ctx).Where("message_id IN ?", messageIDs).Find(&texts).Error
+	if err != nil {
+		return nil, dbutil.ClassifyError(ctx, err)
 	}
-	var rows []model.MessageText
-	err := r.db.GORM(ctx).Where("message_id IN ?", messageIDs).Find(&rows).Error
-	return rows, dbErr(ctx, err)
+
+	return texts, nil
 }
 
-func (r *MessageText) Update(ctx context.Context, messageID int64, content *string, editedAt int64) error {
+// Update edits a text message and returns the reloaded row.
+func (r *MessageText) Update(ctx context.Context, messageID int64, content *string, editedAt int64) (model.MessageText, error) {
 	err := r.db.GORM(ctx).Model(&model.MessageText{}).Where("message_id = ?", messageID).Updates(map[string]any{
 		"content":   content,
 		"edited_at": editedAt,
 	}).Error
-	return dbErr(ctx, err)
+	if err != nil {
+		return model.MessageText{}, dbutil.ClassifyError(ctx, err)
+	}
+	return r.Get(ctx, messageID)
 }
