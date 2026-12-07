@@ -38,7 +38,11 @@ const EventTypeError = "error"
 // A stack is included only when debug is on.
 // A category marked WithInternalServerError is shown as internal.unexpected_error.
 func Public(class classify.Classification) PublicError {
-	class = maskInternal(prepare(class))
+	return publicReady(maskInternal(prepare(class)))
+}
+
+// publicReady builds the client object from an already prepared and masked class.
+func publicReady(class classify.Classification) PublicError {
 	out := PublicError{Code: int(class.Code), Key: string(class.Key), Message: class.Message}
 	if class.RetrySend == errcore.SendClientAndServer {
 		out.Retryable = class.Retryable
@@ -75,7 +79,8 @@ func HTTPBodyFrom(class classify.Classification) HTTPBody {
 
 // EventFrom builds a recoverable WebSocket error event.
 func EventFrom(class classify.Classification) Event {
-	return Event{Type: EventTypeError, Error: Public(class)}
+	class = maskInternal(prepare(class))
+	return Event{Type: EventTypeError, Error: publicReady(class)}
 }
 
 // maskInternal replaces the client identity with the registered internal.unexpected_error definition.
@@ -95,7 +100,8 @@ func maskInternal(class classify.Classification) classify.Classification {
 	}
 	class.HTTPStatus = fb.HTTPStatus
 	if class.Socket == errcore.CloseWithoutEvent || class.Socket == errcore.CloseWithEvent {
-		class.CloseCode = errcore.WSCloseCode(fb.HTTPStatus)
+		// Use the fallback category's explicit close code, not a derived 4000+status.
+		class.CloseCode = fb.Category.CloseCode()
 	}
 	return class
 }

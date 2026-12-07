@@ -2,7 +2,8 @@ package errs
 
 import "github.com/a-bazrkar/love-backend-go/internal/packages/errcore"
 
-// Catalogs is the set of all catalogs.
+// Catalogs is the set of all catalogs we will pass to MustLoad to register the errors.
+// MustLoad calls every exported func() Definition method on each struct.
 func Catalogs() []any {
 	return []any{
 		User{},

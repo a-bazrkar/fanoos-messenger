@@ -178,7 +178,7 @@ func TestAuthCloseAndHTTPRejections(t *testing.T) {
 
 	conn := dial(t, httpSrv.URL, "")
 	writeFrame(t, conn, `{"type":"kick","id":"k1"}`)
-	if code := readClose(t, conn); code != errcore.WSCloseCode(401) {
+	if code := readClose(t, conn); code != 4401 {
 		t.Fatalf("close code = %d", code)
 	}
 }
@@ -210,7 +210,7 @@ func TestConnectionLimitAndTokenExpiry(t *testing.T) {
 	_ = hold.Close()
 
 	expiring := dial(t, httpSrv.URL, "uid=5&exp=1")
-	if code := readClose(t, expiring); code != errcore.WSCloseCode(401) {
+	if code := readClose(t, expiring); code != 4401 {
 		t.Fatalf("expiry close = %d", code)
 	}
 }
@@ -267,7 +267,7 @@ func startServer(t *testing.T, cfg Config, auth Authenticator, opts ...Option) (
 			return Identity{UserID: id}, nil
 		}
 	}
-	hub, err := NewHub(cfg, logger.Nop())
+	hub, err := NewHub(cfg, logger.Nop(), testKeys())
 	if err != nil {
 		t.Fatal(err)
 	}

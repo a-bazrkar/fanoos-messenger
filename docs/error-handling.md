@@ -84,12 +84,13 @@ A category binds three facts that many definitions share:
 type Category struct {
     name      string
     status    int
+    closeCode int
     level     LogLevel
     rateLimit bool
 }
 
-func NewCategory(name string, status int, level LogLevel) Category {
-    return Category{name: name, status: status, level: level}
+func NewCategory(name string, status int, closeCode int, level LogLevel) Category {
+    return Category{name: name, status: status, closeCode: closeCode, level: level}
 }
 
 // WithRateLimit marks the category so a retry policy other than SendNone fills
@@ -102,7 +103,7 @@ func (c Category) WithRateLimit() Category {
 
 `WithRateLimit` marks the category so a retry policy can fill `retry_after_ms` from the wait stored on the error. The flag does not send retry fields and does not compute the wait. The caller computes the milliseconds, usually from a limiter, and stores them with `WithRetryAfter`. `Classify` copies that number only when the definition's `RetrySend` is not `SendNone` and the definition's own `RetryAfter` is zero. A positive `RetryAfterMillis` on the definition replaces the limiter wait. `SendClientAndServer` puts the number in the client JSON. `SendServerOnly` puts it only on the log line.
 
-`Def` copies the category status onto `HTTPStatus` and the category level onto `LogLevel`.
+`Def` copies the category status onto `HTTPStatus` and the category level onto `LogLevel`. `CloseSocket` copies the category close code onto `CloseCode`.
 
 ### Definition
 
@@ -178,12 +179,8 @@ func (d Definition) CloseSocket(policy SocketPolicy) Definition {
         panic("errcore: CloseSocket requires a closing policy")
     }
     d.Socket = policy
-    d.CloseCode = WSCloseCode(d.HTTPStatus)
+    d.CloseCode = d.Category.CloseCode()
     return d
-}
-
-func WSCloseCode(httpStatus int) int {
-    return 4000 + httpStatus
 }
 ```
 
@@ -191,7 +188,7 @@ func WSCloseCode(httpStatus int) int {
 - `WithAlert` sets `ShouldAlert`. The flag is written on the log line
 - `SetRetryable` chooses where retry fields are written. `SendServerOnly` writes them on the log line. `SendClientAndServer` writes them on the log line and in the client JSON. `Retryable` is true for every policy other than `SendNone`
 - `RetryAfterMillis` sets a fixed wait in milliseconds. A negative value is stored as zero. A positive value replaces the wait taken from a limiter
-- `CloseSocket` requires `CloseWithoutEvent` or `CloseWithEvent`. It sets `CloseCode` to `4000 + HTTP status`. A 401 definition closes with `4401`
+- `CloseSocket` requires `CloseWithoutEvent` or `CloseWithEvent`. It copies the category's explicit close code. An `AUTHENTICATION` category with close code `4401` closes with `4401`
 - `KeepOriginalStatus` leaves that definition's HTTP status and close code in place when the category masks the client identity. Retry, socket policy, and debug stack are per definition either way
 
 One definition that closes the socket, and one that tells the client to retry:
@@ -654,7 +651,7 @@ func Respond(conn *websocket.Conn, class classify.Classification) error {
 const CloseCodePanic = 4000
 ```
 
-`CloseCodePanic` is the close code for a recovered panic. `WSCloseCode` never returns it, because `4000 + status` for a real HTTP status is `4400` or higher.
+`CloseCodePanic` is the close code for a recovered panic. Category close codes are chosen by the application and must sit in `4000`–`4999`; panic recovery uses `4000` and does not read a category.
 
 ### recovery
 
@@ -748,19 +745,6 @@ errcore.SetDebug(debug)
    1. A nil catalog, a nil pointer, or a value that is not a struct panics.
    2. An anonymous struct panics because it has no name. The name is the struct type name in lower case, and it is used only to reject a duplicate catalog. It is not sent to clients or logs.
    3. Every exported method must be `func() Definition`. Any other signature panics with the method name. A catalog with no such methods panics.
-
-```go
-for i := 0; i < typ.NumMethod(); i++ {
-    method := typ.Method(i)
-    bound := v.Method(i)
-    bt := bound.Type()
-    if bt.NumIn() != 0 || bt.NumOut() != 1 || bt.Out(0) != defType {
-        panic(fmt.Sprintf("errcore: catalog %s method %s must be func() Definition", name, method.Name))
-    }
-    defs = append(defs, bound.Call(nil)[0].Interface().(Definition))
-}
-```
-
    4. Each definition's category must be one of the values from step 1. A lookalike built with `NewCategory` that was not registered panics.
    5. `NewRegistry` validates keys, codes, messages, status, socket policy, and retry policy. A duplicate key or a duplicate numeric code panics.
    6. `SetDefault` panics when `internal.unexpected_error` or `internal.panic_recovered` is absent. The check is the function at the top of this guide.
@@ -943,7 +927,7 @@ Fields, and when they are omitted:
    1. A nil context returns.
    2. A body that was already written is aborted and left unchanged. `c.Writer.Written()` is that check.
    3. `prepare` fills any empty public field from `Fallback`.
-   4. A category marked `WithInternalServerError` replaces the client code, key, and message with `internal.unexpected_error`. HTTP status and close code become that definition's too, unless this definition called `KeepOriginalStatus`. Retry, socket policy, stack, and frames stay.
+   4. A category marked `WithInternalServerError` replaces the client code, key, and message with `internal.unexpected_error`. HTTP status becomes the fallback's too. When the original socket policy closes, close code becomes the fallback category's close code. `KeepOriginalStatus` leaves both status and close code alone. Retry, socket policy, stack, and frames stay.
    5. The status written on the response is that result.
    6. The body is `HTTPBodyFrom`, which is `{"error": Public(class)}`.
 
@@ -979,7 +963,7 @@ The same public rules as HTTP apply: retry fields only for `SendClientAndServer`
 
 `CloseSocket(CloseWithoutEvent)` selects this. `Respond` takes that branch: a close frame, and no error event.
 
-1. The code is `class.CloseCode`, set by `CloseSocket` to `4000 + HTTP status`. A 401 definition closes with `4401`.
+1. The code is `class.CloseCode`, copied by `CloseSocket` from the category. An `AUTHENTICATION` category with close code `4401` closes with `4401`.
 2. The reason is the public message, truncated to 123 bytes on a UTF-8 boundary.
 3. An empty reason is replaced with `Fallback().Message` inside `WriteClose`.
 

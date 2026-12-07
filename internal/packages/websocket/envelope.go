@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"unicode"
 
-	"github.com/a-bazrkar/love-backend-go/internal/errs"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore/classify"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore/transport"
@@ -40,16 +39,16 @@ type errorFrame struct {
 	Error transport.PublicError `json:"error"`
 }
 
-func decodeInbound(data []byte) (inbound, error) {
+func decodeInbound(data []byte, keys Keys) (inbound, error) {
 	if len(data) == 0 {
-		return inbound{}, errcore.New(nil, errs.WebsocketInvalidMessageKey)
+		return inbound{}, errcore.New(nil, keys.InvalidMessage)
 	}
 	var msg inbound
 	if err := json.Unmarshal(data, &msg); err != nil {
-		return inbound{}, errcore.Wrap(nil, errs.WebsocketInvalidMessageKey, err)
+		return inbound{}, errcore.Wrap(nil, keys.InvalidMessage, err)
 	}
 	if !validName(msg.Type) || !validID(msg.ID) {
-		return inbound{}, errcore.New(nil, errs.WebsocketInvalidMessageKey)
+		return inbound{}, errcore.New(nil, keys.InvalidMessage)
 	}
 	return msg, nil
 }
@@ -78,9 +77,9 @@ func validID(id string) bool {
 	return true
 }
 
-func marshalEvent(ev Event) ([]byte, error) {
+func marshalEvent(ev Event, keys Keys) ([]byte, error) {
 	if !validName(ev.Type) {
-		return nil, errcore.New(nil, errs.WebsocketInvalidMessageKey)
+		return nil, errcore.New(nil, keys.InvalidMessage)
 	}
 	return json.Marshal(resultFrame{Type: ev.Type, Data: ev.Data})
 }

@@ -6,7 +6,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/a-bazrkar/love-backend-go/internal/errs"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/logger"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/metrics"
@@ -30,6 +29,7 @@ func RoomOf(kind string, id int64) Room {
 type Hub struct {
 	cfg    Config
 	log    logger.Logger
+	keys   Keys
 	mu     sync.RWMutex
 	conns  map[string]*Conn
 	users  map[int64]map[string]*Conn
@@ -37,9 +37,12 @@ type Hub struct {
 	closed bool
 }
 
-// NewHub validates cfg and returns an empty hub.
-func NewHub(cfg Config, log logger.Logger) (*Hub, error) {
+// NewHub validates cfg and keys and returns an empty hub.
+func NewHub(cfg Config, log logger.Logger, keys Keys) (*Hub, error) {
 	if err := cfg.Validate(); err != nil {
+		return nil, err
+	}
+	if err := keys.Validate(); err != nil {
 		return nil, err
 	}
 	if log == nil {
@@ -49,6 +52,7 @@ func NewHub(cfg Config, log logger.Logger) (*Hub, error) {
 	return &Hub{
 		cfg:   cfg,
 		log:   log,
+		keys:  keys,
 		conns: map[string]*Conn{},
 		users: map[int64]map[string]*Conn{},
 		rooms: map[Room]map[string]*Conn{},
@@ -58,7 +62,7 @@ func NewHub(cfg Config, log logger.Logger) (*Hub, error) {
 // Add inserts c. It fails when the hub is closed or a connection cap is reached.
 func (h *Hub) Add(c *Conn) error {
 	if h == nil || c == nil || c.id == "" {
-		return errcore.New(nil, errs.WebsocketInvalidMessageKey)
+		return errcore.New(nil, h.keysOrEmpty().InvalidMessage)
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -66,7 +70,7 @@ func (h *Hub) Add(c *Conn) error {
 		return err
 	}
 	if _, exists := h.conns[c.id]; exists {
-		return errcore.New(c.context(), errs.ExternalServiceUnavailableKey)
+		return errcore.New(c.context(), h.keys.Unavailable)
 	}
 	h.conns[c.id] = c
 	if c.userID != 0 {
@@ -88,7 +92,7 @@ func (h *Hub) Add(c *Conn) error {
 
 func (h *Hub) admit(userID int64) error {
 	if h == nil {
-		return errcore.New(nil, errs.ExternalServiceUnavailableKey)
+		return errcore.New(nil, h.keysOrEmpty().Unavailable)
 	}
 	h.mu.RLock()
 	defer h.mu.RUnlock()
@@ -97,13 +101,13 @@ func (h *Hub) admit(userID int64) error {
 
 func (h *Hub) rejectLocked(userID int64) error {
 	if h.closed {
-		return errcore.New(nil, errs.ExternalServiceUnavailableKey)
+		return errcore.New(nil, h.keys.Unavailable)
 	}
 	if h.cfg.MaxConnections > 0 && len(h.conns) >= h.cfg.MaxConnections {
-		return errcore.New(nil, errs.WebsocketConnectionLimitKey)
+		return errcore.New(nil, h.keys.ConnectionLimit)
 	}
 	if userID != 0 && h.cfg.MaxConnsPerUser > 0 && len(h.users[userID]) >= h.cfg.MaxConnsPerUser {
-		return errcore.New(nil, errs.WebsocketConnectionLimitKey)
+		return errcore.New(nil, h.keys.ConnectionLimit)
 	}
 	return nil
 }
@@ -142,20 +146,20 @@ func (h *Hub) remove(c *Conn) {
 
 // Join adds the connection to room.
 func (h *Hub) Join(connID string, room Room) error {
-	if err := validRoom(room); err != nil {
-		return err
-	}
 	if h == nil {
-		return errcore.New(nil, errs.ExternalServiceUnavailableKey)
+		return errcore.New(nil, h.keysOrEmpty().Unavailable)
+	}
+	if err := validRoom(room, h.keys); err != nil {
+		return err
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.closed {
-		return errcore.New(nil, errs.ExternalServiceUnavailableKey)
+		return errcore.New(nil, h.keys.Unavailable)
 	}
 	c := h.conns[connID]
 	if c == nil {
-		return errcore.New(nil, errs.ExternalServiceUnavailableKey)
+		return errcore.New(nil, h.keys.Unavailable)
 	}
 	members := h.rooms[room]
 	if members == nil {
@@ -245,7 +249,7 @@ func (h *Hub) publish(targets []*Conn, ev Event) {
 	if h == nil || len(targets) == 0 {
 		return
 	}
-	payload, err := marshalEvent(ev)
+	payload, err := marshalEvent(ev, h.keys)
 	if err != nil {
 		h.log.WithLevel(logger.Error).Err(err).Str("type", ev.Type).Msg("websocket publish failed")
 		return
@@ -353,13 +357,13 @@ func (h *Hub) forceAll() {
 	}
 }
 
-func validRoom(room Room) error {
+func validRoom(room Room, keys Keys) error {
 	if room == "" || len(room) > maxRoomLen {
-		return errcore.New(nil, errs.ValidationInvalidInputKey)
+		return errcore.New(nil, keys.InvalidInput)
 	}
 	for _, r := range room {
 		if r < 0x20 || r == 0x7f {
-			return errcore.New(nil, errs.ValidationInvalidInputKey)
+			return errcore.New(nil, keys.InvalidInput)
 		}
 	}
 	return nil

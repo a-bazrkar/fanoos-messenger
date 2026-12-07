@@ -3,5 +3,25 @@
 // Who may join a room, and which events are published after a database write, belongs in internal/realtime.
 // This package does not import Gin. Server implements http.Handler.
 //
+// Construct with application catalog keys so this package stays free of internal/errs:
+//
+//	hub, err := websocket.NewHub(cfg, log, websocket.Keys{
+//	    InvalidMessage:  errs.WebsocketInvalidMessageKey,
+//	    MethodNotFound:  errs.WebsocketMethodNotFoundKey,
+//	    ConnectionLimit: errs.WebsocketConnectionLimitKey,
+//	    Unauthorized:    errs.AuthUnauthorizedKey,
+//	    Forbidden:       errs.AuthForbiddenKey,
+//	    TokenExpired:    errs.AuthTokenExpiredKey,
+//	    InvalidInput:    errs.ValidationInvalidInputKey,
+//	    MissingField:    errs.ValidationMissingFieldKey,
+//	    RateLimited:     errs.RateLimitExceededKey,
+//	    Unavailable:     errs.ExternalServiceUnavailableKey,
+//	})
+//
+// Panic and logging:
+//   - Recovery middleware: handler panic → error event, socket stays open, logged once via loggedError.
+//   - Pump recovery.Do: panic in read/write/dispatch → close with CloseCodePanic.
+//   - enqueueError skips classify.Log when the error is already wrapped in loggedError.
+//
 // The usage guide is docs/websocket.md.
 package websocket

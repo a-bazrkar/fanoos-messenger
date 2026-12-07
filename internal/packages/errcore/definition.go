@@ -39,17 +39,13 @@ const (
 )
 
 // CloseCodePanic is the private-use close code for a recovered panic.
-// It is not derived from an HTTP status. WSCloseCode never returns it.
+// Pump recovery uses it. It is not a category close code.
 const CloseCodePanic = 4000
-
-// WSCloseCode maps an HTTP status onto a private-use WebSocket close code.
-func WSCloseCode(httpStatus int) int {
-	return 4000 + httpStatus
-}
 
 // Definition is the public contract for one error code.
 // Message is safe to return to clients. HTTPStatus and LogLevel come from the category
 // unless OverrideLogLevel replaces the level. Socket stays the open-connection default unless CloseSocket replaces it.
+// CloseSocket copies the category's close code; the application sets that code on the category.
 type Definition struct {
 	Code        Code
 	Key         Key

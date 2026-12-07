@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/a-bazrkar/love-backend-go/internal/errs"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore/classify"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore/transport"
@@ -73,7 +72,7 @@ func NewServer(hub *Hub, log logger.Logger, auth Authenticator, opts ...Option) 
 	}
 	s := &Server{
 		hub:    hub,
-		router: NewRouter(),
+		router: NewRouter(hub.keys),
 		auth:   auth,
 		log:    log,
 	}
@@ -118,7 +117,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if !allowOrigin(s.hub.cfg, r) {
-		writeHTTPError(s.log, w, r, errcore.New(ctx, errs.AuthForbiddenKey))
+		writeHTTPError(s.log, w, r, errcore.New(ctx, s.hub.keys.Forbidden))
 		return
 	}
 	identity, err := s.auth(r)
@@ -127,15 +126,15 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if identity.UserID == 0 {
-		writeHTTPError(s.log, w, r, errcore.New(ctx, errs.AuthUnauthorizedKey))
+		writeHTTPError(s.log, w, r, errcore.New(ctx, s.hub.keys.Unauthorized))
 		return
 	}
 	if !validPlatform(identity.Platform) {
-		writeHTTPError(s.log, w, r, errcore.New(ctx, errs.ValidationInvalidInputKey))
+		writeHTTPError(s.log, w, r, errcore.New(ctx, s.hub.keys.InvalidInput))
 		return
 	}
 	if !identity.ExpiresAt.IsZero() && !time.Now().Before(identity.ExpiresAt) {
-		writeHTTPError(s.log, w, r, errcore.New(ctx, errs.AuthTokenExpiredKey))
+		writeHTTPError(s.log, w, r, errcore.New(ctx, s.hub.keys.TokenExpired))
 		return
 	}
 	if err := s.hub.admit(identity.UserID); err != nil {
@@ -149,7 +148,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := newID()
 	if err != nil {
-		s.failRaw(raw, errcore.Wrap(ctx, errs.InternalUnexpectedErrorKey, err))
+		s.failRaw(raw, errcore.Wrap(ctx, errcore.InternalUnexpectedErrorKey, err))
 		return
 	}
 	conn := newConn(raw, s.hub, id, identity, ctx, s.router)
@@ -196,7 +195,7 @@ func (s *Server) joinRoom(c *Context) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := validRoom(room); err != nil {
+	if err := validRoom(room, s.hub.keys); err != nil {
 		return nil, err
 	}
 	if s.authorizer != nil {
@@ -215,7 +214,7 @@ func (s *Server) leaveRoom(c *Context) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := validRoom(room); err != nil {
+	if err := validRoom(room, s.hub.keys); err != nil {
 		return nil, err
 	}
 	if s.authorizer != nil {
@@ -235,7 +234,7 @@ func roomParam(c *Context) (Room, error) {
 		return "", err
 	}
 	if body.Room == "" {
-		return "", errcore.New(contextOf(c), errs.ValidationMissingFieldKey)
+		return "", errcore.New(contextOf(c), c.keys().MissingField)
 	}
 	return Room(body.Room), nil
 }

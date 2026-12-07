@@ -36,7 +36,7 @@ func WriteHTTPError(c *gin.Context, class classify.Classification) {
 		return
 	}
 	class = maskInternal(prepare(class))
-	c.AbortWithStatusJSON(class.HTTPStatus, HTTPBodyFrom(class))
+	c.AbortWithStatusJSON(class.HTTPStatus, HTTPBody{Error: publicReady(class)})
 }
 
 // httpScope names this write as HTTP. Method and path come from the request.

@@ -28,7 +28,10 @@ func TestSchemaRoundTrip(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 
-	mig := database.NewMigrator(db, filepath.Join("..", "..", "migration"))
+	mig, err := database.NewMigrator(db, filepath.Join("..", "..", "migration"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := mig.Up(ctx, 0); err != nil {
 		t.Fatal(err)
 	}

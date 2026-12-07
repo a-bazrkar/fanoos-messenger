@@ -75,10 +75,12 @@ func (cmd *Migrate) main(ctx context.Context, cfg *config.Config, fn func(contex
 	}
 	defer db.Close()
 
-	// create migrator
-	migrator := database.NewMigrator(db, "migration")
+	migrator, err := database.NewMigrator(db, "migration")
+	if err != nil {
+		cmd.logger.WithLevel(logger.Error).Err(err).Msg("migrator init failed")
+		return err
+	}
 
-	// run migration
 	if err := fn(ctx, migrator); err != nil {
 		cmd.logger.WithLevel(logger.Error).Err(err).Msg("migration failed")
 		return err

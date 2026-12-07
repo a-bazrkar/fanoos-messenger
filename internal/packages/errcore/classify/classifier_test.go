@@ -111,7 +111,7 @@ func TestClassifyLevels(t *testing.T) {
 	}
 
 	credentials := Classify(errcore.New(nil, errs.UserInvalidCredentialsKey))
-	if credentials.Socket != errcore.CloseWithoutEvent || credentials.CloseCode != errcore.WSCloseCode(401) {
+	if credentials.Socket != errcore.CloseWithoutEvent || credentials.CloseCode != 4401 {
 		t.Fatalf("credentials socket = %q code=%d", credentials.Socket, credentials.CloseCode)
 	}
 	forbidden := Classify(errcore.New(nil, errs.AuthForbiddenKey))

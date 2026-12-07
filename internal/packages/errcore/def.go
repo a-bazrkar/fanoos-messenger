@@ -63,13 +63,13 @@ func (d Definition) KeepsOriginalStatus() bool {
 	return d.keepOriginalStatus
 }
 
-// CloseSocket closes the WebSocket with WSCloseCode of the definition's HTTP status.
+// CloseSocket closes the WebSocket with the category's close code.
 // CloseWithoutEvent sends no error event. CloseWithEvent sends the error event, then the close frame.
 func (d Definition) CloseSocket(policy SocketPolicy) Definition {
 	if policy != CloseWithoutEvent && policy != CloseWithEvent {
 		panic("errcore: CloseSocket requires a closing policy")
 	}
 	d.Socket = policy
-	d.CloseCode = WSCloseCode(d.HTTPStatus)
+	d.CloseCode = d.Category.CloseCode()
 	return d
 }

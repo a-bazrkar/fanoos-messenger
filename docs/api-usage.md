@@ -53,7 +53,7 @@ Codes are `10000` through `19999`. Keys are lowercase segments separated by dots
 The category is declared once and reused. `NotFoundCategory` is HTTP 404 and log level `info`:
 
 ```go
-NotFoundCategory = errcore.NewCategory("NOT_FOUND", 404, errcore.LogInfo)
+NotFoundCategory = errcore.NewCategory("NOT_FOUND", 404, 4404, errcore.LogInfo)
 ```
 
 The catalog method. `Def` copies the status and the log level from the category, leaves the socket open, and sends no retry fields. Chain a setter only when this error needs one.

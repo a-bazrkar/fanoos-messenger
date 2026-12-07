@@ -3,7 +3,6 @@ package websocket
 import (
 	"time"
 
-	"github.com/a-bazrkar/love-backend-go/internal/errs"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore/transport"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/metrics"
@@ -18,6 +17,7 @@ func (c *Conn) readLoop() {
 	c.raw.SetPongHandler(func(string) error {
 		return c.raw.SetReadDeadline(time.Now().Add(c.cfg.PongWait))
 	})
+	keys := c.keys()
 	for {
 		kind, data, err := c.raw.ReadMessage()
 		if err != nil {
@@ -25,10 +25,10 @@ func (c *Conn) readLoop() {
 		}
 		metrics.WSFrameReceived()
 		if kind != gorillaws.TextMessage {
-			c.enqueueError(inbound{}, errcore.New(c.context(), errs.WebsocketInvalidMessageKey), false)
+			c.enqueueError(inbound{}, errcore.New(c.context(), keys.InvalidMessage), false)
 			continue
 		}
-		msg, err := decodeInbound(data)
+		msg, err := decodeInbound(data, keys)
 		if err != nil {
 			c.enqueueError(inbound{}, err, false)
 			continue
@@ -38,7 +38,7 @@ func (c *Conn) readLoop() {
 			return
 		case c.inbound <- msg:
 		default:
-			c.enqueueError(msg, errcore.New(c.context(), errs.RateLimitExceededKey), false)
+			c.enqueueError(msg, errcore.New(c.context(), keys.RateLimited), false)
 		}
 	}
 }
@@ -46,13 +46,14 @@ func (c *Conn) readLoop() {
 func (c *Conn) writeLoop() {
 	ticker := time.NewTicker(c.cfg.PingPeriod)
 	defer ticker.Stop()
+	keys := c.keys()
 	for {
 		select {
 		case <-c.done:
 			return
 		case <-ticker.C:
 			if c.expired() {
-				frame := c.errorOutbound(inbound{}, errcore.New(c.context(), errs.AuthTokenExpiredKey))
+				frame := c.errorOutbound(inbound{}, errcore.New(c.context(), keys.TokenExpired))
 				_ = c.writeFrame(frame)
 				return
 			}
@@ -64,7 +65,7 @@ func (c *Conn) writeLoop() {
 			}
 		case frame := <-c.send:
 			if c.expired() && frame.closeCode == 0 && !frame.normalClose {
-				frame = c.errorOutbound(inbound{}, errcore.New(c.context(), errs.AuthTokenExpiredKey))
+				frame = c.errorOutbound(inbound{}, errcore.New(c.context(), keys.TokenExpired))
 			}
 			if err := c.writeFrame(frame); err != nil {
 				return
@@ -103,13 +104,14 @@ func (c *Conn) dispatch() {
 }
 
 func (c *Conn) handle(msg inbound) {
+	keys := c.keys()
 	if c.expired() {
-		c.enqueueError(msg, errcore.New(c.context(), errs.AuthTokenExpiredKey), true)
+		c.enqueueError(msg, errcore.New(c.context(), keys.TokenExpired), true)
 		return
 	}
 	ctx := &Context{Context: c.context(), Conn: c, in: msg}
 	if c.router == nil {
-		c.reply(msg, nil, errcore.New(c.context(), errs.InternalUnexpectedErrorKey))
+		c.reply(msg, nil, errcore.New(c.context(), errcore.InternalUnexpectedErrorKey))
 		return
 	}
 	result, err := c.router.Dispatch(ctx)
@@ -126,7 +128,7 @@ func (c *Conn) reply(msg inbound, result any, err error) {
 	}
 	payload, merr := marshalResult(msg.Type, msg.ID, result)
 	if merr != nil {
-		c.enqueueError(msg, errcore.Wrap(c.context(), errs.InternalUnexpectedErrorKey, merr), true)
+		c.enqueueError(msg, errcore.Wrap(c.context(), errcore.InternalUnexpectedErrorKey, merr), true)
 		return
 	}
 	if !c.sendWait(outbound{payload: payload}) && !c.isClosed() {

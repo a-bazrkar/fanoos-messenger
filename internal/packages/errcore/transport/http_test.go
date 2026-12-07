@@ -74,7 +74,7 @@ func TestMaskKeepsRateLimitAndDefinitionAlert(t *testing.T) {
 		errcore.MustRegisterCategories(errs.Categories()...)
 		errcore.MustLoad(errs.Catalogs()...)
 	})
-	both := errcore.NewCategory("BOTH", 429, errcore.LogError).WithInternalServerError().WithRateLimit()
+	both := errcore.NewCategory("BOTH", 429, 4429, errcore.LogError).WithInternalServerError().WithRateLimit()
 	errcore.MustRegisterCategories(append(errs.Categories(), both)...)
 	reg, err := errcore.NewRegistry([]errcore.Definition{
 		errcore.Def(errcore.InternalUnexpectedErrorCode, errcore.InternalUnexpectedErrorKey, errs.InternalCategory, "An unexpected error occurred").WithAlert(),
@@ -132,7 +132,7 @@ func TestMaskKeepsRateLimitAndDefinitionAlert(t *testing.T) {
 	}
 
 	kept := classify.Classify(errcore.New(nil, "test.masked_status"))
-	if kept.HTTPStatus != 429 || kept.CloseCode != errcore.WSCloseCode(429) || !kept.KeepOriginalStatus {
+	if kept.HTTPStatus != 429 || kept.CloseCode != 4429 || !kept.KeepOriginalStatus {
 		t.Fatalf("kept class = %+v", kept)
 	}
 	w, c = newContext()
@@ -145,7 +145,7 @@ func TestMaskKeepsRateLimitAndDefinitionAlert(t *testing.T) {
 		t.Fatalf("kept body = %+v", body)
 	}
 	decision, ok := CloseDecision(kept)
-	if !ok || decision.Code != errcore.WSCloseCode(429) {
+	if !ok || decision.Code != 4429 {
 		t.Fatalf("kept close = %+v ok=%v", decision, ok)
 	}
 
@@ -156,7 +156,7 @@ func TestMaskKeepsRateLimitAndDefinitionAlert(t *testing.T) {
 		t.Fatalf("masked close status = %d", w.Code)
 	}
 	decision, ok = CloseDecision(maskedClose)
-	if !ok || decision.Code != errcore.WSCloseCode(http.StatusInternalServerError) || maskedClose.Socket != errcore.CloseWithEvent {
+	if !ok || decision.Code != 4500 || maskedClose.Socket != errcore.CloseWithEvent {
 		t.Fatalf("masked close = %+v socket=%s ok=%v", decision, maskedClose.Socket, ok)
 	}
 }

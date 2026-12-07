@@ -263,7 +263,7 @@ func TestEventCloseWritesThenCloses(t *testing.T) {
 	defs := append(errcore.Definitions(), errcore.Definition{
 		Code:       19999,
 		Key:        code,
-		Category:   errcore.NewCategory("AUTHORIZATION", 403, errcore.LogWarn),
+		Category:   errcore.NewCategory("AUTHORIZATION", 403, 4403, errcore.LogWarn),
 		Message:    "Session ended",
 		HTTPStatus: 403,
 		LogLevel:   errcore.LogWarn,

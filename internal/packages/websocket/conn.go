@@ -40,6 +40,7 @@ type Conn struct {
 	raw       *gorillaws.Conn
 	hub       *Hub
 	router    *Router
+	errKeys   Keys
 	log       logger.Logger
 	cfg       Config
 	base      context.Context
@@ -68,9 +69,11 @@ func newConn(raw *gorillaws.Conn, hub *Hub, id string, identity Identity, parent
 	ctx, cancel := context.WithCancel(parent)
 	log := logger.Nop()
 	cfg := DefaultConfig()
+	var keys Keys
 	if hub != nil {
 		log = hub.log
 		cfg = hub.cfg
+		keys = hub.keys
 	}
 	if log == nil {
 		log = logger.Nop()
@@ -78,6 +81,7 @@ func newConn(raw *gorillaws.Conn, hub *Hub, id string, identity Identity, parent
 	return &Conn{
 		id:        id,
 		userID:    identity.UserID,
+		errKeys:   keys,
 		platform:  identity.Platform,
 		expiresAt: identity.ExpiresAt,
 		raw:       raw,
@@ -284,7 +288,7 @@ func (c *Conn) shutdown() {
 	payload, err := marshalEvent(Event{
 		Type: eventClosing,
 		Data: map[string]string{"reason": closeShutdown},
-	})
+	}, c.keys())
 	if err != nil || !c.trySend(outbound{payload: payload, normalClose: true}) {
 		c.force()
 	}

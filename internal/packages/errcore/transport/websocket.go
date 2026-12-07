@@ -30,12 +30,14 @@ type Close struct {
 // CloseDecision reports whether class ends the connection.
 // The decision comes from the definition's socket policy, not from its category.
 func CloseDecision(class classify.Classification) (Close, bool) {
-	class = maskInternal(prepare(class))
+	return closeDecision(maskInternal(prepare(class)))
+}
+
+func closeDecision(class classify.Classification) (Close, bool) {
 	if class.Socket != errcore.CloseWithoutEvent && class.Socket != errcore.CloseWithEvent {
 		return Close{}, false
 	}
-	public := Public(class)
-	return Close{Code: class.CloseCode, Reason: truncateReason(public.Message)}, true
+	return Close{Code: class.CloseCode, Reason: truncateReason(publicReady(class).Message)}, true
 }
 
 // Respond applies the definition's socket policy on the caller's goroutine.
@@ -49,16 +51,16 @@ func Respond(conn *websocket.Conn, class classify.Classification) error {
 	class = maskInternal(prepare(class))
 	switch class.Socket {
 	case errcore.CloseWithoutEvent:
-		decision, _ := CloseDecision(class)
+		decision, _ := closeDecision(class)
 		return WriteClose(conn, decision.Code, decision.Reason)
 	case errcore.CloseWithEvent:
-		if err := WriteEvent(conn, class); err != nil {
+		if err := writeEvent(conn, class); err != nil {
 			return err
 		}
-		decision, _ := CloseDecision(class)
+		decision, _ := closeDecision(class)
 		return WriteClose(conn, decision.Code, decision.Reason)
 	default:
-		return WriteEvent(conn, class)
+		return writeEvent(conn, class)
 	}
 }
 
@@ -68,16 +70,11 @@ func WriteEvent(w JSONWriter, class classify.Classification) error {
 	if w == nil {
 		return stderrors.New("transport: nil writer")
 	}
-	return w.WriteJSON(EventFrom(class))
+	return writeEvent(w, maskInternal(prepare(class)))
 }
 
-// WriteConn writes one recoverable error event.
-// The caller must be the only goroutine writing data frames on conn.
-func WriteConn(conn *websocket.Conn, class classify.Classification) error {
-	if conn == nil {
-		return stderrors.New("transport: nil connection")
-	}
-	return WriteEvent(conn, class)
+func writeEvent(w JSONWriter, class classify.Classification) error {
+	return w.WriteJSON(Event{Type: EventTypeError, Error: publicReady(class)})
 }
 
 // CloseConn sends a close frame when the classification's socket policy closes.

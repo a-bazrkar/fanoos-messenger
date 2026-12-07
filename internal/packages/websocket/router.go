@@ -4,7 +4,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/a-bazrkar/love-backend-go/internal/errs"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/metrics"
 )
@@ -19,6 +18,7 @@ type Middleware func(Handler) Handler
 // Router maps an inbound type to a handler chain.
 // Registration is safe with dispatch. Chains are rebuilt under the write lock.
 type Router struct {
+	keys     Keys
 	mu       sync.RWMutex
 	global   []Middleware
 	handlers map[string]*handlerEntry
@@ -30,9 +30,9 @@ type handlerEntry struct {
 	chain   Handler
 }
 
-// NewRouter returns an empty router.
-func NewRouter() *Router {
-	return &Router{handlers: map[string]*handlerEntry{}}
+// NewRouter returns an empty router that raises errors with keys.
+func NewRouter(keys Keys) *Router {
+	return &Router{keys: keys, handlers: map[string]*handlerEntry{}}
 }
 
 // Use appends middleware for every handler and rebuilds existing chains.
@@ -78,7 +78,11 @@ func (r *Router) Group(middlewares ...Middleware) *Group {
 // Handler latency is labeled with the registered type, or unknown.
 func (r *Router) Dispatch(c *Context) (any, error) {
 	if r == nil || c == nil {
-		return nil, errcore.New(nil, errs.WebsocketInvalidMessageKey)
+		keys := Keys{}
+		if r != nil {
+			keys = r.keys
+		}
+		return nil, errcore.New(nil, keys.InvalidMessage)
 	}
 	start := time.Now()
 	handler, label := r.lookup(c.Method())
@@ -91,20 +95,28 @@ func (r *Router) lookup(method string) (Handler, string) {
 	defer r.mu.RUnlock()
 	entry := r.handlers[method]
 	if entry == nil || entry.chain == nil {
-		return unknownMethod, "unknown"
+		return r.unknownMethod, "unknown"
 	}
 	return entry.chain, method
 }
 
-func unknownMethod(c *Context) (any, error) {
-	return nil, errcore.New(contextOf(c), errs.WebsocketMethodNotFoundKey)
+func (r *Router) unknownMethod(c *Context) (any, error) {
+	keys := r.keys
+	if c != nil {
+		if ck := c.keys(); ck.MethodNotFound != "" {
+			keys = ck
+		}
+	}
+	return nil, errcore.New(contextOf(c), keys.MethodNotFound)
 }
 
 // Chain composes middlewares so the first one is the outermost.
 func Chain(middlewares ...Middleware) Middleware {
 	return func(final Handler) Handler {
 		if final == nil {
-			final = unknownMethod
+			final = func(c *Context) (any, error) {
+				return nil, errcore.New(contextOf(c), c.keys().MethodNotFound)
+			}
 		}
 		for i := len(middlewares) - 1; i >= 0; i-- {
 			if middlewares[i] == nil {

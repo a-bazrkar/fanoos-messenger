@@ -43,7 +43,7 @@ func TestRecoverableEventKeepsConnection(t *testing.T) {
 	if _, ok := CloseDecision(class); ok {
 		t.Fatal("send failure closes the connection")
 	}
-	if err := WriteConn(server, class); err != nil {
+	if err := WriteEvent(server, class); err != nil {
 		t.Fatal(err)
 	}
 
@@ -161,7 +161,7 @@ func TestAuthCloseUsesPrivateCode(t *testing.T) {
 	if !stderrors.As(err, &closed) {
 		t.Fatalf("err = %v", err)
 	}
-	if closed.Code != errcore.WSCloseCode(http.StatusUnauthorized) {
+	if closed.Code != 4401 {
 		t.Fatalf("close code = %d", closed.Code)
 	}
 	if closed.Text != "Invalid token" || strings.Contains(closed.Text, "token value") {
@@ -198,9 +198,6 @@ func TestWriteCloseRejectsProtocolCodes(t *testing.T) {
 func TestNilWriterAndConnection(t *testing.T) {
 	if err := WriteEvent(nil, classify.Classification{}); err == nil {
 		t.Fatal("nil writer was accepted")
-	}
-	if err := WriteConn(nil, classify.Classification{}); err == nil {
-		t.Fatal("nil connection was accepted")
 	}
 	if err := Respond(nil, classify.Classification{}); err == nil {
 		t.Fatal("nil respond connection was accepted")

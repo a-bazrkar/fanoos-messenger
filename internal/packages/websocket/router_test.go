@@ -32,7 +32,7 @@ func TestMiddlewareOrderAndGroupIsolation(t *testing.T) {
 			}
 		}
 	}
-	router := NewRouter()
+	router := NewRouter(testKeys())
 	router.Use(record("global"))
 	parent := router.Group(record("parent"))
 	child := parent.Use(record("child"))
@@ -70,7 +70,7 @@ func TestMiddlewareOrderAndGroupIsolation(t *testing.T) {
 }
 
 func TestUnknownMethodErrorEvent(t *testing.T) {
-	router := NewRouter()
+	router := NewRouter(testKeys())
 	c := frame("not-a-real-method")
 	c.in.ID = "req-1"
 	_, err := router.Dispatch(c)
@@ -106,7 +106,7 @@ func TestUnknownMethodErrorEvent(t *testing.T) {
 }
 
 func TestRecoveryHidesPanic(t *testing.T) {
-	router := NewRouter()
+	router := NewRouter(testKeys())
 	router.Use(Recovery(logger.Nop()))
 	router.Handle("boom", func(*Context) (any, error) {
 		panic("secret-boom")
@@ -125,7 +125,7 @@ func TestRecoveryHidesPanic(t *testing.T) {
 }
 
 func TestRateLimitStacks(t *testing.T) {
-	router := NewRouter()
+	router := NewRouter(testKeys())
 	router.Use(RateLimit(Limit{Rate: 10, Burst: 10}))
 	router.Handle("tick", func(*Context) (any, error) {
 		return "ok", nil
@@ -133,7 +133,7 @@ func TestRateLimitStacks(t *testing.T) {
 	router.Handle("other", func(*Context) (any, error) {
 		return "ok", nil
 	})
-	conn := &Conn{}
+	conn := &Conn{errKeys: testKeys()}
 	first := &Context{Context: context.Background(), Conn: conn, in: inbound{Type: "tick", ID: "1"}}
 	if _, err := router.Dispatch(first); err != nil {
 		t.Fatal(err)
@@ -155,14 +155,14 @@ func TestRateLimitStacks(t *testing.T) {
 }
 
 func TestRequireUser(t *testing.T) {
-	router := NewRouter()
+	router := NewRouter(testKeys())
 	router.Use(RequireUser)
 	router.Handle("ping", func(*Context) (any, error) { return "ok", nil })
-	_, err := router.Dispatch(&Context{Context: context.Background(), Conn: &Conn{}, in: inbound{Type: "ping"}})
+	_, err := router.Dispatch(&Context{Context: context.Background(), Conn: &Conn{errKeys: testKeys()}, in: inbound{Type: "ping"}})
 	if !errors.Is(err, errcore.New(nil, errs.AuthUnauthorizedKey)) {
 		t.Fatalf("err = %v", err)
 	}
-	authed := &Context{Context: context.Background(), Conn: &Conn{userID: 4}, in: inbound{Type: "ping", ID: "9"}}
+	authed := &Context{Context: context.Background(), Conn: &Conn{userID: 4, errKeys: testKeys()}, in: inbound{Type: "ping", ID: "9"}}
 	result, err := router.Dispatch(authed)
 	if err != nil || result != "ok" {
 		t.Fatalf("result=%v err=%v", result, err)

@@ -20,7 +20,7 @@ type DB struct {
 }
 
 // Transactor is the handle services use to start a transaction.
-// It uses the same pool as Repo.
+// It uses the same pool as DB.
 type Transactor struct {
 	base *gorm.DB
 }
@@ -29,18 +29,13 @@ type Transactor struct {
 // ctx cancels the startup ping. A cancelled ctx abandons the pool.
 // The sqlite open call itself cannot be interrupted.
 func New(ctx context.Context, cfg Config) (*DB, *Transactor, error) {
-
-	// check if context is cancelled
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
-
-	// ensure directory exists
 	if err := ensureDir(cfg.Path); err != nil {
 		return nil, nil, err
 	}
 
-	// open database
 	gormDB, err := gorm.Open(sqlite.Open(buildDSN(cfg)), &gorm.Config{
 		SkipDefaultTransaction: true,
 	})
@@ -48,23 +43,18 @@ func New(ctx context.Context, cfg Config) (*DB, *Transactor, error) {
 		return nil, nil, fmt.Errorf("database: open: %w", err)
 	}
 
-	// get sql database
 	sqlDB, err := gormDB.DB()
 	if err != nil {
 		return nil, nil, fmt.Errorf("database: pool: %w", err)
 	}
-
-	// set max open and idle connections
 	sqlDB.SetMaxOpenConns(cfg.MaxOpenConns)
 	sqlDB.SetMaxIdleConns(cfg.MaxIdleConns)
 
-	// ping database
 	if err := sqlDB.PingContext(ctx); err != nil {
 		_ = sqlDB.Close()
 		return nil, nil, fmt.Errorf("database: ping: %w", err)
 	}
 
-	// return database and transactor
 	return &DB{base: gormDB}, &Transactor{base: gormDB}, nil
 }
 
@@ -94,7 +84,7 @@ func (r *DB) GORM(ctx context.Context) *gorm.DB {
 	return r.base.WithContext(ctx)
 }
 
-// Run starts a transaction and passes a context that Repo.GORM will see.
+// Run starts a transaction and passes a context that DB.GORM will see.
 // A Run inside a Run uses a savepoint. The transaction rolls back when fn returns an error.
 func (t *Transactor) Run(ctx context.Context, fn func(ctx context.Context) error) error {
 	db := t.base

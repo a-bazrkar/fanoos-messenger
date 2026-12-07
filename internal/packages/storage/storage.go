@@ -60,7 +60,8 @@ func newStore(fs afero.Fs, max int64) *Store {
 }
 
 // Put hashes the body, sniffs its type, and writes it.
-// Any file under the size limit is stored. A second put of the same bytes returns the existing key.
+// Any file under the size limit is stored. A second put of the same bytes returns the
+// existing key without rewriting (content-addressed; the Stat-then-Rename race is fine).
 func (s *Store) Put(ctx context.Context, r io.Reader) (Object, error) {
 	if err := ctx.Err(); err != nil {
 		return Object{}, err

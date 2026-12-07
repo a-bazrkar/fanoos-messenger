@@ -18,7 +18,7 @@ import (
 func TestHubRoomsUsersAndDrop(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.SendBuffer = 1
-	hub, err := NewHub(cfg, logger.Nop())
+	hub, err := NewHub(cfg, logger.Nop(), testKeys())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func TestHubRoomsUsersAndDrop(t *testing.T) {
 func TestHubConnectionCapAndClosedCode(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.MaxConnections = 1
-	hub, err := NewHub(cfg, logger.Nop())
+	hub, err := NewHub(cfg, logger.Nop(), testKeys())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func TestHubConnectionCapAndClosedCode(t *testing.T) {
 }
 
 func TestHubUsersDedupAndInvalidRooms(t *testing.T) {
-	hub, err := NewHub(DefaultConfig(), logger.Nop())
+	hub, err := NewHub(DefaultConfig(), logger.Nop(), testKeys())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +138,7 @@ func TestHubUsersDedupAndInvalidRooms(t *testing.T) {
 }
 
 func TestHubPublishRacesDisconnect(t *testing.T) {
-	hub, err := NewHub(DefaultConfig(), logger.Nop())
+	hub, err := NewHub(DefaultConfig(), logger.Nop(), testKeys())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +169,7 @@ func TestHubPublishRacesDisconnect(t *testing.T) {
 }
 
 func TestHubCloseDrains(t *testing.T) {
-	hub, err := NewHub(DefaultConfig(), logger.Nop())
+	hub, err := NewHub(DefaultConfig(), logger.Nop(), testKeys())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +196,7 @@ func TestConfigRejectsPingPeriod(t *testing.T) {
 	if err := cfg.Validate(); err == nil {
 		t.Fatal("expected invalid config")
 	}
-	if _, err := NewHub(cfg, logger.Nop()); err == nil {
+	if _, err := NewHub(cfg, logger.Nop(), testKeys()); err == nil {
 		t.Fatal("expected hub to reject the config")
 	}
 }

@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/a-bazrkar/love-backend-go/internal/errs"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore/classify"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/logger"
@@ -102,11 +101,11 @@ func Access(log logger.Logger) Middleware {
 }
 
 // RequireUser rejects a connection that has no user id.
-// The auth.unauthorized definition closes the socket when the frame is written.
+// The unauthorized definition closes the socket when the frame is written.
 func RequireUser(next Handler) Handler {
 	return func(c *Context) (any, error) {
 		if c == nil || c.Conn == nil || c.Conn.UserID() == 0 {
-			return nil, errcore.New(contextOf(c), errs.AuthUnauthorizedKey)
+			return nil, errcore.New(contextOf(c), c.keys().Unauthorized)
 		}
 		return next(c)
 	}
@@ -121,12 +120,13 @@ func RateLimit(limit Limit) Middleware {
 	}
 	return func(next Handler) Handler {
 		return func(c *Context) (any, error) {
+			keys := c.keys()
 			if c == nil || c.Conn == nil {
-				return nil, errcore.New(contextOf(c), errs.WebsocketInvalidMessageKey)
+				return nil, errcore.New(contextOf(c), keys.InvalidMessage)
 			}
 			allowed, wait := c.Conn.allow(limitKey(c.Method(), limit), limit)
 			if !allowed {
-				return nil, errcore.New(c.Context, errs.RateLimitExceededKey).WithRetryAfter(wait)
+				return nil, errcore.New(c.Context, keys.RateLimited).WithRetryAfter(wait)
 			}
 			return next(c)
 		}

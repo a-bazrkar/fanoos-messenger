@@ -24,17 +24,21 @@ type Migrator struct {
 }
 
 // NewMigrator reads migration files from a directory.
-func NewMigrator(db *DB, dir string) *Migrator {
+func NewMigrator(db *DB, dir string) (*Migrator, error) {
 	return NewMigratorFS(db, os.DirFS(dir))
 }
 
 // NewMigratorFS reads migration files from an embedded or other filesystem.
-func NewMigratorFS(db *DB, files fs.FS) *Migrator {
+// It fails closed when the pool handle cannot be taken from db.
+func NewMigratorFS(db *DB, files fs.FS) (*Migrator, error) {
+	if db == nil || db.base == nil {
+		return nil, fmt.Errorf("database: nil db")
+	}
 	sqlDB, err := db.base.DB()
 	if err != nil {
-		return &Migrator{files: files}
+		return nil, fmt.Errorf("database: pool: %w", err)
 	}
-	return &Migrator{sql: sqlDB, files: files}
+	return &Migrator{sql: sqlDB, files: files}, nil
 }
 
 // Up applies pending migrations. n is how many to apply; 0 applies all of them.

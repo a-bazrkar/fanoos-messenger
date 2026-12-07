@@ -39,23 +39,23 @@ func Log(log logger.Logger, class Classification, ctx context.Context, scope Sco
 	if class.Cause != nil {
 		ev.Err(class.Cause)
 	}
-	if id := firstString(class.Operation.RequestID, requestID(ctx)); id != "" {
+	if id := firstString(class.Operation.RequestID, ctxString(errcore.RequestID(ctx))); id != "" {
 		ev.Str("request_id", id)
 	}
-	if id := firstString(class.Operation.TraceID, traceID(ctx)); id != "" {
+	if id := firstString(class.Operation.TraceID, ctxString(errcore.TraceID(ctx))); id != "" {
 		ev.Str("trace_id", id)
 	}
 	if class.Operation.HasUserID {
 		ev.Int64("user_id", class.Operation.UserID)
-	} else if id, ok := userID(ctx); ok {
+	} else if id, ok := errcore.UserID(ctx); ok {
 		ev.Int64("user_id", id)
 	}
 	if class.Operation.HasConversationID {
 		ev.Int64("conversation_id", class.Operation.ConversationID)
-	} else if id, ok := conversationID(ctx); ok {
+	} else if id, ok := errcore.ConversationID(ctx); ok {
 		ev.Int64("conversation_id", id)
 	}
-	if id := firstString(class.Operation.ConnectionID, connectionID(ctx)); id != "" {
+	if id := firstString(class.Operation.ConnectionID, ctxString(errcore.ConnectionID(ctx))); id != "" {
 		ev.Str("connection_id", id)
 	}
 	if scope.Transport != "" {
@@ -64,10 +64,10 @@ func Log(log logger.Logger, class Classification, ctx context.Context, scope Sco
 	if scope.Component != "" && scope.Component != scope.Transport {
 		ev.Str("component", scope.Component)
 	}
-	if method := firstString(scope.Method, firstString(class.Operation.Method, methodOf(ctx))); method != "" {
+	if method := firstString(scope.Method, firstString(class.Operation.Method, ctxString(errcore.Method(ctx)))); method != "" {
 		ev.Str("method", method)
 	}
-	if path := firstString(scope.Path, firstString(class.Operation.Path, pathOf(ctx))); path != "" {
+	if path := firstString(scope.Path, firstString(class.Operation.Path, ctxString(errcore.Path(ctx)))); path != "" {
 		ev.Str("path", path)
 	}
 	if len(class.Metadata) > 0 {
@@ -86,22 +86,6 @@ func Log(log logger.Logger, class Classification, ctx context.Context, scope Sco
 	ev.Msg("error")
 }
 
-func methodOf(ctx context.Context) string {
-	if ctx == nil {
-		return ""
-	}
-	method, _ := errcore.Method(ctx)
-	return method
-}
-
-func pathOf(ctx context.Context) string {
-	if ctx == nil {
-		return ""
-	}
-	path, _ := errcore.Path(ctx)
-	return path
-}
-
 func firstString(primary, fallback string) string {
 	if primary != "" {
 		return primary
@@ -109,40 +93,6 @@ func firstString(primary, fallback string) string {
 	return fallback
 }
 
-func requestID(ctx context.Context) string {
-	if ctx == nil {
-		return ""
-	}
-	id, _ := errcore.RequestID(ctx)
-	return id
-}
-
-func traceID(ctx context.Context) string {
-	if ctx == nil {
-		return ""
-	}
-	id, _ := errcore.TraceID(ctx)
-	return id
-}
-
-func connectionID(ctx context.Context) string {
-	if ctx == nil {
-		return ""
-	}
-	id, _ := errcore.ConnectionID(ctx)
-	return id
-}
-
-func userID(ctx context.Context) (int64, bool) {
-	if ctx == nil {
-		return 0, false
-	}
-	return errcore.UserID(ctx)
-}
-
-func conversationID(ctx context.Context) (int64, bool) {
-	if ctx == nil {
-		return 0, false
-	}
-	return errcore.ConversationID(ctx)
+func ctxString(v string, _ bool) string {
+	return v
 }

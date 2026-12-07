@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/a-bazrkar/love-backend-go/internal/errs"
 	"github.com/a-bazrkar/love-backend-go/internal/packages/errcore"
 )
 
@@ -44,14 +43,15 @@ func (c *Context) Data() json.RawMessage {
 // Bind decodes the data field into dst.
 // Missing data leaves dst unchanged.
 func (c *Context) Bind(dst any) error {
+	keys := c.keys()
 	if c == nil || dst == nil {
-		return errcore.New(contextOf(c), errs.ValidationInvalidInputKey)
+		return errcore.New(contextOf(c), keys.InvalidInput)
 	}
 	if len(c.in.Data) == 0 || string(c.in.Data) == "null" {
 		return nil
 	}
 	if err := json.Unmarshal(c.in.Data, dst); err != nil {
-		return errcore.Wrap(c.Context, errs.WebsocketInvalidMessageKey, err)
+		return errcore.Wrap(c.Context, keys.InvalidMessage, err)
 	}
 	return nil
 }

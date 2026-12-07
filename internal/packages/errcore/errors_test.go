@@ -21,10 +21,10 @@ const (
 )
 
 var (
-	catNotFound = NewCategory("NOT_FOUND", 404, LogInfo)
-	catDatabase = NewCategory("DATABASE", 500, LogError)
-	catAuth     = NewCategory("AUTHENTICATION", 401, LogWarn)
-	catInternal = NewCategory("INTERNAL", 500, LogError)
+	catNotFound = NewCategory("NOT_FOUND", 404, 4404, LogInfo)
+	catDatabase = NewCategory("DATABASE", 500, 4500, LogError)
+	catAuth     = NewCategory("AUTHENTICATION", 401, 4401, LogWarn)
+	catInternal = NewCategory("INTERNAL", 500, 4500, LogError)
 )
 
 func TestMain(m *testing.M) {
@@ -120,7 +120,7 @@ func TestWithMetadataCopies(t *testing.T) {
 
 func TestLookupAndFallback(t *testing.T) {
 	def, ok := Lookup(codeAuthInvalidToken)
-	if !ok || def.Message != "Invalid token" || def.HTTPStatus != 401 || def.Category != catAuth || def.CloseCode != WSCloseCode(401) {
+	if !ok || def.Message != "Invalid token" || def.HTTPStatus != 401 || def.Category != catAuth || def.CloseCode != 4401 {
 		t.Fatalf("lookup = %+v ok=%v", def, ok)
 	}
 	if _, ok := Lookup(Key("missing.code")); ok {
@@ -149,7 +149,7 @@ func TestNewRegistryRejectsDuplicate(t *testing.T) {
 func TestNewRegistryRejectsInvalidSocketPolicy(t *testing.T) {
 	base := Def(19011, "test.socket", catNotFound, "Missing")
 	withCode := base
-	withCode.CloseCode = WSCloseCode(404)
+	withCode.CloseCode = 4404
 	if _, err := NewRegistry([]Definition{withCode}); err == nil {
 		t.Fatal("close code without a close policy was accepted")
 	}
@@ -207,7 +207,7 @@ func TestValidateRejectsDuplicatesAndInvalidDefinitions(t *testing.T) {
 	cases := []Definition{
 		Def(19021, "Bad.Code", catNotFound, "User not found"),
 		Def(19022, "single", catNotFound, "User not found"),
-		Def(19023, codeUserNotFound, NewCategory("nope", 404, LogInfo), "User not found"),
+		Def(19023, codeUserNotFound, NewCategory("nope", 404, 4404, LogInfo), "User not found"),
 		Def(19024, codeUserNotFound, catNotFound, ""),
 		mismatch,
 		badLevel,
@@ -215,7 +215,7 @@ func TestValidateRejectsDuplicatesAndInvalidDefinitions(t *testing.T) {
 		badSocket,
 		Def(9999, "test.low_code", catNotFound, "Low"),
 		Def(20000, "test.high_code", catNotFound, "High"),
-		Def(19051, "test.bad_status", NewCategory("LOW", 399, LogInfo), "Low"),
+		Def(19051, "test.bad_status", NewCategory("LOW", 399, 4404, LogInfo), "Low"),
 	}
 	a := Def(19050, "test.one_code", catNotFound, "A")
 	b := Def(19050, "test.other_code", catNotFound, "B")
@@ -342,7 +342,7 @@ func TestDefinitionBuilders(t *testing.T) {
 		t.Fatalf("wait = %+v", wait)
 	}
 	closed := base.CloseSocket(CloseWithEvent)
-	if closed.Socket != CloseWithEvent || closed.CloseCode != WSCloseCode(404) {
+	if closed.Socket != CloseWithEvent || closed.CloseCode != 4404 {
 		t.Fatalf("closed = %+v", closed)
 	}
 	kept := base.KeepOriginalStatus()
@@ -385,9 +385,10 @@ func TestKeysAndDefinitions(t *testing.T) {
 
 func TestMustRegisterCategories(t *testing.T) {
 	mustPanic(t, func() { MustRegisterCategories() })
-	mustPanic(t, func() { MustRegisterCategories(NewCategory("bad", 404, LogInfo)) })
-	mustPanic(t, func() { MustRegisterCategories(NewCategory("NOT_FOUND", 200, LogInfo)) })
-	mustPanic(t, func() { MustRegisterCategories(NewCategory("NOT_FOUND", 404, LogLevel("fatal"))) })
+	mustPanic(t, func() { MustRegisterCategories(NewCategory("bad", 404, 4404, LogInfo)) })
+	mustPanic(t, func() { MustRegisterCategories(NewCategory("NOT_FOUND", 200, 4404, LogInfo)) })
+	mustPanic(t, func() { MustRegisterCategories(NewCategory("NOT_FOUND", 404, 4404, LogLevel("fatal"))) })
+	mustPanic(t, func() { MustRegisterCategories(NewCategory("NOT_FOUND", 404, 1000, LogInfo)) })
 	mustPanic(t, func() { MustRegisterCategories(catNotFound, catNotFound) })
 	limited := catInternal.WithRateLimit()
 	MustRegisterCategories(catNotFound, limited)
@@ -411,7 +412,7 @@ func TestMustRegisterCategories(t *testing.T) {
 	if !RegisteredCategory(masked) || !masked.HasInternalServerError() || masked.HasRateLimit() {
 		t.Fatal("internal server error category missing")
 	}
-	if RegisteredCategory(NewCategory("OTHER", 404, LogInfo)) {
+	if RegisteredCategory(NewCategory("OTHER", 404, 4404, LogInfo)) {
 		t.Fatal("unregistered category matched")
 	}
 }
