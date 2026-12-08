@@ -1,5 +1,5 @@
-# love-backend
+# fanoos messenger
 
-https://github.com/a-bazrkar/love-backend-go
+https://github.com/a-bazrkar/fanoos-messenger
 
 a compact, minimal messaging application made as part of my bachelor project
