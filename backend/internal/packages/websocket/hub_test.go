@@ -137,6 +137,46 @@ func TestHubUsersDedupAndInvalidRooms(t *testing.T) {
 	}
 }
 
+func TestHubIsOnlineAndUserConnCount(t *testing.T) {
+	hub, err := NewHub(DefaultConfig(), logger.Nop(), testKeys())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hub.IsOnline(7) || hub.UserConnCount(7) != 0 {
+		t.Fatal("empty hub reported a user online")
+	}
+	if hub.IsOnline(0) || hub.UserConnCount(0) != 0 {
+		t.Fatal("zero user id must stay offline")
+	}
+
+	first := newConn(nil, hub, "a", Identity{UserID: 7, Platform: "web"}, context.Background(), nil)
+	second := newConn(nil, hub, "b", Identity{UserID: 7, Platform: "ios"}, context.Background(), nil)
+	other := newConn(nil, hub, "c", Identity{UserID: 8}, context.Background(), nil)
+	for _, conn := range []*Conn{first, second, other} {
+		if err := hub.Add(conn); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !hub.IsOnline(7) || hub.UserConnCount(7) != 2 {
+		t.Fatalf("user 7 online=%v count=%d", hub.IsOnline(7), hub.UserConnCount(7))
+	}
+	if !hub.IsOnline(8) || hub.UserConnCount(8) != 1 {
+		t.Fatalf("user 8 online=%v count=%d", hub.IsOnline(8), hub.UserConnCount(8))
+	}
+
+	hub.remove(first)
+	if !hub.IsOnline(7) || hub.UserConnCount(7) != 1 {
+		t.Fatalf("after one leave online=%v count=%d", hub.IsOnline(7), hub.UserConnCount(7))
+	}
+	hub.remove(second)
+	if hub.IsOnline(7) || hub.UserConnCount(7) != 0 {
+		t.Fatalf("after last leave online=%v count=%d", hub.IsOnline(7), hub.UserConnCount(7))
+	}
+	if !hub.IsOnline(8) {
+		t.Fatal("other user went offline")
+	}
+}
+
 func TestHubPublishRacesDisconnect(t *testing.T) {
 	hub, err := NewHub(DefaultConfig(), logger.Nop(), testKeys())
 	if err != nil {

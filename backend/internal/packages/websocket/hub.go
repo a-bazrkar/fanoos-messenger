@@ -296,6 +296,23 @@ func (h *Hub) KickUser(userID int64) int {
 	return len(conns)
 }
 
+// IsOnline reports whether this hub has at least one open socket for userID.
+// It is local to this process only.
+func (h *Hub) IsOnline(userID int64) bool {
+	return h.UserConnCount(userID) > 0
+}
+
+// UserConnCount returns how many open sockets this hub holds for userID.
+// It is local to this process only.
+func (h *Hub) UserConnCount(userID int64) int {
+	if h == nil || userID == 0 {
+		return 0
+	}
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return len(h.users[userID])
+}
+
 func (h *Hub) conn(id string) *Conn {
 	if h == nil {
 		return nil

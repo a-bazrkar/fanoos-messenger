@@ -136,6 +136,8 @@ room := websocket.RoomOf("conversation", conversationID)
 
 `Hub.Kick` closes one connection. `Hub.KickUser` closes every connection for that user. Both queue a normal close (`1000`, reason `server shutting down`) and force the socket closed when the buffer cannot take the frame.
 
+`Hub.IsOnline(userID)` is true when this process has at least one open socket for that user. `Hub.UserConnCount(userID)` returns how many. Both are local to this hub; they do not see other nodes.
+
 `Hub.Close` refuses new connections, sends `connection.closing` and then a normal close to each open socket, and waits until the hub is empty. A canceled context forces the remaining sockets closed and returns `ctx.Err()`.
 
 ## Tutorial
