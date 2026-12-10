@@ -1,5 +1,5 @@
 //nolint:all // test file
-package middleware
+package httpmw
 
 import (
 	"encoding/json"

@@ -62,3 +62,16 @@ func contextOf(c *Context) context.Context {
 	}
 	return c.Context
 }
+
+// NewContext builds a handler context for method.
+func NewContext(ctx context.Context, conn *Conn, method, id string) *Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return &Context{Context: ctx, Conn: conn, in: inbound{Type: method, ID: id}}
+}
+
+// NewConn builds a connection stub with keys and user id (for tests and middleware).
+func NewConn(keys Keys, userID int64) *Conn {
+	return &Conn{errKeys: keys, userID: userID}
+}

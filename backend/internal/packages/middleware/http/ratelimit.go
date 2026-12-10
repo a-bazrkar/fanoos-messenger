@@ -1,7 +1,6 @@
-package middleware
+package httpmw
 
 import (
-	"context"
 	"sync"
 	"time"
 
@@ -60,13 +59,6 @@ func clientIP(c *gin.Context) string {
 		return ""
 	}
 	return c.ClientIP()
-}
-
-func requestContext(c *gin.Context) context.Context {
-	if c == nil || c.Request == nil {
-		return nil
-	}
-	return c.Request.Context()
 }
 
 type ipLimiter struct {

@@ -12,6 +12,7 @@ import (
 const (
 	maxNameLen    = 128
 	eventClosing  = "connection.closing"
+	EventClosing  = eventClosing // server shutdown notice type
 	closeShutdown = "server shutting down"
 )
 

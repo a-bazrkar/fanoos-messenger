@@ -362,6 +362,25 @@ func (h *Hub) count() int {
 	return len(h.conns)
 }
 
+// Len returns the number of open connections.
+func (h *Hub) Len() int {
+	return h.count()
+}
+
+// ConnectionIDs returns the ids of open connections.
+func (h *Hub) ConnectionIDs() []string {
+	if h == nil {
+		return nil
+	}
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	ids := make([]string, 0, len(h.conns))
+	for id := range h.conns {
+		ids = append(ids, id)
+	}
+	return ids
+}
+
 func (h *Hub) forceAll() {
 	h.mu.RLock()
 	conns := make([]*Conn, 0, len(h.conns))

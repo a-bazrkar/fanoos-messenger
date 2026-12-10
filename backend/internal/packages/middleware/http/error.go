@@ -1,4 +1,4 @@
-package middleware
+package httpmw
 
 import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore/transport"

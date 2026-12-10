@@ -43,7 +43,7 @@ func Do(log logger.Logger, conn *websocket.Conn, cc ConnContext, fn func()) {
 		if value == nil {
 			return
 		}
-		class := report(log, value, debug.Stack(), cc.context(), classify.Scope{
+		class := Report(log, value, debug.Stack(), cc.context(), classify.Scope{
 			Transport: "websocket",
 			Component: "websocket",
 		})

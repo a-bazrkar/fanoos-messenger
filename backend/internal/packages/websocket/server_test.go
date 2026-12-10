@@ -1,13 +1,11 @@
 //nolint:all // test file
-package websocket
+package websocket_test
 
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"strconv"
 	"strings"
 	"testing"
@@ -15,41 +13,43 @@ import (
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/errs"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore"
-	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/logger"
+	mwws "github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/middleware/ws"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/websocket"
 	gorillaws "github.com/gorilla/websocket"
 )
 
 func TestServerFramesRoomsAndShutdown(t *testing.T) {
-	httpSrv, hub, srv := startServer(t, DefaultConfig(), nil, WithOnConnect(func(_ context.Context, conn *Conn) error {
+	var hub *websocket.Hub
+	httpSrv, hub, srv := startServer(t, websocket.DefaultConfig(), nil, websocket.WithOnConnect(func(_ context.Context, conn *websocket.Conn) error {
 		if conn.UserID() == 7 {
-			return conn.hub.Join(conn.ID(), RoomOf("conversation", 5))
+			return hub.Join(conn.ID(), websocket.RoomOf("conversation", 5))
 		}
 		return nil
-	}), WithAuthorizer(func(_ context.Context, userID int64, room Room) error {
-		if userID == 8 && room == RoomOf("conversation", 5) {
+	}), websocket.WithAuthorizer(func(_ context.Context, userID int64, room websocket.Room) error {
+		if userID == 8 && room == websocket.RoomOf("conversation", 5) {
 			return nil
 		}
 		return errcore.New(nil, errs.AuthForbiddenKey)
 	}))
-	srv.Router().Handle("echo", func(c *Context) (any, error) {
+	srv.Router().Handle("echo", func(c *websocket.Context) (any, error) {
 		var body map[string]any
 		if err := c.Bind(&body); err != nil {
 			return nil, err
 		}
 		return body, nil
 	})
-	srv.Router().Handle("fail", func(c *Context) (any, error) {
+	srv.Router().Handle("fail", func(c *websocket.Context) (any, error) {
 		return nil, errcore.New(c, errs.MessageSendFailedKey)
 	})
-	srv.Router().Handle("boom", func(*Context) (any, error) {
+	srv.Router().Handle("boom", func(*websocket.Context) (any, error) {
 		panic("secret-boom")
 	})
-	srv.Router().Handle("kick", func(c *Context) (any, error) {
+	srv.Router().Handle("kick", func(c *websocket.Context) (any, error) {
 		return nil, errcore.New(c, errs.AuthUnauthorizedKey)
 	})
-	srv.Router().Handle("tick", func(*Context) (any, error) {
+	srv.Router().Handle("tick", func(*websocket.Context) (any, error) {
 		return map[string]bool{"ok": true}, nil
-	}, RateLimit(Limit{Rate: 0.01, Burst: 1}))
+	}, mwws.RateLimit(websocket.Limit{Rate: 0.01, Burst: 1}))
 
 	owner := dial(t, httpSrv.URL, "uid=7")
 	ready(t, owner)
@@ -108,7 +108,7 @@ func TestServerFramesRoomsAndShutdown(t *testing.T) {
 		t.Fatalf("rate limit = %#v", got)
 	}
 
-	hub.PublishRoom(RoomOf("conversation", 5), Event{Type: "message.created", Data: map[string]int{"n": 9}})
+	hub.PublishRoom(websocket.RoomOf("conversation", 5), websocket.Event{Type: "message.created", Data: map[string]int{"n": 9}})
 	got = readFrame(t, owner)
 	if got["type"] != "message.created" {
 		t.Fatalf("owner push = %#v", got)
@@ -120,7 +120,7 @@ func TestServerFramesRoomsAndShutdown(t *testing.T) {
 	if got["type"] != "room.join" || got["id"] != "j1" {
 		t.Fatalf("join = %#v", got)
 	}
-	hub.PublishRoom(RoomOf("conversation", 5), Event{Type: "message.created", Data: map[string]int{"n": 2}})
+	hub.PublishRoom(websocket.RoomOf("conversation", 5), websocket.Event{Type: "message.created", Data: map[string]int{"n": 2}})
 	if readFrame(t, member)["type"] != "message.created" {
 		t.Fatal("joined member missed the room")
 	}
@@ -135,7 +135,7 @@ func TestServerFramesRoomsAndShutdown(t *testing.T) {
 		t.Fatalf("join denied = %#v", got)
 	}
 
-	hub.PublishUser(7, Event{Type: "typing.start"})
+	hub.PublishUser(7, websocket.Event{Type: "typing.start"})
 	if readFrame(t, owner)["type"] != "typing.start" {
 		t.Fatal("typing missed the user")
 	}
@@ -147,7 +147,7 @@ func TestServerFramesRoomsAndShutdown(t *testing.T) {
 		t.Fatal(err)
 	}
 	got = readFrame(t, owner)
-	if got["type"] != eventClosing {
+	if got["type"] != "connection.closing" {
 		t.Fatalf("shutdown = %#v", got)
 	}
 	code := readClose(t, owner)
@@ -157,13 +157,13 @@ func TestServerFramesRoomsAndShutdown(t *testing.T) {
 }
 
 func TestAuthCloseAndHTTPRejections(t *testing.T) {
-	httpSrv, _, srv := startServer(t, DefaultConfig(), func(r *http.Request) (Identity, error) {
+	httpSrv, _, srv := startServer(t, websocket.DefaultConfig(), func(r *http.Request) (websocket.Identity, error) {
 		if r.URL.Query().Get("fail") == "1" {
-			return Identity{}, errcore.New(r.Context(), errs.AuthUnauthorizedKey)
+			return websocket.Identity{}, errcore.New(r.Context(), errs.AuthUnauthorizedKey)
 		}
-		return Identity{UserID: 3}, nil
+		return websocket.Identity{UserID: 3}, nil
 	})
-	srv.Router().Handle("kick", func(c *Context) (any, error) {
+	srv.Router().Handle("kick", func(c *websocket.Context) (any, error) {
 		return nil, errcore.New(c, errs.AuthUnauthorizedKey)
 	})
 
@@ -184,17 +184,17 @@ func TestAuthCloseAndHTTPRejections(t *testing.T) {
 }
 
 func TestConnectionLimitAndTokenExpiry(t *testing.T) {
-	cfg := DefaultConfig()
+	cfg := websocket.DefaultConfig()
 	cfg.MaxConnsPerUser = 1
 	cfg.PingPeriod = 20 * time.Millisecond
 	cfg.PongWait = time.Second
 	cfg.WriteWait = 100 * time.Millisecond
-	httpSrv, hub, _ := startServer(t, cfg, func(r *http.Request) (Identity, error) {
+	httpSrv, hub, _ := startServer(t, cfg, func(r *http.Request) (websocket.Identity, error) {
 		id, _ := strconv.ParseInt(r.URL.Query().Get("uid"), 10, 64)
 		if id == 0 {
 			id = 4
 		}
-		identity := Identity{UserID: id}
+		identity := websocket.Identity{UserID: id}
 		if r.URL.Query().Get("exp") == "1" {
 			identity.ExpiresAt = time.Now().Add(30 * time.Millisecond)
 		}
@@ -216,7 +216,7 @@ func TestConnectionLimitAndTokenExpiry(t *testing.T) {
 }
 
 func TestAllowedOrigin(t *testing.T) {
-	cfg := DefaultConfig()
+	cfg := websocket.DefaultConfig()
 	cfg.AllowedOrigins = []string{"https://app.example"}
 	httpSrv, _, _ := startServer(t, cfg, nil)
 
@@ -245,160 +245,4 @@ func TestAllowedOrigin(t *testing.T) {
 	if !strings.Contains(string(body), "auth.forbidden") {
 		t.Fatalf("body = %s", body)
 	}
-}
-
-type httpResult struct {
-	StatusCode int
-	Body       string
-}
-
-func startServer(t *testing.T, cfg Config, auth Authenticator, opts ...Option) (*httptest.Server, *Hub, *Server) {
-	t.Helper()
-	if auth == nil {
-		auth = func(r *http.Request) (Identity, error) {
-			id := int64(1)
-			if raw := r.URL.Query().Get("uid"); raw != "" {
-				n, err := strconv.ParseInt(raw, 10, 64)
-				if err != nil || n == 0 {
-					return Identity{}, errcore.New(r.Context(), errs.ValidationInvalidInputKey)
-				}
-				id = n
-			}
-			return Identity{UserID: id}, nil
-		}
-	}
-	hub, err := NewHub(cfg, logger.Nop(), testKeys())
-	if err != nil {
-		t.Fatal(err)
-	}
-	log := logger.Nop()
-	srv, err := NewServer(hub, log, auth, opts...)
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv.Router().Use(Recovery(log), Access(log), RequireUser)
-	httpSrv := httptest.NewServer(srv)
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-		defer cancel()
-		_ = hub.Close(ctx)
-		httpSrv.Close()
-	})
-	return httpSrv, hub, srv
-}
-
-func dial(t *testing.T, httpURL, query string) *gorillaws.Conn {
-	t.Helper()
-	url := wsURL(httpURL)
-	if query != "" {
-		url += "?" + query
-	}
-	conn, _, err := gorillaws.DefaultDialer.Dial(url, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
-	return conn
-}
-
-func wsURL(httpURL string) string {
-	return "ws" + strings.TrimPrefix(httpURL, "http")
-}
-
-func ready(t *testing.T, conn *gorillaws.Conn) {
-	t.Helper()
-	writeFrame(t, conn, `{"type":"ping","id":"ready"}`)
-	got := readFrame(t, conn)
-	if got["type"] != "ping" || got["id"] != "ready" {
-		t.Fatalf("ready = %#v", got)
-	}
-}
-
-func writeFrame(t *testing.T, conn *gorillaws.Conn, payload string) {
-	t.Helper()
-	if err := conn.SetWriteDeadline(time.Now().Add(time.Second)); err != nil {
-		t.Fatal(err)
-	}
-	if err := conn.WriteMessage(gorillaws.TextMessage, []byte(payload)); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func readFrame(t *testing.T, conn *gorillaws.Conn) map[string]any {
-	t.Helper()
-	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
-	_, data, err := conn.ReadMessage()
-	if err != nil {
-		t.Fatalf("read: %v", err)
-	}
-	var body map[string]any
-	if err := json.Unmarshal(data, &body); err != nil {
-		t.Fatalf("json %s: %v", data, err)
-	}
-	return body
-}
-
-func expectQuiet(t *testing.T, conn *gorillaws.Conn) {
-	t.Helper()
-	writeFrame(t, conn, `{"type":"ping","id":"quiet"}`)
-	got := readFrame(t, conn)
-	if got["type"] != "ping" || got["id"] != "quiet" {
-		t.Fatalf("unexpected frame %#v", got)
-	}
-}
-
-func readClose(t *testing.T, conn *gorillaws.Conn) int {
-	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		_ = conn.SetReadDeadline(time.Now().Add(200 * time.Millisecond))
-		_, _, err := conn.ReadMessage()
-		if err == nil {
-			continue
-		}
-		var closed *gorillaws.CloseError
-		if errors.As(err, &closed) {
-			return closed.Code
-		}
-	}
-	t.Fatal("connection did not close")
-	return 0
-}
-
-func getOrigin(t *testing.T, url, origin string) httpResult {
-	t.Helper()
-	req, err := http.NewRequest(http.MethodGet, url, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if origin != "" {
-		req.Header.Set("Origin", origin)
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return httpResult{StatusCode: resp.StatusCode, Body: string(body)}
-}
-
-func waitCount(t *testing.T, hub *Hub, n int) {
-	t.Helper()
-	waitUntil(t, func() bool { return hub.count() >= n })
-}
-
-func waitUntil(t *testing.T, done func() bool) {
-	t.Helper()
-	deadline := time.Now().Add(time.Second)
-	for time.Now().Before(deadline) {
-		if done() {
-			return
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	t.Fatal("condition not met")
 }

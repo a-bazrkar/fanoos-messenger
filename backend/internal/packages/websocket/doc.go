@@ -19,9 +19,9 @@
 //	})
 //
 // Panic and logging:
-//   - Recovery middleware: handler panic → error event, socket stays open, logged once via loggedError.
+//   - middleware/ws Recovery: handler panic → error event, socket stays open, logged once via MarkLogged.
 //   - Pump recovery.Do: panic in read/write/dispatch → close with CloseCodePanic.
-//   - enqueueError skips classify.Log when the error is already wrapped in loggedError.
+//   - enqueueError skips classify.Log when the error is already wrapped via MarkLogged.
 //
 // The usage guide is docs/websocket.md.
 package websocket

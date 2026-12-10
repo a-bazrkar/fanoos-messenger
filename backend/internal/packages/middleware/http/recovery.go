@@ -1,19 +1,20 @@
-package recovery
+package httpmw
 
 import (
 	"context"
 	"runtime/debug"
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore/classify"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore/recovery"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore/transport"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/logger"
 	"github.com/gin-gonic/gin"
 )
 
-// Gin returns Gin's official recovery middleware.
+// Recovery returns Gin's official recovery middleware.
 // The nil writer skips Gin's own logger. The panic is logged once through the application logger.
 // A body that was already written is left unchanged.
-func Gin(log logger.Logger) gin.HandlerFunc {
+func Recovery(log logger.Logger) gin.HandlerFunc {
 	return gin.CustomRecoveryWithWriter(nil, func(c *gin.Context, recovered any) {
 		method, path := "", ""
 		if c != nil && c.Request != nil {
@@ -22,7 +23,7 @@ func Gin(log logger.Logger) gin.HandlerFunc {
 				path = c.Request.URL.Path
 			}
 		}
-		class := report(log, recovered, debug.Stack(), requestContext(c), classify.Scope{
+		class := recovery.Report(log, recovered, debug.Stack(), requestContext(c), classify.Scope{
 			Transport: "http",
 			Component: "gin",
 			Method:    method,

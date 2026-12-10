@@ -1,11 +1,10 @@
 //nolint:all // test file
-package middleware
+package httpmw
 
 import (
 	stderrors "errors"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 
@@ -15,13 +14,6 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/logger"
 	"github.com/gin-gonic/gin"
 )
-
-func TestMain(m *testing.M) {
-	gin.SetMode(gin.TestMode)
-	errcore.MustRegisterCategories(errs.Categories()...)
-	errcore.MustLoad(errs.Catalogs()...)
-	os.Exit(m.Run())
-}
 
 func TestErrorsWritesLeftoverErrorOnce(t *testing.T) {
 	r := gin.New()

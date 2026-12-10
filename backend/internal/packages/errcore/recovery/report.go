@@ -9,8 +9,8 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/logger"
 )
 
-// report classifies a panic as internal.panic_recovered, attaches the Go stack, and logs once.
-func report(log logger.Logger, value any, stack []byte, ctx context.Context, scope classify.Scope) classify.Classification {
+// Report classifies a panic as internal.panic_recovered, attaches the Go stack, and logs once.
+func Report(log logger.Logger, value any, stack []byte, ctx context.Context, scope classify.Scope) classify.Classification {
 	// Keep an error panic as the cause; format any other value.
 	var cause error
 	if err, ok := value.(error); ok && err != nil {

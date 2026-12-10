@@ -146,37 +146,6 @@ func (c *Conn) context() context.Context {
 	return c.base
 }
 
-func (c *Conn) allow(key string, limit Limit) (bool, int) {
-	if c == nil {
-		return false, 0
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.limiters == nil {
-		c.limiters = map[string]*rate.Limiter{}
-	}
-	limiter := c.limiters[key]
-	if limiter == nil {
-		burst := limit.Burst
-		if burst < 1 {
-			burst = 1
-		}
-		limiter = rate.NewLimiter(rate.Limit(limit.Rate), burst)
-		c.limiters[key] = limiter
-	}
-	reservation := limiter.Reserve()
-	delay := reservation.Delay()
-	if delay > 0 {
-		reservation.Cancel()
-		ms := int(delay.Milliseconds())
-		if ms < 1 {
-			ms = 1
-		}
-		return false, ms
-	}
-	return true, 0
-}
-
 func (c *Conn) trySend(frame outbound) bool {
 	if c == nil {
 		return false

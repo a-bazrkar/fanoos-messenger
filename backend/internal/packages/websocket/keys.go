@@ -76,3 +76,8 @@ func (c *Context) keys() Keys {
 	}
 	return Keys{}
 }
+
+// ErrorKeys returns the error catalog keys for this context.
+func (c *Context) ErrorKeys() Keys {
+	return c.keys()
+}

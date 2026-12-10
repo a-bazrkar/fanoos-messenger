@@ -9,9 +9,9 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/errs"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore"
-	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore/recovery"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/hashid"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/logger"
+	mwhttp "github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/middleware/http"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/token"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/validation"
@@ -19,7 +19,6 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/rules"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/service"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/transport/rest"
-	"github.com/a-bazrkar/fanoos-messenger/backend/internal/transport/rest/middleware"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/transport/ws"
 	"github.com/spf13/cobra"
 )
@@ -129,10 +128,10 @@ func (cmd *Server) main(ctx context.Context, cfg *config.Config) error {
 	// create HTTP server
 	srv := rest.New(cmd.logger)
 	srv.Use(
-		recovery.Gin(cmd.logger),
-		middleware.RequestID(),
-		middleware.Access(cmd.logger),
-		middleware.Errors(cmd.logger),
+		mwhttp.Recovery(cmd.logger),
+		mwhttp.RequestID(),
+		mwhttp.Access(cmd.logger),
+		mwhttp.Errors(cmd.logger),
 	)
 	if cfg.Metrics {
 		srv.MountMetrics()
