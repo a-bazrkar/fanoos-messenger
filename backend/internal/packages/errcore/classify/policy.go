@@ -83,9 +83,9 @@ func Log(log logger.Logger, class Classification, ctx context.Context, scope Sco
 		event.Str("path", path)
 	}
 
-	// Optional detail fields.
-	if len(class.Metadata) > 0 {
-		event.Interface("metadata", class.Metadata)
+	// Optional detail fields (server-only bag; never confuse with client metadata).
+	if len(class.ServerMetadata) > 0 {
+		event.Interface("metadata", class.ServerMetadata)
 	}
 	if class.Stack != "" {
 		event.Str("stack", class.Stack)

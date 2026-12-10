@@ -100,21 +100,39 @@ func TestWrapWithMessageKeepsPublicMessage(t *testing.T) {
 	}
 }
 
-func TestWithMetadataCopies(t *testing.T) {
+func TestWithServerMetadataCopies(t *testing.T) {
 	base := New(nil, codeMessageNotFound)
-	first := base.WithMetadata(map[string]any{"id": 1, "": "skip"})
-	second := first.WithMetadata(map[string]any{"id": 2, "room": "a"})
-	if base.Metadata != nil {
-		t.Fatalf("base metadata = %#v", base.Metadata)
+	first := base.WithServerMetadata(map[string]any{"id": 1, "": "skip"})
+	second := first.WithServerMetadata(map[string]any{"id": 2, "room": "a"})
+	if base.ServerMetadata != nil {
+		t.Fatalf("base metadata = %#v", base.ServerMetadata)
 	}
-	if first.Metadata["id"] != 1 || len(first.Metadata) != 1 {
-		t.Fatalf("first metadata = %#v", first.Metadata)
+	if first.ServerMetadata["id"] != 1 || len(first.ServerMetadata) != 1 {
+		t.Fatalf("first metadata = %#v", first.ServerMetadata)
 	}
-	if _, ok := first.Metadata[""]; ok {
+	if _, ok := first.ServerMetadata[""]; ok {
 		t.Fatal("empty key was stored")
 	}
-	if second.Metadata["id"] != 2 || second.Metadata["room"] != "a" {
-		t.Fatalf("second metadata = %#v", second.Metadata)
+	if second.ServerMetadata["id"] != 2 || second.ServerMetadata["room"] != "a" {
+		t.Fatalf("second metadata = %#v", second.ServerMetadata)
+	}
+}
+
+func TestWithClientMetadataCopies(t *testing.T) {
+	base := New(nil, codeMessageNotFound)
+	first := base.WithClientMetadata(map[string]any{"username": "too short", "": "skip"})
+	second := first.WithClientMetadata(map[string]any{"username": "required", "password": "required"})
+	if base.ClientMetadata != nil {
+		t.Fatalf("base client metadata = %#v", base.ClientMetadata)
+	}
+	if first.ClientMetadata["username"] != "too short" || len(first.ClientMetadata) != 1 {
+		t.Fatalf("first client metadata = %#v", first.ClientMetadata)
+	}
+	if _, ok := first.ClientMetadata[""]; ok {
+		t.Fatal("empty key was stored")
+	}
+	if second.ClientMetadata["username"] != "required" || second.ClientMetadata["password"] != "required" {
+		t.Fatalf("second client metadata = %#v", second.ClientMetadata)
 	}
 }
 
@@ -238,7 +256,7 @@ func TestNilRegistryAndError(t *testing.T) {
 	if err.Error() != "" || err.Unwrap() != nil || err.Is(New(nil, codeUserNotFound)) || err.RetryAfter() != 0 {
 		t.Fatal("nil error receiver")
 	}
-	if err.WithMetadata(map[string]any{"a": 1}) != nil || err.WithRetryAfter(5) != nil {
+	if err.WithServerMetadata(map[string]any{"a": 1}) != nil || err.WithClientMetadata(map[string]any{"a": "b"}) != nil || err.WithRetryAfter(5) != nil {
 		t.Fatal("nil error copy")
 	}
 	op := err.Operation()

@@ -16,6 +16,7 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/token"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/validation"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/repository"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/rules"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/service"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/transport/rest"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/transport/rest/middleware"
@@ -53,8 +54,12 @@ func (cmd *Server) main(ctx context.Context, cfg *config.Config) error {
 	// create access-token signer
 	signer := token.New(cfg.Token)
 
-	// create validator
-	validator := validation.New()
+	// create validator and register custom rules
+	validator := validation.New(errs.ValidationInvalidInputKey)
+	if err := rules.RegisterRules(validator); err != nil {
+		cmd.logger.WithLevel(logger.Error).Err(err).Msg("validation rules init failed")
+		return err
+	}
 
 	// create database connection
 	db, transactor, err := database.New(ctx, cfg.Database)

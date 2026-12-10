@@ -76,8 +76,8 @@ func TestClassifyUnknownAndNil(t *testing.T) {
 	if class.Key != errcore.InternalUnexpectedErrorKey || class.Message != "An unexpected error occurred" {
 		t.Fatalf("class = %+v", class)
 	}
-	if class.Metadata["unregistered_code"] != "no.such_code" {
-		t.Fatalf("metadata = %#v", class.Metadata)
+	if class.ServerMetadata["unregistered_code"] != "no.such_code" {
+		t.Fatalf("metadata = %#v", class.ServerMetadata)
 	}
 }
 
@@ -123,13 +123,13 @@ func TestClassifyLevels(t *testing.T) {
 func TestLogWritesMetadataAndContext(t *testing.T) {
 	var buf bytes.Buffer
 	log := logger.Writer(&buf)
-	err := errcore.New(nil, errs.AuthInvalidTokenKey).WithMetadata(map[string]any{
+	err := errcore.New(nil, errs.AuthInvalidTokenKey).WithServerMetadata(map[string]any{
 		"note":    "keep-me",
 		"user_id": "do-not-promote",
 	})
 	class := Classify(err)
-	if class.Metadata["note"] != "keep-me" || class.Metadata["user_id"] != "do-not-promote" {
-		t.Fatalf("metadata = %#v", class.Metadata)
+	if class.ServerMetadata["note"] != "keep-me" || class.ServerMetadata["user_id"] != "do-not-promote" {
+		t.Fatalf("metadata = %#v", class.ServerMetadata)
 	}
 
 	ctx := errcore.WithRequestID(context.Background(), "req-1")

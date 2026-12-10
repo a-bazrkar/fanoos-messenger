@@ -282,9 +282,9 @@ func TestDebugStackIsOmittedUnlessEnabled(t *testing.T) {
 	}
 }
 
-func TestAbortWithErrorOmitsMetadata(t *testing.T) {
+func TestAbortWithErrorOmitsServerMetadata(t *testing.T) {
 	w, c := newContext()
-	err := errcore.New(nil, errs.UserNotFoundKey).WithMetadata(map[string]any{
+	err := errcore.New(nil, errs.UserNotFoundKey).WithServerMetadata(map[string]any{
 		"password": "s3cret",
 		"items":    []any{map[string]any{"token": "raw-token"}},
 	})
@@ -292,7 +292,22 @@ func TestAbortWithErrorOmitsMetadata(t *testing.T) {
 
 	raw := w.Body.String()
 	if strings.Contains(raw, "s3cret") || strings.Contains(raw, "raw-token") || strings.Contains(raw, "password") || strings.Contains(raw, "metadata") {
-		t.Fatalf("body leaked metadata: %s", raw)
+		t.Fatalf("body leaked server metadata: %s", raw)
+	}
+	assertOnlyPublicKeys(t, w.Body.Bytes())
+}
+
+func TestAbortWithErrorIncludesClientMetadata(t *testing.T) {
+	w, c := newContext()
+	err := errcore.New(nil, errs.ValidationInvalidInputKey).WithClientMetadata(map[string]any{
+		"username": "failed on the 'min' tag",
+		"password": "failed on the 'required' tag",
+	})
+	AbortWithError(c, logger.Nop(), err)
+
+	body := decodeBody(t, w.Body.Bytes())
+	if body.Error.Metadata["username"] != "failed on the 'min' tag" || body.Error.Metadata["password"] != "failed on the 'required' tag" {
+		t.Fatalf("metadata = %#v", body.Error.Metadata)
 	}
 	assertOnlyPublicKeys(t, w.Body.Bytes())
 }
@@ -378,8 +393,17 @@ func assertOnlyPublicKeys(t *testing.T, raw []byte) {
 		t.Fatalf("top-level keys = %#v", body)
 	}
 	errObj, ok := body["error"].(map[string]any)
-	if !ok || len(errObj) != 3 {
+	if !ok {
 		t.Fatalf("error object = %#v", body["error"])
+	}
+	allowed := map[string]struct{}{
+		"code": {}, "key": {}, "message": {}, "metadata": {},
+		"stack": {}, "retryable": {}, "retry_after_ms": {},
+	}
+	for k := range errObj {
+		if _, ok := allowed[k]; !ok {
+			t.Fatalf("unexpected public key %q in %#v", k, errObj)
+		}
 	}
 	if _, ok := errObj["code"]; !ok {
 		t.Fatal("missing code")

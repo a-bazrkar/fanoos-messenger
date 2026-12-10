@@ -5,7 +5,8 @@ import (
 )
 
 // Classification is the transport-neutral result of inspecting an error.
-// Message is safe for clients. Cause, Metadata, and Stack are for logs.
+// Message and ClientMetadata are safe for clients.
+// Cause, ServerMetadata, and Stack are for logs.
 type Classification struct {
 	Code       errcore.Code
 	Key        errcore.Key
@@ -26,10 +27,11 @@ type Classification struct {
 	CloseCode          int
 	KeepOriginalStatus bool
 
-	Cause     error
-	Metadata  map[string]any
-	Stack     string
-	Operation errcore.Operation
+	Cause          error
+	ServerMetadata map[string]any
+	ClientMetadata map[string]any
+	Stack          string
+	Operation      errcore.Operation
 }
 
 // Scope identifies where a log event came from.

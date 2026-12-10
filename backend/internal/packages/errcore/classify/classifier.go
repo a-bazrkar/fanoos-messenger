@@ -15,24 +15,24 @@ func Classify(err error) Classification {
 	}
 	var app *errcore.Error
 	if !stderrors.As(err, &app) || app == nil {
-		return fromDefinition(errcore.Fallback(), err, nil, errcore.Operation{})
+		return fromDefinition(errcore.Fallback(), err, nil, nil, errcore.Operation{})
 	}
 	op := app.Operation()
 	def, ok := errcore.Lookup(app.Key)
 	if !ok {
-		metadata := make(map[string]any, len(app.Metadata)+1)
-		for k, v := range app.Metadata {
-			metadata[k] = v
+		serverMetadata := make(map[string]any, len(app.ServerMetadata)+1)
+		for k, v := range app.ServerMetadata {
+			serverMetadata[k] = v
 		}
-		metadata["unregistered_code"] = string(app.Key)
-		return fromDefinition(errcore.Fallback(), err, metadata, op)
+		serverMetadata["unregistered_code"] = string(app.Key)
+		return fromDefinition(errcore.Fallback(), err, serverMetadata, app.ClientMetadata, op)
 	}
-	return fromDefinition(def, err, app.Metadata, op)
+	return fromDefinition(def, err, app.ServerMetadata, app.ClientMetadata, op)
 }
 
 // fromDefinition copies the public contract and the log fields off def.
 // ShouldLog is set because Classify is only called with a non-nil error.
-func fromDefinition(def errcore.Definition, cause error, meta map[string]any, op errcore.Operation) Classification {
+func fromDefinition(def errcore.Definition, cause error, serverMetadata map[string]any, clientMetadata map[string]any, op errcore.Operation) Classification {
 	return Classification{
 		Code:               def.Code,
 		Key:                def.Key,
@@ -49,7 +49,8 @@ func fromDefinition(def errcore.Definition, cause error, meta map[string]any, op
 		CloseCode:          def.CloseCode,
 		KeepOriginalStatus: def.KeepsOriginalStatus(),
 		Cause:              cause,
-		Metadata:           meta,
+		ServerMetadata:     serverMetadata,
+		ClientMetadata:     clientMetadata,
 		Operation:          op,
 	}
 }

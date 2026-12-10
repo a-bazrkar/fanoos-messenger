@@ -10,13 +10,15 @@ import (
 
 // PublicError is the only error object returned to clients.
 // Stack is present only when debug is on and a stack was captured.
+// Metadata is client-safe field detail (e.g. validation field→message).
 type PublicError struct {
-	Code         int      `json:"code"`
-	Key          string   `json:"key"`
-	Message      string   `json:"message"`
-	Stack        []string `json:"stack,omitempty"`
-	Retryable    bool     `json:"retryable,omitempty"`
-	RetryAfterMs int      `json:"retry_after_ms,omitempty"`
+	Code         int               `json:"code"`
+	Key          string            `json:"key"`
+	Message      string            `json:"message"`
+	Metadata     map[string]any    `json:"metadata,omitempty"`
+	Stack        []string          `json:"stack,omitempty"`
+	Retryable    bool              `json:"retryable,omitempty"`
+	RetryAfterMs int               `json:"retry_after_ms,omitempty"`
 }
 
 // HTTPBody is the JSON body for an HTTP error response.
@@ -40,6 +42,9 @@ func Public(class classify.Classification) PublicError {
 // publicReady builds the client object from an already prepared and masked class.
 func publicReady(class classify.Classification) PublicError {
 	publicError := PublicError{Code: int(class.Code), Key: string(class.Key), Message: class.Message}
+	if len(class.ClientMetadata) > 0 {
+		publicError.Metadata = class.ClientMetadata
+	}
 
 	// Client retry fields only when the definition sends them to the client.
 	if class.RetrySend == errcore.SendClientAndServer {
@@ -93,6 +98,7 @@ func maskInternal(class classify.Classification) classify.Classification {
 	class.Code = fallback.Code
 	class.Key = fallback.Key
 	class.Message = fallback.Message
+	class.ClientMetadata = nil
 
 	if class.KeepOriginalStatus {
 		return class

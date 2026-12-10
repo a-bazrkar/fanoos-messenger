@@ -4,14 +4,15 @@ import "context"
 
 // Error is an application error. Message is the registry text captured at
 // construction. detail is an internal note and is never a client response.
-// Cause and Metadata are for logs.
+// Cause and ServerMetadata are for logs. ClientMetadata is safe for clients.
 type Error struct {
-	Code     Code
-	Key      Key
-	Category Category
-	Message  string
-	Cause    error
-	Metadata map[string]any
+	Code           Code
+	Key            Key
+	Category       Category
+	Message        string
+	Cause          error
+	ServerMetadata map[string]any
+	ClientMetadata map[string]any
 
 	detail     string
 	op         Operation
@@ -72,25 +73,49 @@ func (e *Error) Is(target error) bool {
 	return e.Key == other.Key
 }
 
-// WithMetadata returns a copy that includes kv. The receiver is left unchanged.
-// Empty keys are skipped. Values are for structured logs, not for clients.
-func (e *Error) WithMetadata(kv map[string]any) *Error {
+// WithServerMetadata returns a copy that includes kv for structured logs.
+// The receiver is left unchanged. Empty keys are skipped. Values are never
+// written to client responses.
+func (e *Error) WithServerMetadata(kv map[string]any) *Error {
 	if e == nil {
 		return nil
 	}
 	cp := *e
-	cp.Metadata = make(map[string]any, len(e.Metadata)+len(kv))
-	for k, v := range e.Metadata {
-		cp.Metadata[k] = v
+	cp.ServerMetadata = make(map[string]any, len(e.ServerMetadata)+len(kv))
+	for k, v := range e.ServerMetadata {
+		cp.ServerMetadata[k] = v
 	}
 	for k, v := range kv {
 		if k == "" {
 			continue
 		}
-		cp.Metadata[k] = v
+		cp.ServerMetadata[k] = v
 	}
-	if len(cp.Metadata) == 0 {
-		cp.Metadata = nil
+	if len(cp.ServerMetadata) == 0 {
+		cp.ServerMetadata = nil
+	}
+	return &cp
+}
+
+// WithClientMetadata returns a copy that includes kv for client responses.
+// The receiver is left unchanged. Empty keys are skipped.
+func (e *Error) WithClientMetadata(kv map[string]any) *Error {
+	if e == nil {
+		return nil
+	}
+	cp := *e
+	cp.ClientMetadata = make(map[string]any, len(e.ClientMetadata)+len(kv))
+	for k, v := range e.ClientMetadata {
+		cp.ClientMetadata[k] = v
+	}
+	for k, v := range kv {
+		if k == "" {
+			continue
+		}
+		cp.ClientMetadata[k] = v
+	}
+	if len(cp.ClientMetadata) == 0 {
+		cp.ClientMetadata = nil
 	}
 	return &cp
 }
