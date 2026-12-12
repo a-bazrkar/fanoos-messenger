@@ -87,7 +87,9 @@ func (r *Router) Dispatch(c *Context) (any, error) {
 	}
 	start := time.Now()
 	handler, label := r.lookup(c.Method())
-	defer metrics.ObserveWSHandler(label, time.Since(start))
+	defer func() {
+		metrics.ObserveWSHandler(label, time.Since(start))
+	}()
 	return handler(c)
 }
 
