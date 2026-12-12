@@ -9,13 +9,6 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore/transport"
 )
 
-const (
-	maxNameLen    = 128
-	eventClosing  = "connection.closing"
-	EventClosing  = eventClosing // server shutdown notice type
-	closeShutdown = "server shutting down"
-)
-
 // Event is a server push. Type is the name the client switches on, such as message.created.
 type Event struct {
 	Type string

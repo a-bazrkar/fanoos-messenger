@@ -2,18 +2,6 @@ package errcore
 
 import "context"
 
-type ctxKey int
-
-const (
-	keyRequestID ctxKey = iota
-	keyTraceID
-	keyUserID
-	keyConversationID
-	keyConnectionID
-	keyMethod
-	keyPath
-)
-
 // WithRequestID stores a request identifier. An empty id leaves ctx unchanged.
 func WithRequestID(ctx context.Context, id string) context.Context {
 	return withString(ctx, keyRequestID, id)

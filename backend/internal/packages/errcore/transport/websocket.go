@@ -10,11 +10,6 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-const (
-	// CloseCodePanic is the private-use close code for a recovered panic.
-	CloseCodePanic = errcore.CloseCodePanic
-)
-
 // JSONWriter is the single data-frame writer for an error event.
 // The caller serializes writes. This package does not take a write lock.
 type JSONWriter interface {

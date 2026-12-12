@@ -70,3 +70,15 @@ const (
 	// MaxPanicStackLines is how many panic stack lines splitStack keeps.
 	MaxPanicStackLines = 64
 )
+
+type ctxKey int
+
+const (
+	keyRequestID ctxKey = iota
+	keyTraceID
+	keyUserID
+	keyConversationID
+	keyConnectionID
+	keyMethod
+	keyPath
+)

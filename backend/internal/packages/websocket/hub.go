@@ -11,8 +11,6 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/metrics"
 )
 
-const maxRoomLen = 128
-
 // Room is an address chosen by the caller. This package does not interpret it.
 type Room string
 

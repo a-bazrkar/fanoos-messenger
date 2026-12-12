@@ -10,8 +10,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-const requestIDHeader = "X-Request-ID"
-
 // RequestID stores a request id on the request context and echoes it.
 // A usable incoming header is kept. Anything else is replaced with 16 random bytes.
 func RequestID() gin.HandlerFunc {

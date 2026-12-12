@@ -10,16 +10,6 @@ import (
 	"github.com/rs/zerolog"
 )
 
-// Level is a log severity. Callers pass these to WithLevel.
-type Level string
-
-const (
-	Debug Level = "debug"
-	Info  Level = "info"
-	Warn  Level = "warn"
-	Error Level = "error"
-)
-
 // Logger writes structured events. The current implementation is Zerolog.
 // Callers depend on this interface, not on Zerolog.
 type Logger interface {
