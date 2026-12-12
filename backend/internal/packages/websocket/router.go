@@ -1,6 +1,7 @@
 package websocket
 
 import (
+	"context"
 	"sync"
 	"time"
 
@@ -82,7 +83,7 @@ func (r *Router) Dispatch(c *Context) (any, error) {
 		if r != nil {
 			keys = r.keys
 		}
-		return nil, errcore.New(nil, keys.InvalidMessage)
+		return nil, errcore.New(context.TODO(), keys.InvalidMessage)
 	}
 	start := time.Now()
 	handler, label := r.lookup(c.Method())

@@ -60,7 +60,7 @@ func NewHub(cfg Config, log logger.Logger, keys Keys) (*Hub, error) {
 // Add inserts c. It fails when the hub is closed or a connection cap is reached.
 func (h *Hub) Add(c *Conn) error {
 	if h == nil || c == nil || c.id == "" {
-		return errcore.New(nil, h.keysOrEmpty().InvalidMessage)
+		return errcore.New(context.TODO(), h.keysOrEmpty().InvalidMessage)
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -90,7 +90,7 @@ func (h *Hub) Add(c *Conn) error {
 
 func (h *Hub) admit(userID int64) error {
 	if h == nil {
-		return errcore.New(nil, h.keysOrEmpty().Unavailable)
+		return errcore.New(context.TODO(), h.keysOrEmpty().Unavailable)
 	}
 	h.mu.RLock()
 	defer h.mu.RUnlock()
@@ -99,13 +99,13 @@ func (h *Hub) admit(userID int64) error {
 
 func (h *Hub) rejectLocked(userID int64) error {
 	if h.closed {
-		return errcore.New(nil, h.keys.Unavailable)
+		return errcore.New(context.TODO(), h.keys.Unavailable)
 	}
 	if h.cfg.MaxConnections > 0 && len(h.conns) >= h.cfg.MaxConnections {
-		return errcore.New(nil, h.keys.ConnectionLimit)
+		return errcore.New(context.TODO(), h.keys.ConnectionLimit)
 	}
 	if userID != 0 && h.cfg.MaxConnsPerUser > 0 && len(h.users[userID]) >= h.cfg.MaxConnsPerUser {
-		return errcore.New(nil, h.keys.ConnectionLimit)
+		return errcore.New(context.TODO(), h.keys.ConnectionLimit)
 	}
 	return nil
 }
@@ -145,7 +145,7 @@ func (h *Hub) remove(c *Conn) {
 // Join adds the connection to room.
 func (h *Hub) Join(connID string, room Room) error {
 	if h == nil {
-		return errcore.New(nil, h.keysOrEmpty().Unavailable)
+		return errcore.New(context.TODO(), h.keysOrEmpty().Unavailable)
 	}
 	if err := validRoom(room, h.keys); err != nil {
 		return err
@@ -153,11 +153,11 @@ func (h *Hub) Join(connID string, room Room) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.closed {
-		return errcore.New(nil, h.keys.Unavailable)
+		return errcore.New(context.TODO(), h.keys.Unavailable)
 	}
 	c := h.conns[connID]
 	if c == nil {
-		return errcore.New(nil, h.keys.Unavailable)
+		return errcore.New(context.TODO(), h.keys.Unavailable)
 	}
 	members := h.rooms[room]
 	if members == nil {
@@ -247,7 +247,7 @@ func (h *Hub) publish(targets []*Conn, ev Event) {
 	if h == nil || len(targets) == 0 {
 		return
 	}
-	payload, err := marshalEvent(ev, h.keys)
+	payload, err := marshalEvent(context.Background(), ev, h.keys)
 	if err != nil {
 		h.log.WithLevel(logger.Error).Err(err).Str("type", ev.Type).Msg("websocket publish failed")
 		return
@@ -393,11 +393,11 @@ func (h *Hub) forceAll() {
 
 func validRoom(room Room, keys Keys) error {
 	if room == "" || len(room) > maxRoomLen {
-		return errcore.New(nil, keys.InvalidInput)
+		return errcore.New(context.TODO(), keys.InvalidInput)
 	}
 	for _, r := range room {
 		if r < 0x20 || r == 0x7f {
-			return errcore.New(nil, keys.InvalidInput)
+			return errcore.New(context.TODO(), keys.InvalidInput)
 		}
 	}
 	return nil

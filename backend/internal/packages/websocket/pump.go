@@ -28,7 +28,7 @@ func (c *Conn) readLoop() {
 			c.enqueueError(inbound{}, errcore.New(c.context(), keys.InvalidMessage), false)
 			continue
 		}
-		msg, err := decodeInbound(data, keys)
+		msg, err := decodeInbound(c.context(), data, keys)
 		if err != nil {
 			c.enqueueError(inbound{}, err, false)
 			continue

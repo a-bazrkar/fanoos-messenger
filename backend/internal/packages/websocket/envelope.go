@@ -1,6 +1,7 @@
 package websocket
 
 import (
+	"context"
 	"encoding/json"
 	"unicode"
 
@@ -33,16 +34,16 @@ type errorFrame struct {
 	Error transport.PublicError `json:"error"`
 }
 
-func decodeInbound(data []byte, keys Keys) (inbound, error) {
+func decodeInbound(ctx context.Context, data []byte, keys Keys) (inbound, error) {
 	if len(data) == 0 {
-		return inbound{}, errcore.New(nil, keys.InvalidMessage)
+		return inbound{}, errcore.New(ctx, keys.InvalidMessage)
 	}
 	var msg inbound
 	if err := json.Unmarshal(data, &msg); err != nil {
-		return inbound{}, errcore.Wrap(nil, keys.InvalidMessage, err)
+		return inbound{}, errcore.Wrap(ctx, keys.InvalidMessage, err)
 	}
 	if !validName(msg.Type) || !validID(msg.ID) {
-		return inbound{}, errcore.New(nil, keys.InvalidMessage)
+		return inbound{}, errcore.New(ctx, keys.InvalidMessage)
 	}
 	return msg, nil
 }
@@ -71,9 +72,9 @@ func validID(id string) bool {
 	return true
 }
 
-func marshalEvent(ev Event, keys Keys) ([]byte, error) {
+func marshalEvent(ctx context.Context, ev Event, keys Keys) ([]byte, error) {
 	if !validName(ev.Type) {
-		return nil, errcore.New(nil, keys.InvalidMessage)
+		return nil, errcore.New(ctx, keys.InvalidMessage)
 	}
 	return json.Marshal(resultFrame{Type: ev.Type, Data: ev.Data})
 }

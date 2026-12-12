@@ -254,7 +254,7 @@ func (c *Conn) force() {
 }
 
 func (c *Conn) shutdown() {
-	payload, err := marshalEvent(Event{
+	payload, err := marshalEvent(c.context(), Event{
 		Type: eventClosing,
 		Data: map[string]string{"reason": closeShutdown},
 	}, c.keys())
