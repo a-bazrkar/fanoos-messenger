@@ -2,7 +2,7 @@
 
 This is the application guide. `internal/packages` is the engine. It does not know users, Gin routes, or which message a missing row should show. You define that in the rest of `internal`, and this page is the path to copy.
 
-The engine itself, field by field, is [error-handling.md](error-handling.md). Frame order, user delivery, and the socket lifecycle are [websocket.md](websocket.md).
+The engine itself, field by field, is [error-handling.md](error-handling.md). Frames, presence, kick, and shutdown are [websocket.md](websocket.md).
 
 One slice runs through every layer: load a user by public id. A second, shorter slice stores a file. Handlers and service methods are not filled in yet. The snippets below are the shape to put in those files.
 
@@ -273,20 +273,22 @@ func (s *Server) SetupRoutes(h *Handler) {
 
 ## 6. WebSocket
 
-A typical socket handler writes the error frame itself and decides whether to close. Here the method returns a value or an error, the same `*errcore.Error` the service returned. The connection loop classifies it, logs it, and writes the frame. You do not call `transport.Respond` from a handler.
+A method returns a value or an error. The connection loop classifies the error, logs it, and writes the frame. You do not call `transport.Respond` from a handler. Frames, presence, kick, and shutdown: [websocket.md](websocket.md).
 
-`ws.Register` is where methods are mounted. It takes only the handler today and does nothing yet. The mount needs the `*websocket.Server` created with `websocket.NewServer`, so give `Register` that server (and the logger the middleware needs):
+`ws.Register` mounts methods on the `*websocket.Server` from `websocket.NewServer`. Middleware lives in `middleware/ws`:
 
 ```go
+import mwws "github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/middleware/ws"
+
 func Register(h *Handler, socket *websocket.Server, log logger.Logger) {
     socket.Router().Use(
-        websocket.Recovery(log),
-        websocket.Access(log),
+        mwws.Recovery(log),
+        mwws.Access(log),
+        mwws.RequireUser,
     )
-    socket.Router().Handle("user.get", h.GetUser, websocket.RequireUser)
+    socket.Router().Handle("user.get", h.GetUser)
     socket.Router().Handle("message.send", h.Send,
-        websocket.RequireUser,
-        websocket.RateLimit(websocket.Limit{Rate: 5, Burst: 10}),
+        mwws.RateLimit(websocket.Limit{Rate: 5, Burst: 10}),
     )
 }
 ```
@@ -322,28 +324,31 @@ Returning the service error is the whole failure path. If the definition is `use
 
 A successful result is written only when the inbound frame had an `id`. An empty `id` means the client did not ask for a reply. The handler still runs.
 
-After a write that other sockets must see, publish from the caller that owns the hub. The handler does not, unless it was given the hub. `PublishUser` and `PublishUsers` marshal once and do not wait for a slow socket.
+After a write that other sockets must see, publish from the caller that owns the hub. The handler does not, unless it was given the hub. `PublishUser` and `PublishUsers` marshal once and do not wait for a slow socket. A full send buffer force-closes that socket.
 
 ```go
-hub.PublishUsers([]int64{senderID, recipientID}, websocket.Event{
+hub.PublishUsers([]websocket.UserID{senderID, recipientID}, websocket.Event{
     Type: "message.created",
     Data: payload,
 })
 ```
 
-The upgrade is HTTP, before any method runs. The authenticator returns `websocket.Identity` or an error from `errs`. A non-nil error becomes the HTTP JSON body from the registry, and the socket is not opened.
+The upgrade is HTTP, before any method runs. The authenticator returns `websocket.Identity` or an error from `errs`. A non-nil error becomes the HTTP JSON body from the registry, and the socket is not opened. `Identity.UserID` is `websocket.UserID`:
 
 ```go
 func authenticate(r *http.Request) (websocket.Identity, error) {
-    userID, err := parseUser(r)
+    userID, err := parseUser(r) // int64
     if err != nil {
         return websocket.Identity{}, errcore.New(r.Context(), errs.AuthUnauthorizedKey)
     }
-    return websocket.Identity{UserID: userID, Platform: r.URL.Query().Get("platform")}, nil
+    return websocket.Identity{
+        UserID:   websocket.UserIDFromInt64(userID),
+        Platform: r.URL.Query().Get("platform"),
+    }, nil
 }
 ```
 
-`NewServer` requires the hub and this function. A nil hub or a nil authenticator returns an error. Pass the logger. `WithOnConnect` runs after the socket is registered.
+`NewServer` requires the hub and this function. A nil hub or a nil authenticator returns an error. Pass the logger. `WithOnConnect` runs after the socket is registered and before the write pump.
 
 ```go
 hub, err := websocket.NewHub(cfg, log, keys)
@@ -353,7 +358,7 @@ socket, err := websocket.NewServer(hub, log, authenticate,
 http.Handle("/ws", socket)
 ```
 
-`cfg` comes from `websocket.DefaultConfig()`, then you set `AllowedOrigins`, `MaxConnections`, and `MaxConnsPerUser`. The package does not read the environment. Connection caps of zero mean unlimited.
+`cfg` comes from `websocket.DefaultConfig()`, then you set `AllowedOrigins`, `MaxConnections`, and `MaxConnsPerUser`. The package does not read the environment. `DefaultConfig` sets `MaxConnsPerUser` to 10. An explicit `0` means unlimited.
 
 ## 7. Storage inside a service
 
