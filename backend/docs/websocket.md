@@ -2,7 +2,7 @@
 
 The connection, routing, and delivery core lives in `internal/packages/websocket`. A handler returns a value or a Go error. The package turns that error into the same public object the HTTP API uses. Public codes, messages, and close policies are defined in [error-handling.md](error-handling.md).
 
-This package does not decide who may see a conversation, and it does not publish events after a database write. That belongs in a realtime layer that registers handlers and calls `PublishRoom` or `PublishUser` after the write commits.
+This package does not decide who may see a conversation, and it does not publish events after a database write. That belongs in a higher layer that registers handlers and calls `PublishUser` after the write commits. Room membership, if needed later, belongs outside this package (for example in a cache).
 
 `Server` implements `http.Handler`. It does not import Gin.
 
@@ -37,7 +37,7 @@ OnConnect          optional; a returned error closes this socket
 
 `admit` checks the cap before the upgrade. `Hub.Add` checks it again, so two upgrades cannot both pass a cap of one.
 
-`OnConnect` runs after the connection is registered and before it reads frames. Realtime uses it to join the user's rooms. A non-nil error is classified, written with `transport.Respond` on the raw connection, and the socket is then closed and removed from the hub. The pumps do not start.
+`OnConnect` runs after the connection is registered and before it reads frames. A non-nil error is classified, written with `transport.Respond` on the raw connection, and the socket is then closed and removed from the hub. The pumps do not start.
 
 Each accepted connection then starts three goroutines. Each one has its own `recovery.Do`:
 
@@ -89,10 +89,6 @@ Built-in methods:
 | Method | When |
 |---|---|
 | `ping` | always; the result is `{"server_time": <unix seconds>}` |
-| `room.join` | only when `WithAuthorizer` is set |
-| `room.leave` | only when `WithAuthorizer` is set |
-
-`room.join` and `room.leave` read `data.room`. A missing room is `validation.missing_field`. A room that is empty, longer than 128 characters, or contains a byte below `0x20` or `0x7f` is `validation.invalid_input`. The authorizer runs before the hub changes membership. `room.join` without an authorizer is `websocket.method_not_found`, because the method is not registered.
 
 ## Errors and close policy
 
@@ -122,49 +118,41 @@ A panic inside read, write, or dispatch is recovered by `recovery.Do`. That path
 
 If the access token's `ExpiresAt` passes while the socket is open, the next inbound frame and the next ping are replaced with `auth.token_expired` and close `4001`.
 
-## Rooms and delivery
+## Users and delivery
 
-A `Room` is an opaque string. This package does not parse it. `RoomOf(kind, id)` formats `kind:id`. An empty kind returns an empty room, and `Join` rejects that.
+The hub indexes open sockets by connection id and by user id. A connection with `UserID == 0` is tracked in `conns` only; it is never present in the user index.
 
-```go
-room := websocket.RoomOf("conversation", conversationID)
-```
-
-`Hub.Join` adds the connection. `Hub.Leave` removes it and ignores a missing membership. Leaving or disconnecting drops the room map entry when the last member is gone.
-
-`PublishRoom`, `PublishUser`, and `PublishUsers` marshal the event once. `PublishUsers` sends once to each socket even if a user id is listed twice. Delivery uses `trySend`. A full send buffer drops that frame, increments the dropped-send metric, and does not block the publisher and does not close the socket. A later frame can still be queued once the buffer has space.
+`PublishUser` and `PublishUsers` marshal the event once. `PublishUsers` sends once to each socket even if a user id is listed twice. Delivery uses `trySend`. A full send buffer drops that frame, increments the dropped-send metric, and does not block the publisher and does not close the socket. A later frame can still be queued once the buffer has space.
 
 `Hub.Kick` closes one connection. `Hub.KickUser` closes every connection for that user. Both queue a normal close (`1000`, reason `server shutting down`) and force the socket closed when the buffer cannot take the frame.
 
-`Hub.IsOnline(userID)` is true when this process has at least one open socket for that user. `Hub.UserConnCount(userID)` returns how many. Both are local to this hub; they do not see other nodes.
+`Hub.IsOnline(userID)` is true when this process has at least one open socket for that user. `Hub.UserConnCount(userID)` returns how many. Both are local to this hub; they do not see other nodes. `userID == 0` is always offline.
 
 `Hub.Close` refuses new connections, sends `connection.closing` and then a normal close to each open socket, and waits until the hub is empty. A canceled context forces the remaining sockets closed and returns `ctx.Err()`.
 
 ## Tutorial
 
-Build a hub, require an authenticated user, join one room when the socket opens, and publish after a write. The snippet below is the shape. Token parsing and the database call live outside this package.
+Build a hub, require an authenticated user, and publish to user sockets after a write. The snippet below is the shape. Token parsing and the database call live outside this package.
 
 ```go
 cfg := websocket.DefaultConfig()
 cfg.AllowedOrigins = []string{"https://app.example"}
 cfg.MaxConnsPerUser = 4
 
-hub, err := websocket.NewHub(cfg, log)
+hub, err := websocket.NewHub(cfg, log, keys)
 if err != nil {
     return err
 }
 
-srv, err := websocket.NewServer(hub, log, authenticate, websocket.WithOnConnect(func(ctx context.Context, conn *websocket.Conn) error {
-    return hub.Join(conn.ID(), websocket.RoomOf("user", conn.UserID()))
-}))
+srv, err := websocket.NewServer(hub, log, authenticate)
 if err != nil {
     return err
 }
 
 srv.Router().Handle("message.send", func(c *websocket.Context) (any, error) {
     var body struct {
-        ConversationID int64  `json:"conversation_id"`
-        Text           string `json:"text"`
+        RecipientID int64  `json:"recipient_id"`
+        Text        string `json:"text"`
     }
     if err := c.Bind(&body); err != nil {
         return nil, err
@@ -172,11 +160,11 @@ srv.Router().Handle("message.send", func(c *websocket.Context) (any, error) {
     if body.Text == "" {
         return nil, errcore.New(c, errs.ValidationMissingField)
     }
-    message, err := messages.Send(c, c.Conn.UserID(), body.ConversationID, body.Text)
+    message, err := messages.Send(c, c.Conn.UserID(), body.RecipientID, body.Text)
     if err != nil {
         return nil, err
     }
-    hub.PublishRoom(websocket.RoomOf("conversation", body.ConversationID), websocket.Event{
+    hub.PublishUsers([]int64{c.Conn.UserID(), body.RecipientID}, websocket.Event{
         Type: "message.created",
         Data: message,
     })
@@ -185,8 +173,6 @@ srv.Router().Handle("message.send", func(c *websocket.Context) (any, error) {
 ```
 
 `authenticate` returns `Identity{UserID, Platform, ExpiresAt}` or an `errcore` error. Mount `srv` on the HTTP server at the socket path.
-
-`WithAuthorizer` registers `room.join` and `room.leave`. Return `errcore.New(ctx, errs.AuthForbidden)` when the user cannot enter the room. The socket stays open. The client receives `auth.forbidden`.
 
 To limit one method:
 
@@ -226,7 +212,7 @@ err := hub.Close(ctx)
 
 Durations use Go's duration syntax (`10s`, `54s`). `WEBSOCKET_PING_PERIOD` must be shorter than `WEBSOCKET_PONG_WAIT`. An empty origin list allows only requests that send no `Origin` header. List each browser origin exactly, for example `https://app.example,https://localhost:5173`.
 
-`Hub` guards `conns`, `users`, and `rooms` with one mutex. `Publish*` copies the target list under the read lock, marshals outside the lock, then `trySend`s. `trySend` takes the connection lock only long enough to observe `closed` and perform a non-blocking send. A full buffer returns false. It does not wait.
+`Hub` guards `conns` and `users` with one mutex. `Publish*` copies the target list under the read lock, marshals outside the lock, then `trySend`s. `trySend` takes the connection lock only long enough to observe `closed` and perform a non-blocking send. A full buffer returns false. It does not wait.
 
 `Conn.send` and `Conn.inbound` are buffered channels. `sendWait` is used for handler replies and handler errors. It waits up to `WriteWait`, then counts a drop. If the dropped frame was a close, the connection is forced shut so a close is not lost in a full buffer. Read-loop errors use `trySend` so a slow client cannot stall reads.
 

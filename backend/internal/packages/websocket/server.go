@@ -19,22 +19,17 @@ import (
 type Authenticator func(*http.Request) (Identity, error)
 
 // OnConnect runs after the connection is registered and before it reads frames.
-// A non-nil error closes that socket. Realtime uses this to join the user's rooms.
+// A non-nil error closes that socket.
 type OnConnect func(context.Context, *Conn) error
-
-// Authorizer decides whether a user may join or leave a room.
-// room.join and room.leave are registered only when an authorizer is set.
-type Authorizer func(context.Context, int64, Room) error
 
 // Server accepts WebSocket upgrades.
 type Server struct {
-	hub        *Hub
-	router     *Router
-	auth       Authenticator
-	onConnect  OnConnect
-	authorizer Authorizer
-	log        logger.Logger
-	upgrader   gorillaws.Upgrader
+	hub       *Hub
+	router    *Router
+	auth      Authenticator
+	onConnect OnConnect
+	log       logger.Logger
+	upgrader  gorillaws.Upgrader
 }
 
 // Option changes a server before it starts.
@@ -45,15 +40,6 @@ func WithOnConnect(fn OnConnect) Option {
 	return func(s *Server) {
 		if s != nil {
 			s.onConnect = fn
-		}
-	}
-}
-
-// WithAuthorizer registers room.join and room.leave, gated by fn.
-func WithAuthorizer(fn Authorizer) Option {
-	return func(s *Server) {
-		if s != nil {
-			s.authorizer = fn
 		}
 	}
 }
@@ -82,10 +68,6 @@ func NewServer(hub *Hub, log logger.Logger, auth Authenticator, opts ...Option) 
 		}
 	}
 	s.router.Handle("ping", ping)
-	if s.authorizer != nil {
-		s.router.Handle("room.join", s.joinRoom)
-		s.router.Handle("room.leave", s.leaveRoom)
-	}
 	s.upgrader = gorillaws.Upgrader{
 		HandshakeTimeout: hub.cfg.HandshakeTimeout,
 		CheckOrigin: func(r *http.Request) bool {
@@ -188,55 +170,6 @@ func (s *Server) failConn(conn *Conn, err error) {
 		conn.closeRaw()
 		conn.exit()
 	}
-}
-
-func (s *Server) joinRoom(c *Context) (any, error) {
-	room, err := roomParam(c)
-	if err != nil {
-		return nil, err
-	}
-	if err := validRoom(room, s.hub.keys); err != nil {
-		return nil, err
-	}
-	if s.authorizer != nil {
-		if err := s.authorizer(c.Context, c.Conn.UserID(), room); err != nil {
-			return nil, err
-		}
-	}
-	if err := s.hub.Join(c.Conn.ID(), room); err != nil {
-		return nil, err
-	}
-	return map[string]string{"room": string(room)}, nil
-}
-
-func (s *Server) leaveRoom(c *Context) (any, error) {
-	room, err := roomParam(c)
-	if err != nil {
-		return nil, err
-	}
-	if err := validRoom(room, s.hub.keys); err != nil {
-		return nil, err
-	}
-	if s.authorizer != nil {
-		if err := s.authorizer(c.Context, c.Conn.UserID(), room); err != nil {
-			return nil, err
-		}
-	}
-	s.hub.Leave(c.Conn.ID(), room)
-	return map[string]string{"room": string(room)}, nil
-}
-
-func roomParam(c *Context) (Room, error) {
-	var body struct {
-		Room string `json:"room"`
-	}
-	if err := c.Bind(&body); err != nil {
-		return "", err
-	}
-	if body.Room == "" {
-		return "", errcore.New(contextOf(c), c.keys().MissingField)
-	}
-	return Room(body.Room), nil
 }
 
 func ping(c *Context) (any, error) {

@@ -76,54 +76,6 @@ func TestBindHidesInvalidJSON(t *testing.T) {
 	}
 }
 
-func TestRoomLeaveAndValidation(t *testing.T) {
-	var hub *websocket.Hub
-	httpSrv, hub, _ := startServer(t, websocket.DefaultConfig(), nil, websocket.WithOnConnect(func(_ context.Context, conn *websocket.Conn) error {
-		if conn.UserID() == 7 {
-			return hub.Join(conn.ID(), websocket.RoomOf("conversation", 5))
-		}
-		return nil
-	}), websocket.WithAuthorizer(func(context.Context, int64, websocket.Room) error {
-		return nil
-	}))
-	owner := dial(t, httpSrv.URL, "uid=7")
-	ready(t, owner)
-	member := dial(t, httpSrv.URL, "uid=8")
-	ready(t, member)
-
-	writeFrame(t, member, `{"type":"room.join","id":"j","data":{}}`)
-	assertCode(t, member, "validation.missing_field")
-	writeFrame(t, member, `{"type":"room.join","id":"j","data":{"room":"bad\nroom"}}`)
-	assertCode(t, member, "validation.invalid_input")
-
-	writeFrame(t, member, `{"type":"room.join","id":"j","data":{"room":"conversation:5"}}`)
-	if readFrame(t, member)["type"] != "room.join" {
-		t.Fatal("join failed")
-	}
-	hub.PublishRoom(websocket.RoomOf("conversation", 5), websocket.Event{Type: "message.created", Data: map[string]int{"n": 1}})
-	if readFrame(t, member)["type"] != "message.created" || readFrame(t, owner)["type"] != "message.created" {
-		t.Fatal("joined room missed the event")
-	}
-
-	writeFrame(t, member, `{"type":"room.leave","id":"l","data":{"room":"conversation:5"}}`)
-	if readFrame(t, member)["type"] != "room.leave" {
-		t.Fatal("leave failed")
-	}
-	hub.PublishRoom(websocket.RoomOf("conversation", 5), websocket.Event{Type: "message.created", Data: map[string]int{"n": 2}})
-	if readFrame(t, owner)["type"] != "message.created" {
-		t.Fatal("owner missed the event after the other member left")
-	}
-	expectQuiet(t, member)
-}
-
-func TestRoomMethodsRequireAuthorizer(t *testing.T) {
-	httpSrv, _, _ := startServer(t, websocket.DefaultConfig(), nil)
-	conn := dial(t, httpSrv.URL, "")
-	writeFrame(t, conn, `{"type":"room.join","id":"j","data":{"room":"conversation:5"}}`)
-	assertCode(t, conn, "websocket.method_not_found")
-	ready(t, conn)
-}
-
 func TestOnConnectErrorRemovesSocket(t *testing.T) {
 	httpSrv, hub, _ := startServer(t, websocket.DefaultConfig(), nil, websocket.WithOnConnect(func(ctx context.Context, conn *websocket.Conn) error {
 		return errcore.New(ctx, errs.AuthForbiddenKey)
@@ -327,10 +279,7 @@ func TestDebugStackStaysOutOfTheCause(t *testing.T) {
 }
 
 func TestPublishDuringDisconnect(t *testing.T) {
-	var hub *websocket.Hub
-	httpSrv, hub, _ := startServer(t, websocket.DefaultConfig(), nil, websocket.WithOnConnect(func(_ context.Context, conn *websocket.Conn) error {
-		return hub.Join(conn.ID(), websocket.RoomOf("conversation", 1))
-	}))
+	httpSrv, hub, _ := startServer(t, websocket.DefaultConfig(), nil)
 	stop := make(chan struct{})
 	var wg sync.WaitGroup
 	wg.Add(1)
@@ -341,17 +290,21 @@ func TestPublishDuringDisconnect(t *testing.T) {
 			case <-stop:
 				return
 			default:
-				hub.PublishRoom(websocket.RoomOf("conversation", 1), websocket.Event{Type: "message.created", Data: map[string]int{"n": 1}})
+				hub.PublishUser(7, websocket.Event{Type: "message.created", Data: map[string]int{"n": 1}})
+				hub.PublishUsers([]int64{7, 8}, websocket.Event{Type: "typing.start"})
 			}
 		}
 	}()
 	for i := 0; i < 8; i++ {
-		conn := dial(t, httpSrv.URL, "")
+		conn := dial(t, httpSrv.URL, "uid=7")
 		_ = conn.Close()
 	}
 	close(stop)
 	wg.Wait()
 	waitUntil(t, func() bool { return hub.Len() == 0 })
+	if hub.IsOnline(7) {
+		t.Fatal("user still online after disconnect race")
+	}
 }
 
 func writeRaw(t *testing.T, conn *gorillaws.Conn, kind int, payload []byte) {

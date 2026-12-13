@@ -51,7 +51,6 @@ type Conn struct {
 	mu        sync.Mutex
 	closed    bool
 	limiters  map[string]*rate.Limiter
-	rooms     map[Room]struct{}
 	startOnce sync.Once
 	exitOnce  sync.Once
 	rawOnce   sync.Once
@@ -91,10 +90,9 @@ func newConn(raw *gorillaws.Conn, hub *Hub, id string, identity Identity, parent
 		cfg:       cfg,
 		base:      ctx,
 		cancel:    cancel,
-		send:      make(chan outbound, cfg.SendBuffer),
-		inbound:   make(chan inbound, cfg.InboundBuffer),
-		done:      make(chan struct{}),
-		rooms:     map[Room]struct{}{},
+		send:    make(chan outbound, cfg.SendBuffer),
+		inbound: make(chan inbound, cfg.InboundBuffer),
+		done:    make(chan struct{}),
 	}
 }
 

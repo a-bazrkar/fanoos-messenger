@@ -2,7 +2,7 @@
 
 This is the application guide. `internal/packages` is the engine. It does not know users, Gin routes, or which message a missing row should show. You define that in the rest of `internal`, and this page is the path to copy.
 
-The engine itself, field by field, is [error-handling.md](error-handling.md). Frame order, rooms, and the socket lifecycle are [websocket.md](websocket.md).
+The engine itself, field by field, is [error-handling.md](error-handling.md). Frame order, user delivery, and the socket lifecycle are [websocket.md](websocket.md).
 
 One slice runs through every layer: load a user by public id. A second, shorter slice stores a file. Handlers and service methods are not filled in yet. The snippets below are the shape to put in those files.
 
@@ -322,10 +322,10 @@ Returning the service error is the whole failure path. If the definition is `use
 
 A successful result is written only when the inbound frame had an `id`. An empty `id` means the client did not ask for a reply. The handler still runs.
 
-After a write that other sockets must see, publish from the caller that owns the hub. The handler does not, unless it was given the hub. `PublishRoom` and `PublishUser` marshal once and do not wait for a slow socket.
+After a write that other sockets must see, publish from the caller that owns the hub. The handler does not, unless it was given the hub. `PublishUser` and `PublishUsers` marshal once and do not wait for a slow socket.
 
 ```go
-hub.PublishRoom(websocket.RoomOf("conversation", conversationID), websocket.Event{
+hub.PublishUsers([]int64{senderID, recipientID}, websocket.Event{
     Type: "message.created",
     Data: payload,
 })
@@ -343,13 +343,12 @@ func authenticate(r *http.Request) (websocket.Identity, error) {
 }
 ```
 
-`NewServer` requires the hub and this function. A nil hub or a nil authenticator returns an error. Pass the logger. `WithOnConnect` runs after the socket is registered. `WithAuthorizer` registers `room.join` and `room.leave`.
+`NewServer` requires the hub and this function. A nil hub or a nil authenticator returns an error. Pass the logger. `WithOnConnect` runs after the socket is registered.
 
 ```go
-hub, err := websocket.NewHub(cfg, log)
+hub, err := websocket.NewHub(cfg, log, keys)
 socket, err := websocket.NewServer(hub, log, authenticate,
     websocket.WithOnConnect(onConnect),
-    websocket.WithAuthorizer(authorize),
 )
 http.Handle("/ws", socket)
 ```

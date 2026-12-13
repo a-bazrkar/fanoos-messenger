@@ -15,7 +15,7 @@ type Context struct {
 	in   inbound
 }
 
-// Method returns the inbound type, such as ping or room.join.
+// Method returns the inbound type, such as ping.
 func (c *Context) Method() string {
 	if c == nil {
 		return ""

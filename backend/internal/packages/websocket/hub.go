@@ -2,7 +2,6 @@ package websocket
 
 import (
 	"context"
-	"strconv"
 	"sync"
 	"time"
 
@@ -11,18 +10,7 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/metrics"
 )
 
-// Room is an address chosen by the caller. This package does not interpret it.
-type Room string
-
-// RoomOf builds kind:id. An empty kind returns an empty room, which Join rejects.
-func RoomOf(kind string, id int64) Room {
-	if kind == "" {
-		return ""
-	}
-	return Room(kind + ":" + strconv.FormatInt(id, 10))
-}
-
-// Hub tracks open connections, users, and rooms.
+// Hub tracks open connections and users.
 // Publish methods marshal once and do not wait for a slow socket.
 type Hub struct {
 	cfg    Config
@@ -31,7 +19,6 @@ type Hub struct {
 	mu     sync.RWMutex
 	conns  map[string]*Conn
 	users  map[int64]map[string]*Conn
-	rooms  map[Room]map[string]*Conn
 	closed bool
 }
 
@@ -53,7 +40,6 @@ func NewHub(cfg Config, log logger.Logger, keys Keys) (*Hub, error) {
 		keys:  keys,
 		conns: map[string]*Conn{},
 		users: map[int64]map[string]*Conn{},
-		rooms: map[Room]map[string]*Conn{},
 	}, nil
 }
 
@@ -127,77 +113,11 @@ func (h *Hub) remove(c *Conn) {
 			delete(h.users, c.userID)
 		}
 	}
-	for room := range c.rooms {
-		members := h.rooms[room]
-		delete(members, c.id)
-		if len(members) == 0 {
-			delete(h.rooms, room)
-		}
-	}
-	c.rooms = nil
 	metrics.WSConnectionClosed()
 	h.log.WithLevel(logger.Info).
 		Str("connection_id", c.id).
 		Int64("user_id", c.userID).
 		Msg("websocket disconnected")
-}
-
-// Join adds the connection to room.
-func (h *Hub) Join(connID string, room Room) error {
-	if h == nil {
-		return errcore.New(context.TODO(), h.keysOrEmpty().Unavailable)
-	}
-	if err := validRoom(room, h.keys); err != nil {
-		return err
-	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if h.closed {
-		return errcore.New(context.TODO(), h.keys.Unavailable)
-	}
-	c := h.conns[connID]
-	if c == nil {
-		return errcore.New(context.TODO(), h.keys.Unavailable)
-	}
-	members := h.rooms[room]
-	if members == nil {
-		members = map[string]*Conn{}
-		h.rooms[room] = members
-	}
-	members[c.id] = c
-	if c.rooms == nil {
-		c.rooms = map[Room]struct{}{}
-	}
-	c.rooms[room] = struct{}{}
-	return nil
-}
-
-// Leave removes the connection from room. A missing membership is ignored.
-func (h *Hub) Leave(connID string, room Room) {
-	if h == nil || room == "" {
-		return
-	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if c := h.conns[connID]; c != nil {
-		delete(c.rooms, room)
-	}
-	members := h.rooms[room]
-	if members == nil {
-		return
-	}
-	delete(members, connID)
-	if len(members) == 0 {
-		delete(h.rooms, room)
-	}
-}
-
-// PublishRoom sends ev to the current members of room.
-func (h *Hub) PublishRoom(room Room, ev Event) {
-	if h == nil {
-		return
-	}
-	h.publish(h.roomTargets(room), ev)
 }
 
 // PublishUser sends ev to every open socket for userID.
@@ -227,20 +147,6 @@ func (h *Hub) PublishUsers(userIDs []int64, ev Event) {
 	}
 	h.mu.RUnlock()
 	h.publish(targets, ev)
-}
-
-func (h *Hub) roomTargets(room Room) []*Conn {
-	if h == nil {
-		return nil
-	}
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	members := h.rooms[room]
-	targets := make([]*Conn, 0, len(members))
-	for _, c := range members {
-		targets = append(targets, c)
-	}
-	return targets
 }
 
 func (h *Hub) publish(targets []*Conn, ev Event) {
@@ -389,16 +295,4 @@ func (h *Hub) forceAll() {
 	for _, c := range conns {
 		c.force()
 	}
-}
-
-func validRoom(room Room, keys Keys) error {
-	if room == "" || len(room) > maxRoomLen {
-		return errcore.New(context.TODO(), keys.InvalidInput)
-	}
-	for _, r := range room {
-		if r < 0x20 || r == 0x7f {
-			return errcore.New(context.TODO(), keys.InvalidInput)
-		}
-	}
-	return nil
 }

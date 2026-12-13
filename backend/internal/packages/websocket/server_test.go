@@ -18,19 +18,8 @@ import (
 	gorillaws "github.com/gorilla/websocket"
 )
 
-func TestServerFramesRoomsAndShutdown(t *testing.T) {
-	var hub *websocket.Hub
-	httpSrv, hub, srv := startServer(t, websocket.DefaultConfig(), nil, websocket.WithOnConnect(func(_ context.Context, conn *websocket.Conn) error {
-		if conn.UserID() == 7 {
-			return hub.Join(conn.ID(), websocket.RoomOf("conversation", 5))
-		}
-		return nil
-	}), websocket.WithAuthorizer(func(_ context.Context, userID int64, room websocket.Room) error {
-		if userID == 8 && room == websocket.RoomOf("conversation", 5) {
-			return nil
-		}
-		return errcore.New(nil, errs.AuthForbiddenKey)
-	}))
+func TestServerFramesUsersAndShutdown(t *testing.T) {
+	httpSrv, hub, srv := startServer(t, websocket.DefaultConfig(), nil)
 	srv.Router().Handle("echo", func(c *websocket.Context) (any, error) {
 		var body map[string]any
 		if err := c.Bind(&body); err != nil {
@@ -108,38 +97,22 @@ func TestServerFramesRoomsAndShutdown(t *testing.T) {
 		t.Fatalf("rate limit = %#v", got)
 	}
 
-	hub.PublishRoom(websocket.RoomOf("conversation", 5), websocket.Event{Type: "message.created", Data: map[string]int{"n": 9}})
+	hub.PublishUser(7, websocket.Event{Type: "message.created", Data: map[string]int{"n": 9}})
 	got = readFrame(t, owner)
 	if got["type"] != "message.created" {
 		t.Fatalf("owner push = %#v", got)
 	}
 	expectQuiet(t, member)
 
-	writeFrame(t, member, `{"type":"room.join","id":"j1","data":{"room":"conversation:5"}}`)
-	got = readFrame(t, member)
-	if got["type"] != "room.join" || got["id"] != "j1" {
-		t.Fatalf("join = %#v", got)
-	}
-	hub.PublishRoom(websocket.RoomOf("conversation", 5), websocket.Event{Type: "message.created", Data: map[string]int{"n": 2}})
-	if readFrame(t, member)["type"] != "message.created" {
-		t.Fatal("joined member missed the room")
-	}
-	if readFrame(t, owner)["type"] != "message.created" {
-		t.Fatal("owner missed the room")
-	}
-
-	writeFrame(t, owner, `{"type":"room.join","id":"j2","data":{"room":"conversation:5"}}`)
-	got = readFrame(t, owner)
-	errObj, _ = got["error"].(map[string]any)
-	if errObj["key"] != "auth.forbidden" {
-		t.Fatalf("join denied = %#v", got)
-	}
-
 	hub.PublishUser(7, websocket.Event{Type: "typing.start"})
 	if readFrame(t, owner)["type"] != "typing.start" {
 		t.Fatal("typing missed the user")
 	}
 	expectQuiet(t, member)
+
+	if !hub.IsOnline(7) || !hub.IsOnline(8) {
+		t.Fatalf("presence online7=%v online8=%v", hub.IsOnline(7), hub.IsOnline(8))
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
@@ -153,6 +126,9 @@ func TestServerFramesRoomsAndShutdown(t *testing.T) {
 	code := readClose(t, owner)
 	if code != gorillaws.CloseNormalClosure {
 		t.Fatalf("close code = %d", code)
+	}
+	if hub.IsOnline(7) || hub.IsOnline(8) {
+		t.Fatal("users still online after hub close")
 	}
 }
 
