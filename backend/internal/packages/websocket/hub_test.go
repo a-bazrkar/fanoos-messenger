@@ -630,6 +630,30 @@ func TestNewConnForceDoesNotPanic(t *testing.T) {
 	conn.force()
 }
 
+func TestExpiredOutboundForcesClose(t *testing.T) {
+	keys := testKeys()
+	keys.TokenExpired = errs.ValidationInvalidInputKey
+	hub, err := NewHub(DefaultConfig(), logger.Nop(), keys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn := newConn(nil, hub, "a", Identity{UserID: 1}, context.Background(), nil)
+	frame := conn.expiredOutbound()
+	if frame.closeCode != 0 || !frame.normalClose || frame.closeReason != closeTokenExpired {
+		t.Fatalf("non-closing key = %+v", frame)
+	}
+
+	hub, err = NewHub(DefaultConfig(), logger.Nop(), testKeys())
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn = newConn(nil, hub, "b", Identity{UserID: 1}, context.Background(), nil)
+	frame = conn.expiredOutbound()
+	if frame.closeCode == 0 || frame.normalClose {
+		t.Fatalf("auth token expired = %+v", frame)
+	}
+}
+
 func TestUserIDConverters(t *testing.T) {
 	id := UserIDFromInt64(42)
 	if id != 42 || id.Int64() != 42 {

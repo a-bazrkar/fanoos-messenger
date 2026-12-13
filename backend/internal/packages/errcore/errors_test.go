@@ -297,9 +297,6 @@ func TestContextIDsAreCopied(t *testing.T) {
 	if !op.HasConversationID || op.ConversationID != 8 || op.ConnectionID != "c1" || op.Method != "GET" || op.Path != "/v" {
 		t.Fatalf("op = %+v", op)
 	}
-	if id, ok := RequestID(nil); ok || id != "" {
-		t.Fatal("nil context returned a request id")
-	}
 	if _, ok := TraceID(WithTraceID(nil, "")); ok {
 		t.Fatal("empty trace id was stored")
 	}

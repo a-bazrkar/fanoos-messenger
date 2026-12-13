@@ -56,9 +56,6 @@ func (r *Router) Handle(method string, handler Handler, middlewares ...Middlewar
 	local := append([]Middleware(nil), middlewares...)
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.handlers == nil {
-		r.handlers = map[string]*handlerEntry{}
-	}
 	r.handlers[method] = &handlerEntry{
 		handler: handler,
 		local:   local,

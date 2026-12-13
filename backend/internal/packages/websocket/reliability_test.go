@@ -2,7 +2,6 @@
 package websocket
 
 import (
-	"bytes"
 	"context"
 	"net/http"
 	"net/http/httptest"
@@ -57,48 +56,6 @@ func TestFailedAddAfterTrackDoesNotReleaseLive(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("close did not return after the live connection was released")
-	}
-}
-
-func TestFailRawUsesRequestContext(t *testing.T) {
-	var buf bytes.Buffer
-	log := logger.Writer(&buf)
-	cfg := DefaultConfig()
-	cfg.WriteWait = 20 * time.Millisecond
-	hub, err := NewHub(cfg, log, testKeys())
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := &Server{hub: hub, log: log}
-	done := make(chan struct{})
-	upgrader := gorillaws.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
-	httpSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		raw, err := upgrader.Upgrade(w, r, nil)
-		if err != nil {
-			t.Errorf("upgrade: %v", err)
-			close(done)
-			return
-		}
-		ctx := errcore.WithConnectionID(r.Context(), "conn-raw")
-		srv.failRaw(ctx, raw, errcore.New(ctx, errs.AuthUnauthorizedKey))
-		close(done)
-	}))
-	defer httpSrv.Close()
-
-	url := "ws" + strings.TrimPrefix(httpSrv.URL, "http")
-	client, _, err := gorillaws.DefaultDialer.Dial(url, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer client.Close()
-
-	select {
-	case <-done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("failRaw did not return")
-	}
-	if !strings.Contains(buf.String(), "conn-raw") {
-		t.Fatalf("log = %s", buf.String())
 	}
 }
 

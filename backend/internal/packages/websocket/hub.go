@@ -53,12 +53,11 @@ func (h *Hub) Add(c *Conn) error {
 		return err
 	}
 	set := h.conns[c.userID]
-	if set != nil {
-		if _, exists := set[c.id]; exists {
-			h.mu.Unlock()
-			return errcore.New(c.context(), h.keys.Unavailable)
-		}
-	} else {
+	if _, exists := set[c.id]; exists {
+		h.mu.Unlock()
+		return errcore.New(c.context(), h.keys.Unavailable)
+	}
+	if set == nil {
 		set = map[string]*Conn{}
 		h.conns[c.userID] = set
 	}

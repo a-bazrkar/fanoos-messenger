@@ -51,17 +51,11 @@ func (k Keys) Validate() error {
 }
 
 func (c *Conn) keys() Keys {
-	if c.hub != nil {
-		return c.hub.keys
-	}
-	return c.errKeys
+	return c.hub.keys
 }
 
 func (c *Context) keys() Keys {
-	if c.Conn != nil {
-		return c.Conn.keys()
-	}
-	return Keys{}
+	return c.Conn.keys()
 }
 
 // ErrorKeys returns the error catalog keys for this context.

@@ -52,15 +52,13 @@ func (c *Conn) readLoop() {
 func (c *Conn) writeLoop() {
 	ticker := time.NewTicker(c.cfg.PingPeriod)
 	defer ticker.Stop()
-	keys := c.keys()
 	for {
 		select {
 		case <-c.done:
 			return
 		case <-ticker.C:
 			if c.expired() {
-				frame := c.errorOutbound(inbound{}, errcore.New(c.context(), keys.TokenExpired))
-				_ = c.writeFrame(frame)
+				_ = c.writeFrame(c.expiredOutbound())
 				return
 			}
 			if err := c.raw.SetWriteDeadline(time.Now().Add(c.cfg.WriteWait)); err != nil {
@@ -71,7 +69,7 @@ func (c *Conn) writeLoop() {
 			}
 		case frame := <-c.send:
 			if c.expired() && frame.closeCode == 0 && !frame.normalClose {
-				frame = c.errorOutbound(inbound{}, errcore.New(c.context(), keys.TokenExpired))
+				frame = c.expiredOutbound()
 			}
 			if err := c.writeFrame(frame); err != nil {
 				return
@@ -81,6 +79,15 @@ func (c *Conn) writeLoop() {
 			}
 		}
 	}
+}
+
+func (c *Conn) expiredOutbound() outbound {
+	frame := c.errorOutbound(inbound{}, errcore.New(c.context(), c.keys().TokenExpired))
+	if frame.closeCode == 0 {
+		frame.normalClose = true
+		frame.closeReason = closeTokenExpired
+	}
+	return frame
 }
 
 func (c *Conn) writeFrame(frame outbound) error {
@@ -97,11 +104,7 @@ func (c *Conn) writeFrame(frame outbound) error {
 		return transport.WriteClose(c.raw, frame.closeCode, frame.closeReason)
 	}
 	if frame.normalClose {
-		reason := frame.closeReason
-		if reason == "" {
-			reason = closeShutdown
-		}
-		payload := gorillaws.FormatCloseMessage(gorillaws.CloseNormalClosure, reason)
+		payload := gorillaws.FormatCloseMessage(gorillaws.CloseNormalClosure, frame.closeReason)
 		return c.raw.WriteControl(gorillaws.CloseMessage, payload, time.Now().Add(c.cfg.WriteWait))
 	}
 	return nil

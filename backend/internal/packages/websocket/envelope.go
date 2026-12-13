@@ -35,9 +35,6 @@ type errorFrame struct {
 }
 
 func decodeInbound(ctx context.Context, data []byte, keys Keys) (inbound, error) {
-	if len(data) == 0 {
-		return inbound{}, errcore.New(ctx, keys.InvalidMessage)
-	}
 	var msg inbound
 	if err := json.Unmarshal(data, &msg); err != nil {
 		return inbound{}, errcore.Wrap(ctx, keys.InvalidMessage, err)

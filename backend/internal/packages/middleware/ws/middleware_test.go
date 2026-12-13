@@ -42,7 +42,7 @@ func TestRecoveryHidesPanic(t *testing.T) {
 	router.Handle("boom", func(*websocket.Context) (any, error) {
 		panic("secret-boom")
 	})
-	_, err := router.Dispatch(websocket.NewContext(context.Background(), nil, "boom", ""))
+	_, err := router.Dispatch(websocket.NewContext(context.Background(), websocket.NewConn(testKeys(), 0), "boom", ""))
 	if !errors.Is(err, errcore.New(nil, errcore.InternalPanicRecoveredKey)) {
 		t.Fatalf("err = %v", err)
 	}

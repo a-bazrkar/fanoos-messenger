@@ -40,7 +40,6 @@ type Conn struct {
 	raw       *gorillaws.Conn
 	hub       *Hub
 	router    *Router
-	errKeys   Keys
 	log       logger.Logger
 	cfg       Config
 	base      context.Context
@@ -65,7 +64,6 @@ func newConn(raw *gorillaws.Conn, hub *Hub, id string, identity Identity, parent
 	return &Conn{
 		id:        id,
 		userID:    identity.UserID,
-		errKeys:   hub.keys,
 		platform:  identity.Platform,
 		expiresAt: identity.ExpiresAt,
 		raw:       raw,
@@ -81,12 +79,10 @@ func newConn(raw *gorillaws.Conn, hub *Hub, id string, identity Identity, parent
 	}
 }
 
-func newID() (string, error) {
+func newID() string {
 	var buf [16]byte
-	if _, err := rand.Read(buf[:]); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(buf[:]), nil
+	rand.Read(buf[:])
+	return hex.EncodeToString(buf[:])
 }
 
 // ID returns the connection id.
@@ -111,9 +107,6 @@ func (c *Conn) ExpiresAt() time.Time {
 }
 
 func (c *Conn) context() context.Context {
-	if c.base == nil {
-		return context.Background()
-	}
 	return c.base
 }
 
@@ -199,18 +192,13 @@ func (c *Conn) stop() {
 	}
 	c.closed = true
 	close(c.done)
-	cancel := c.cancel
 	c.mu.Unlock()
-	if cancel != nil {
-		cancel()
-	}
+	c.cancel()
 }
 
 func (c *Conn) exit() {
 	c.exitOnce.Do(func() {
-		if c.hub != nil {
-			c.hub.remove(c)
-		}
+		c.hub.remove(c)
 		c.stop()
 	})
 }
@@ -233,7 +221,7 @@ func (c *Conn) shutdown() {
 		Type: eventClosing,
 		Data: map[string]string{"reason": closeShutdown},
 	}, c.keys())
-	if err != nil || !c.trySend(outbound{payload: payload, normalClose: true}) {
+	if err != nil || !c.trySend(outbound{payload: payload, normalClose: true, closeReason: closeShutdown}) {
 		c.force()
 	}
 }
@@ -244,9 +232,7 @@ func (c *Conn) start() {
 			ConnectionID: c.id,
 			UserID:       c.userID.Int64(),
 		}
-		if id, ok := errcore.RequestID(c.base); ok {
-			cc.RequestID = id
-		}
+		cc.RequestID, _ = errcore.RequestID(c.base)
 		var pumps sync.WaitGroup
 		pumps.Add(3)
 		go func() {

@@ -83,14 +83,8 @@ func withString(ctx context.Context, k ctxKey, id string) context.Context {
 }
 
 func stringValue(ctx context.Context, k ctxKey) (string, bool) {
-	if ctx == nil {
-		return "", false
-	}
-	v, ok := ctx.Value(k).(string)
-	if !ok || v == "" {
-		return "", false
-	}
-	return v, true
+	v, _ := ctx.Value(k).(string)
+	return v, v != ""
 }
 
 func withInt(ctx context.Context, k ctxKey, id int64) context.Context {

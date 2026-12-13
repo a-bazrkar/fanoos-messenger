@@ -63,9 +63,7 @@ func NewServer(hub *Hub, log logger.Logger, auth Authenticator, opts ...Option) 
 		log:    log,
 	}
 	for _, opt := range opts {
-		if opt != nil {
-			opt(s)
-		}
+		opt(s)
 	}
 	s.router.Handle("ping", ping)
 	s.upgrader = gorillaws.Upgrader{
@@ -116,12 +114,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.log.WithLevel(logger.Warn).Err(err).Msg("websocket upgrade failed")
 		return
 	}
-	id, err := newID()
-	if err != nil {
-		s.failRaw(ctx, raw, errcore.Wrap(ctx, errcore.InternalUnexpectedErrorKey, err))
-		return
-	}
-	conn := newConn(raw, s.hub, id, identity, ctx, s.router)
+	conn := newConn(raw, s.hub, newID(), identity, ctx, s.router)
 	if !s.hub.track() {
 		s.failConn(conn, errcore.New(ctx, s.hub.keys.Unavailable))
 		return
@@ -151,14 +144,6 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	started = true
 	conn.start()
-}
-
-func (s *Server) failRaw(ctx context.Context, raw *gorillaws.Conn, err error) {
-	class := classify.Classify(err)
-	classify.Log(s.log, class, ctx, classify.Scope{Transport: "websocket", Component: "websocket"})
-	_ = raw.SetWriteDeadline(time.Now().Add(s.hub.cfg.WriteWait))
-	_ = transport.Respond(raw, class)
-	_ = raw.Close()
 }
 
 func (s *Server) failConn(conn *Conn, err error) {
