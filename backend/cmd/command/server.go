@@ -126,11 +126,15 @@ func (cmd *Server) main(ctx context.Context, cfg *config.Config) error {
 	cmd.logger.WithLevel(logger.Info).Str("addr", addr).Msg("server listening")
 
 	// create HTTP server
-	srv := rest.New(cmd.logger)
+	srv, err := rest.New(cmd.logger, cfg.HTTP.TrustedProxies)
+	if err != nil {
+		cmd.logger.WithLevel(logger.Error).Err(err).Msg("http server init failed")
+		return err
+	}
 	srv.Use(
-		mwhttp.Recovery(cmd.logger),
 		mwhttp.RequestID(),
 		mwhttp.Access(cmd.logger),
+		mwhttp.Recovery(cmd.logger),
 		mwhttp.Errors(cmd.logger),
 	)
 	if cfg.Metrics {

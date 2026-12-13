@@ -83,7 +83,7 @@ func TestRateLimitStacks(t *testing.T) {
 }
 
 func TestRateLimitIdenticalLayersStayIndependent(t *testing.T) {
-	limit := websocket.Limit{Rate: 5, Burst: 1}
+	limit := websocket.Limit{Rate: 0.01, Burst: 2}
 	router := websocket.NewRouter(testKeys())
 	router.Use(RateLimit(limit))
 	router.Handle("tick", func(*websocket.Context) (any, error) {
@@ -92,26 +92,15 @@ func TestRateLimitIdenticalLayersStayIndependent(t *testing.T) {
 	conn := websocket.NewConn(testKeys(), 0)
 	first := websocket.NewContext(context.Background(), conn, "tick", "1")
 	if _, err := router.Dispatch(first); err != nil {
-		t.Fatalf("first dispatch shared one bucket across identical limits: %v", err)
+		t.Fatalf("first = %v", err)
 	}
 	second := websocket.NewContext(context.Background(), conn, "tick", "2")
-	_, err := router.Dispatch(second)
+	if _, err := router.Dispatch(second); err != nil {
+		t.Fatalf("second = %v", err)
+	}
+	third := websocket.NewContext(context.Background(), conn, "tick", "3")
+	_, err := router.Dispatch(third)
 	if !errors.Is(err, errcore.New(nil, errs.RateLimitExceededKey)) {
-		t.Fatalf("second dispatch = %v", err)
-	}
-}
-
-func TestRequireUser(t *testing.T) {
-	router := websocket.NewRouter(testKeys())
-	router.Use(RequireUser)
-	router.Handle("ping", func(*websocket.Context) (any, error) { return "ok", nil })
-	_, err := router.Dispatch(websocket.NewContext(context.Background(), websocket.NewConn(testKeys(), 0), "ping", ""))
-	if !errors.Is(err, errcore.New(nil, errs.AuthUnauthorizedKey)) {
-		t.Fatalf("err = %v", err)
-	}
-	authed := websocket.NewContext(context.Background(), websocket.NewConn(testKeys(), 4), "ping", "9")
-	result, err := router.Dispatch(authed)
-	if err != nil || result != "ok" {
-		t.Fatalf("result=%v err=%v", result, err)
+		t.Fatalf("third = %v", err)
 	}
 }

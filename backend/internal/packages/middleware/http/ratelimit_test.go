@@ -138,10 +138,38 @@ func TestRateLimitIgnoresNonPositiveRate(t *testing.T) {
 	}
 }
 
+func TestRateLimitIgnoresForwardedForWithoutTrustedProxies(t *testing.T) {
+	var hits int
+	r := gin.New()
+	if err := r.SetTrustedProxies(nil); err != nil {
+		t.Fatal(err)
+	}
+	r.POST("/messages", RateLimit(logger.Nop(), Limit{Rate: 0.01, Burst: 1}), func(c *gin.Context) {
+		hits++
+		c.Status(http.StatusNoContent)
+	})
+
+	first := serveForwarded(r, "/messages", "203.0.113.10:1", "198.51.100.1")
+	if first.Code != http.StatusNoContent || hits != 1 {
+		t.Fatalf("first = %d hits = %d", first.Code, hits)
+	}
+	second := serveForwarded(r, "/messages", "203.0.113.10:1", "198.51.100.2")
+	if second.Code != http.StatusTooManyRequests || hits != 1 {
+		t.Fatalf("second = %d hits = %d", second.Code, hits)
+	}
+}
+
 func serve(r *gin.Engine, path, remote string) *httptest.ResponseRecorder {
+	return serveForwarded(r, path, remote, "")
+}
+
+func serveForwarded(r *gin.Engine, path, remote, forwardedFor string) *httptest.ResponseRecorder {
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, path, nil)
 	req.RemoteAddr = remote
+	if forwardedFor != "" {
+		req.Header.Set("X-Forwarded-For", forwardedFor)
+	}
 	r.ServeHTTP(w, req)
 	return w
 }

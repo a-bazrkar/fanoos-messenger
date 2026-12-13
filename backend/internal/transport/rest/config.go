@@ -1,6 +1,7 @@
 package rest
 
 type Config struct {
-	Host string
-	Port int
+	Host           string
+	Port           int
+	TrustedProxies []string
 }

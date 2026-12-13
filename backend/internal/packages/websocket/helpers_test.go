@@ -72,7 +72,7 @@ func startServer(t *testing.T, cfg websocket.Config, auth websocket.Authenticato
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv.Router().Use(mwws.Recovery(log), mwws.Access(log), mwws.RequireUser)
+	srv.Router().Use(mwws.Access(log), mwws.Recovery(log))
 	httpSrv := httptest.NewServer(srv)
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)

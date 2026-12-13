@@ -9,15 +9,14 @@ import (
 // Errors writes a leftover Gin error after the handler returns.
 // AbortWithError from a handler marks the error handled, so this does not log it again.
 func Errors(log logger.Logger) gin.HandlerFunc {
+	if log == nil {
+		log = logger.Nop()
+	}
 	return func(c *gin.Context) {
 		c.Next()
 		if c.Writer.Written() || len(c.Errors) == 0 {
 			return
 		}
-		last := c.Errors.Last()
-		if last == nil || last.Err == nil {
-			return
-		}
-		transport.AbortWithError(c, log, last.Err)
+		transport.AbortWithError(c, log, c.Errors.Last().Err)
 	}
 }

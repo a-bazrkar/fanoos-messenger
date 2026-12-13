@@ -31,7 +31,6 @@ func Recovery(log logger.Logger) websocket.Middleware {
 					Component: "websocket",
 					Method:    c.Method(),
 				})
-				result = nil
 				err = websocket.MarkLogged(err)
 			}()
 			return next(c)
@@ -40,7 +39,7 @@ func Recovery(log logger.Logger) websocket.Middleware {
 }
 
 func panicErr(value any) error {
-	if err, ok := value.(error); ok && err != nil {
+	if err, ok := value.(error); ok {
 		return err
 	}
 	return fmt.Errorf("%v", value)

@@ -45,7 +45,7 @@ func WithOnConnect(fn OnConnect) Option {
 }
 
 // NewServer builds a server that requires auth and answers ping.
-// The caller mounts middleware/ws Recovery, Access, and RequireUser on Router.
+// The caller mounts middleware/ws Access and Recovery on Router.
 func NewServer(hub *Hub, log logger.Logger, auth Authenticator, opts ...Option) (*Server, error) {
 	if hub == nil {
 		return nil, errors.New("websocket: nil hub")

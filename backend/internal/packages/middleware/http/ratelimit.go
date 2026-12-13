@@ -20,9 +20,9 @@ type Limit struct {
 }
 
 // RateLimit limits one route.
-// Each call owns its own buckets, keyed by c.ClientIP, so two routes do not share a rate.
-// With Gin's default trusted-proxy list, X-Forwarded-For or X-Real-IP is the key when present.
-// Otherwise the key is the TCP peer address.
+// Each call owns its own buckets, keyed by c.ClientIP(), so two routes do not share a rate.
+// With no trusted proxies, the key is the TCP peer address.
+// X-Forwarded-For or X-Real-IP is used only when that peer is in the configured trusted list.
 // An IP is dropped after it has been idle long enough for its bucket to refill.
 // That wait is at least one second and at most one hour. A later request does the removal.
 // A nil logger writes nothing. Rejection aborts with rate_limit.exceeded and the computed wait.
@@ -32,9 +32,7 @@ func RateLimit(log logger.Logger, limit Limit) gin.HandlerFunc {
 	}
 	if limit.Rate <= 0 {
 		return func(c *gin.Context) {
-			if c != nil {
-				c.Next()
-			}
+			c.Next()
 		}
 	}
 	table := &ipTable{
@@ -42,23 +40,13 @@ func RateLimit(log logger.Logger, limit Limit) gin.HandlerFunc {
 		idle:     idleAfter(limit),
 	}
 	return func(c *gin.Context) {
-		if c == nil {
-			return
-		}
-		allowed, wait := table.allow(clientIP(c), limit, time.Now())
+		allowed, wait := table.allow(c.ClientIP(), limit, time.Now())
 		if !allowed {
-			transport.AbortWithError(c, log, errcore.New(requestContext(c), errs.RateLimitExceededKey).WithRetryAfter(wait))
+			transport.AbortWithError(c, log, errcore.New(c.Request.Context(), errs.RateLimitExceededKey).WithRetryAfter(wait))
 			return
 		}
 		c.Next()
 	}
-}
-
-func clientIP(c *gin.Context) string {
-	if c == nil || c.Request == nil {
-		return ""
-	}
-	return c.ClientIP()
 }
 
 type ipLimiter struct {

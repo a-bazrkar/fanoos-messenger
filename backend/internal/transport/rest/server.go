@@ -18,11 +18,17 @@ type Server struct {
 }
 
 // New creates an engine with no middleware. The process mounts handlers with Use.
-func New(log logger.Logger) *Server {
+// trustedProxies is the list passed to gin.Engine.SetTrustedProxies.
+// A nil list trusts no proxies, so ClientIP ignores X-Forwarded-For.
+func New(log logger.Logger, trustedProxies []string) (*Server, error) {
 	if log == nil {
 		log = logger.Nop()
 	}
-	return &Server{log: log, engine: gin.New()}
+	engine := gin.New()
+	if err := engine.SetTrustedProxies(trustedProxies); err != nil {
+		return nil, err
+	}
+	return &Server{log: log, engine: engine}, nil
 }
 
 // Use mounts Gin middleware. The first handler is the outermost.
