@@ -19,7 +19,7 @@ import (
 
 // Identity is the user attached to a connection at upgrade time.
 type Identity struct {
-	UserID    int64
+	UserID    UserID
 	Platform  string
 	ExpiresAt time.Time
 }
@@ -34,7 +34,7 @@ type outbound struct {
 // Conn is one accepted socket. UserID and Platform do not change after creation.
 type Conn struct {
 	id        string
-	userID    int64
+	userID    UserID
 	platform  string
 	expiresAt time.Time
 	raw       *gorillaws.Conn
@@ -63,7 +63,7 @@ func newConn(raw *gorillaws.Conn, hub *Hub, id string, identity Identity, parent
 	parent = context.WithoutCancel(parent)
 	parent = errcore.WithConnectionID(parent, id)
 	if identity.UserID != 0 {
-		parent = errcore.WithUserID(parent, identity.UserID)
+		parent = errcore.WithUserID(parent, identity.UserID.Int64())
 	}
 	ctx, cancel := context.WithCancel(parent)
 	log := logger.Nop()
@@ -113,7 +113,7 @@ func (c *Conn) ID() string {
 }
 
 // UserID returns the authenticated user. Zero means the connection has no user.
-func (c *Conn) UserID() int64 {
+func (c *Conn) UserID() UserID {
 	if c == nil {
 		return 0
 	}
@@ -268,7 +268,7 @@ func (c *Conn) start() {
 	c.startOnce.Do(func() {
 		cc := recovery.ConnContext{
 			ConnectionID: c.id,
-			UserID:       c.userID,
+			UserID:       c.userID.Int64(),
 		}
 		if id, ok := errcore.RequestID(c.base); ok {
 			cc.RequestID = id

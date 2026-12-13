@@ -60,7 +60,7 @@ func startServer(t *testing.T, cfg websocket.Config, auth websocket.Authenticato
 				}
 				id = n
 			}
-			return websocket.Identity{UserID: id}, nil
+			return websocket.Identity{UserID: websocket.UserIDFromInt64(id)}, nil
 		}
 	}
 	hub, err := websocket.NewHub(cfg, logger.Nop(), testKeys())

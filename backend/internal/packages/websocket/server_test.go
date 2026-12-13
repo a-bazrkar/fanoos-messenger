@@ -170,7 +170,7 @@ func TestConnectionLimitAndTokenExpiry(t *testing.T) {
 		if id == 0 {
 			id = 4
 		}
-		identity := websocket.Identity{UserID: id}
+		identity := websocket.Identity{UserID: websocket.UserIDFromInt64(id)}
 		if r.URL.Query().Get("exp") == "1" {
 			identity.ExpiresAt = time.Now().Add(30 * time.Millisecond)
 		}

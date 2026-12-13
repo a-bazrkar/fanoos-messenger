@@ -57,7 +57,7 @@ func TestHubPublishUserAndDrop(t *testing.T) {
 	if metrics.DroppedSends() <= before {
 		t.Fatal("full buffer was not counted as a drop")
 	}
-	if hub.conn(first.id) == nil {
+	if hub.lookup(7, first.id) == nil {
 		t.Fatal("a dropped publish removed the connection")
 	}
 	if takePayload(t, first) == nil {
@@ -131,16 +131,47 @@ func TestHubAddRejectsInvalid(t *testing.T) {
 	if err := hub.Add(newConn(nil, hub, "", Identity{UserID: 1}, context.Background(), nil)); classify.Classify(err).Key != errs.WebsocketInvalidMessageKey {
 		t.Fatalf("empty id = %v", err)
 	}
+	if err := hub.Add(newConn(nil, hub, "anon", Identity{UserID: 0}, context.Background(), nil)); classify.Classify(err).Key != errs.WebsocketInvalidMessageKey {
+		t.Fatalf("zero user = %v", err)
+	}
 	first := newConn(nil, hub, "dup", Identity{UserID: 1}, context.Background(), nil)
 	if err := hub.Add(first); err != nil {
 		t.Fatal(err)
 	}
-	err = hub.Add(newConn(nil, hub, "dup", Identity{UserID: 2}, context.Background(), nil))
+	err = hub.Add(newConn(nil, hub, "dup", Identity{UserID: 1}, context.Background(), nil))
 	if classify.Classify(err).Key != errs.ExternalServiceUnavailableKey {
-		t.Fatalf("duplicate id = %v", err)
+		t.Fatalf("same-user duplicate id = %v", err)
 	}
-	if hub.Len() != 1 || hub.UserConnCount(1) != 1 || hub.IsOnline(2) {
-		t.Fatalf("duplicate mutated hub len=%d user1=%d online2=%v", hub.Len(), hub.UserConnCount(1), hub.IsOnline(2))
+	if hub.Len() != 1 || hub.UserConnCount(1) != 1 {
+		t.Fatalf("duplicate mutated hub len=%d count=%d", hub.Len(), hub.UserConnCount(1))
+	}
+}
+
+func TestHubCrossUserSameConnID(t *testing.T) {
+	hub, err := NewHub(DefaultConfig(), logger.Nop(), testKeys())
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := newConn(nil, hub, "same", Identity{UserID: 1}, context.Background(), nil)
+	second := newConn(nil, hub, "same", Identity{UserID: 2}, context.Background(), nil)
+	if err := hub.Add(first); err != nil {
+		t.Fatal(err)
+	}
+	if err := hub.Add(second); err != nil {
+		t.Fatal(err)
+	}
+	if hub.Len() != 2 || !hub.IsOnline(1) || !hub.IsOnline(2) {
+		t.Fatalf("cross-user same id len=%d online1=%v online2=%v", hub.Len(), hub.IsOnline(1), hub.IsOnline(2))
+	}
+	if !hub.Kick(1, "same") {
+		t.Fatal("kick user 1 failed")
+	}
+	first.force()
+	if hub.IsOnline(1) {
+		t.Fatal("user 1 still online")
+	}
+	if !hub.IsOnline(2) || hub.lookup(2, "same") != second {
+		t.Fatal("kick of user 1 removed user 2")
 	}
 }
 
@@ -153,7 +184,7 @@ func TestHubUsersDedup(t *testing.T) {
 	if err := hub.Add(conn); err != nil {
 		t.Fatal(err)
 	}
-	hub.PublishUsers([]int64{7, 7}, Event{Type: "typing.start"})
+	hub.PublishUsers([]UserID{7, 7}, Event{Type: "typing.start"})
 	if takePayload(t, conn) == nil {
 		t.Fatal("duplicate user id was not delivered")
 	}
@@ -161,7 +192,7 @@ func TestHubUsersDedup(t *testing.T) {
 		t.Fatalf("duplicate user id delivered twice: %s", got)
 	}
 	hub.PublishUsers(nil, Event{Type: "typing.start"})
-	hub.PublishUsers([]int64{}, Event{Type: "typing.start"})
+	hub.PublishUsers([]UserID{}, Event{Type: "typing.start"})
 	hub.PublishUser(99, Event{Type: "typing.start"})
 	if got := takePayload(t, conn); got != nil {
 		t.Fatalf("offline publish delivered %s", got)
@@ -194,44 +225,20 @@ func TestHubIsOnlineAndUserConnCount(t *testing.T) {
 	if !hub.IsOnline(8) || hub.UserConnCount(8) != 1 {
 		t.Fatalf("user 8 online=%v count=%d", hub.IsOnline(8), hub.UserConnCount(8))
 	}
+	if hub.Len() != 3 {
+		t.Fatalf("len = %d", hub.Len())
+	}
 
 	hub.remove(first)
-	if !hub.IsOnline(7) || hub.UserConnCount(7) != 1 {
-		t.Fatalf("after one leave online=%v count=%d", hub.IsOnline(7), hub.UserConnCount(7))
+	if !hub.IsOnline(7) || hub.UserConnCount(7) != 1 || hub.Len() != 2 {
+		t.Fatalf("after one leave online=%v count=%d len=%d", hub.IsOnline(7), hub.UserConnCount(7), hub.Len())
 	}
 	hub.remove(second)
-	if hub.IsOnline(7) || hub.UserConnCount(7) != 0 {
-		t.Fatalf("after last leave online=%v count=%d", hub.IsOnline(7), hub.UserConnCount(7))
+	if hub.IsOnline(7) || hub.UserConnCount(7) != 0 || hub.Len() != 1 {
+		t.Fatalf("after last leave online=%v count=%d len=%d", hub.IsOnline(7), hub.UserConnCount(7), hub.Len())
 	}
 	if !hub.IsOnline(8) {
 		t.Fatal("other user went offline")
-	}
-}
-
-func TestHubZeroUserIDNotIndexed(t *testing.T) {
-	hub, err := NewHub(DefaultConfig(), logger.Nop(), testKeys())
-	if err != nil {
-		t.Fatal(err)
-	}
-	anon := newConn(nil, hub, "anon", Identity{UserID: 0}, context.Background(), nil)
-	if err := hub.Add(anon); err != nil {
-		t.Fatal(err)
-	}
-	if hub.Len() != 1 {
-		t.Fatalf("len = %d", hub.Len())
-	}
-	if hub.IsOnline(0) || hub.UserConnCount(0) != 0 {
-		t.Fatal("zero user id was indexed")
-	}
-	hub.PublishUser(0, Event{Type: "typing.start"})
-	if got := takePayload(t, anon); got != nil {
-		t.Fatalf("zero user publish delivered %s", got)
-	}
-	if hub.KickUser(0) != 0 {
-		t.Fatal("KickUser(0) found sockets")
-	}
-	if hub.conn("anon") != anon {
-		t.Fatal("anonymous connection missing from conns")
 	}
 }
 
@@ -246,7 +253,7 @@ func TestHubRemoveIdempotentAndStale(t *testing.T) {
 	}
 	stale := newConn(nil, hub, "a", Identity{UserID: 7}, context.Background(), nil)
 	hub.remove(stale)
-	if hub.Len() != 1 || !hub.IsOnline(7) || hub.conn("a") != live {
+	if hub.Len() != 1 || !hub.IsOnline(7) || hub.lookup(7, "a") != live {
 		t.Fatal("stale remove deleted the live connection")
 	}
 	hub.remove(live)
@@ -263,7 +270,7 @@ func TestHubKickPresence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if hub.Kick("missing") {
+	if hub.Kick(7, "missing") {
 		t.Fatal("kick of missing id succeeded")
 	}
 	if hub.KickUser(99) != 0 {
@@ -279,8 +286,7 @@ func TestHubKickPresence(t *testing.T) {
 		}
 	}
 
-	// Soft kick queues a close; without a write pump the socket stays registered.
-	if !hub.Kick("a") {
+	if !hub.Kick(7, "a") {
 		t.Fatal("kick missed connection a")
 	}
 	if !hub.IsOnline(7) || hub.UserConnCount(7) != 2 {
@@ -291,7 +297,6 @@ func TestHubKickPresence(t *testing.T) {
 		t.Fatalf("after force exit online=%v count=%d", hub.IsOnline(7), hub.UserConnCount(7))
 	}
 
-	// Full buffer forces immediate exit.
 	if !second.trySend(outbound{payload: []byte("full")}) {
 		t.Fatal("fill failed")
 	}
@@ -303,6 +308,41 @@ func TestHubKickPresence(t *testing.T) {
 	}
 	if !hub.IsOnline(8) {
 		t.Fatal("other user went offline")
+	}
+}
+
+func TestHubConnIDs(t *testing.T) {
+	hub, err := NewHub(DefaultConfig(), logger.Nop(), testKeys())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hub.ConnIDs(7) != nil {
+		t.Fatal("empty hub returned ids")
+	}
+	first := newConn(nil, hub, "a", Identity{UserID: 7}, context.Background(), nil)
+	second := newConn(nil, hub, "b", Identity{UserID: 7}, context.Background(), nil)
+	other := newConn(nil, hub, "c", Identity{UserID: 8}, context.Background(), nil)
+	for _, conn := range []*Conn{first, second, other} {
+		if err := hub.Add(conn); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ids := hub.ConnIDs(7)
+	if len(ids) != 2 {
+		t.Fatalf("conn ids = %v", ids)
+	}
+	seen := map[string]bool{}
+	for _, id := range ids {
+		seen[id] = true
+	}
+	if !seen["a"] || !seen["b"] || seen["c"] {
+		t.Fatalf("conn ids = %v", ids)
+	}
+	if got := hub.ConnIDs(8); len(got) != 1 || got[0] != "c" {
+		t.Fatalf("user 8 ids = %v", got)
+	}
+	if hub.Len() != hub.UserConnCount(7)+hub.UserConnCount(8) {
+		t.Fatalf("len mismatch %d vs %d+%d", hub.Len(), hub.UserConnCount(7), hub.UserConnCount(8))
 	}
 }
 
@@ -336,28 +376,31 @@ func TestHubPublishRacesDisconnect(t *testing.T) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			conn := newConn(nil, hub, strconv.Itoa(i), Identity{UserID: int64(i%4 + 1)}, context.Background(), nil)
+			userID := UserID(i%4 + 1)
+			conn := newConn(nil, hub, strconv.Itoa(i), Identity{UserID: userID}, context.Background(), nil)
 			if err := hub.Add(conn); err != nil {
 				return
 			}
-			hub.PublishUsers([]int64{conn.userID, conn.userID}, Event{Type: "typing.start", Data: map[string]int{"n": i}})
-			hub.PublishUser(conn.userID, Event{Type: "typing.start"})
+			hub.PublishUsers([]UserID{userID, userID}, Event{Type: "typing.start", Data: map[string]int{"n": i}})
+			hub.PublishUser(userID, Event{Type: "typing.start"})
 			if i%2 == 0 {
-				hub.Kick(conn.id)
+				hub.Kick(userID, conn.id)
 			}
 			hub.remove(conn)
 		}(i)
 	}
 	wg.Wait()
-	if hub.count() != 0 {
-		t.Fatalf("connections = %d", hub.count())
+	if hub.Len() != 0 {
+		t.Fatalf("connections = %d", hub.Len())
 	}
-	if hub.IsOnline(1) || hub.IsOnline(2) || hub.IsOnline(3) || hub.IsOnline(4) {
-		t.Fatal("users still online after race cleanup")
+	for id := UserID(1); id <= 4; id++ {
+		if hub.IsOnline(id) {
+			t.Fatalf("user %d still online", id)
+		}
 	}
 }
 
-func TestHubConnectionIDsConsistentUnderChurn(t *testing.T) {
+func TestHubConnCountConsistentUnderChurn(t *testing.T) {
 	hub, err := NewHub(DefaultConfig(), logger.Nop(), testKeys())
 	if err != nil {
 		t.Fatal(err)
@@ -370,36 +413,34 @@ func TestHubConnectionIDsConsistentUnderChurn(t *testing.T) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
+			userID := UserID(i%8 + 1)
 			id := "c" + strconv.Itoa(i)
-			conn := newConn(nil, hub, id, Identity{UserID: int64(i%8 + 1)}, context.Background(), nil)
+			conn := newConn(nil, hub, id, Identity{UserID: userID}, context.Background(), nil)
 			if err := hub.Add(conn); err != nil {
 				return
 			}
 			hub.mu.RLock()
-			n := len(hub.conns)
-			ids := make([]string, 0, n)
-			for connID := range hub.conns {
-				ids = append(ids, connID)
+			sum := 0
+			for _, set := range hub.conns {
+				sum += len(set)
 			}
+			count := hub.connCount
 			hub.mu.RUnlock()
-			if n != len(ids) {
+			if sum != count {
 				mismatch.Store(true)
 			}
 			if i%3 == 0 {
-				hub.Kick(id)
+				hub.Kick(userID, id)
 			}
 			hub.remove(conn)
 		}(i)
 	}
 	wg.Wait()
 	if mismatch.Load() {
-		t.Fatal("conn map snapshot was inconsistent under churn")
+		t.Fatal("connCount diverged from map sizes under churn")
 	}
-	hub.mu.RLock()
-	left := len(hub.conns)
-	hub.mu.RUnlock()
-	if left != 0 || hub.Len() != 0 || len(hub.ConnectionIDs()) != 0 {
-		t.Fatalf("leftover len=%d ids=%v", hub.Len(), hub.ConnectionIDs())
+	if hub.Len() != 0 {
+		t.Fatalf("leftover len=%d", hub.Len())
 	}
 }
 
@@ -417,8 +458,8 @@ func TestHubCloseDrains(t *testing.T) {
 	if err := hub.Close(ctx); err == nil {
 		t.Fatal("close returned before the idle connection was forced")
 	}
-	if hub.count() != 0 {
-		t.Fatalf("connections = %d", hub.count())
+	if hub.Len() != 0 {
+		t.Fatalf("connections = %d", hub.Len())
 	}
 	if err := hub.Add(newConn(nil, hub, "b", Identity{UserID: 2}, context.Background(), nil)); err == nil {
 		t.Fatal("closed hub accepted a connection")
@@ -433,6 +474,13 @@ func TestConfigRejectsPingPeriod(t *testing.T) {
 	}
 	if _, err := NewHub(cfg, logger.Nop(), testKeys()); err == nil {
 		t.Fatal("expected hub to reject the config")
+	}
+}
+
+func TestUserIDConverters(t *testing.T) {
+	id := UserIDFromInt64(42)
+	if id != 42 || id.Int64() != 42 {
+		t.Fatalf("id = %v int64 = %d", id, id.Int64())
 	}
 }
 

@@ -10,16 +10,16 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/metrics"
 )
 
-// Hub tracks open connections and users.
+// Hub tracks open connections by user.
 // Publish methods marshal once and do not wait for a slow socket.
 type Hub struct {
-	cfg    Config
-	log    logger.Logger
-	keys   Keys
-	mu     sync.RWMutex
-	conns  map[string]*Conn
-	users  map[int64]map[string]*Conn
-	closed bool
+	cfg       Config
+	log       logger.Logger
+	keys      Keys
+	mu        sync.RWMutex
+	conns     map[UserID]map[string]*Conn
+	connCount int
+	closed    bool
 }
 
 // NewHub validates cfg and keys and returns an empty hub.
@@ -38,14 +38,16 @@ func NewHub(cfg Config, log logger.Logger, keys Keys) (*Hub, error) {
 		cfg:   cfg,
 		log:   log,
 		keys:  keys,
-		conns: map[string]*Conn{},
-		users: map[int64]map[string]*Conn{},
+		conns: map[UserID]map[string]*Conn{},
 	}, nil
 }
 
-// Add inserts c. It fails when the hub is closed or a connection cap is reached.
+// Add inserts c. It fails when the hub is closed, the user is zero, or a connection cap is reached.
 func (h *Hub) Add(c *Conn) error {
 	if h == nil || c == nil || c.id == "" {
+		return errcore.New(context.TODO(), h.keysOrEmpty().InvalidMessage)
+	}
+	if c.userID == 0 {
 		return errcore.New(context.TODO(), h.keysOrEmpty().InvalidMessage)
 	}
 	h.mu.Lock()
@@ -53,28 +55,27 @@ func (h *Hub) Add(c *Conn) error {
 	if err := h.rejectLocked(c.userID); err != nil {
 		return err
 	}
-	if _, exists := h.conns[c.id]; exists {
-		return errcore.New(c.context(), h.keys.Unavailable)
-	}
-	h.conns[c.id] = c
-	if c.userID != 0 {
-		set := h.users[c.userID]
-		if set == nil {
-			set = map[string]*Conn{}
-			h.users[c.userID] = set
+	set := h.conns[c.userID]
+	if set != nil {
+		if _, exists := set[c.id]; exists {
+			return errcore.New(c.context(), h.keys.Unavailable)
 		}
-		set[c.id] = c
+	} else {
+		set = map[string]*Conn{}
+		h.conns[c.userID] = set
 	}
+	set[c.id] = c
+	h.connCount++
 	metrics.WSConnectionOpened()
 	h.log.WithLevel(logger.Info).
 		Str("connection_id", c.id).
-		Int64("user_id", c.userID).
+		Int64("user_id", c.userID.Int64()).
 		Str("platform", c.platform).
 		Msg("websocket connected")
 	return nil
 }
 
-func (h *Hub) admit(userID int64) error {
+func (h *Hub) admit(userID UserID) error {
 	if h == nil {
 		return errcore.New(context.TODO(), h.keysOrEmpty().Unavailable)
 	}
@@ -83,14 +84,14 @@ func (h *Hub) admit(userID int64) error {
 	return h.rejectLocked(userID)
 }
 
-func (h *Hub) rejectLocked(userID int64) error {
+func (h *Hub) rejectLocked(userID UserID) error {
 	if h.closed {
 		return errcore.New(context.TODO(), h.keys.Unavailable)
 	}
-	if h.cfg.MaxConnections > 0 && len(h.conns) >= h.cfg.MaxConnections {
+	if h.cfg.MaxConnections > 0 && h.connCount >= h.cfg.MaxConnections {
 		return errcore.New(context.TODO(), h.keys.ConnectionLimit)
 	}
-	if userID != 0 && h.cfg.MaxConnsPerUser > 0 && len(h.users[userID]) >= h.cfg.MaxConnsPerUser {
+	if userID != 0 && h.cfg.MaxConnsPerUser > 0 && len(h.conns[userID]) >= h.cfg.MaxConnsPerUser {
 		return errcore.New(context.TODO(), h.keys.ConnectionLimit)
 	}
 	return nil
@@ -102,34 +103,36 @@ func (h *Hub) remove(c *Conn) {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	current, ok := h.conns[c.id]
+	set := h.conns[c.userID]
+	if set == nil {
+		return
+	}
+	current, ok := set[c.id]
 	if !ok || current != c {
 		return
 	}
-	delete(h.conns, c.id)
-	if set := h.users[c.userID]; set != nil {
-		delete(set, c.id)
-		if len(set) == 0 {
-			delete(h.users, c.userID)
-		}
+	delete(set, c.id)
+	if len(set) == 0 {
+		delete(h.conns, c.userID)
 	}
+	h.connCount--
 	metrics.WSConnectionClosed()
 	h.log.WithLevel(logger.Info).
 		Str("connection_id", c.id).
-		Int64("user_id", c.userID).
+		Int64("user_id", c.userID.Int64()).
 		Msg("websocket disconnected")
 }
 
 // PublishUser sends ev to every open socket for userID.
-func (h *Hub) PublishUser(userID int64, ev Event) {
+func (h *Hub) PublishUser(userID UserID, ev Event) {
 	if h == nil {
 		return
 	}
-	h.PublishUsers([]int64{userID}, ev)
+	h.PublishUsers([]UserID{userID}, ev)
 }
 
 // PublishUsers sends ev once to each open socket owned by the given users.
-func (h *Hub) PublishUsers(userIDs []int64, ev Event) {
+func (h *Hub) PublishUsers(userIDs []UserID, ev Event) {
 	if h == nil {
 		return
 	}
@@ -137,7 +140,7 @@ func (h *Hub) PublishUsers(userIDs []int64, ev Event) {
 	seen := map[string]struct{}{}
 	targets := make([]*Conn, 0)
 	for _, userID := range userIDs {
-		for id, c := range h.users[userID] {
+		for id, c := range h.conns[userID] {
 			if _, ok := seen[id]; ok {
 				continue
 			}
@@ -168,9 +171,9 @@ func (h *Hub) publish(targets []*Conn, ev Event) {
 	}
 }
 
-// Kick closes one connection. The close is immediate when the send buffer is full.
-func (h *Hub) Kick(connID string) bool {
-	c := h.conn(connID)
+// Kick closes one connection for userID. The close is immediate when the send buffer is full.
+func (h *Hub) Kick(userID UserID, connID string) bool {
+	c := h.lookup(userID, connID)
 	if c == nil {
 		return false
 	}
@@ -181,12 +184,12 @@ func (h *Hub) Kick(connID string) bool {
 }
 
 // KickUser closes every connection for userID and returns how many it found.
-func (h *Hub) KickUser(userID int64) int {
+func (h *Hub) KickUser(userID UserID) int {
 	if h == nil {
 		return 0
 	}
 	h.mu.RLock()
-	set := h.users[userID]
+	set := h.conns[userID]
 	conns := make([]*Conn, 0, len(set))
 	for _, c := range set {
 		conns = append(conns, c)
@@ -202,28 +205,46 @@ func (h *Hub) KickUser(userID int64) int {
 
 // IsOnline reports whether this hub has at least one open socket for userID.
 // It is local to this process only.
-func (h *Hub) IsOnline(userID int64) bool {
+func (h *Hub) IsOnline(userID UserID) bool {
 	return h.UserConnCount(userID) > 0
 }
 
 // UserConnCount returns how many open sockets this hub holds for userID.
 // It is local to this process only.
-func (h *Hub) UserConnCount(userID int64) int {
+func (h *Hub) UserConnCount(userID UserID) int {
 	if h == nil || userID == 0 {
 		return 0
 	}
 	h.mu.RLock()
 	defer h.mu.RUnlock()
-	return len(h.users[userID])
+	return len(h.conns[userID])
 }
 
-func (h *Hub) conn(id string) *Conn {
-	if h == nil {
+// ConnIDs returns the connection ids currently held for userID.
+func (h *Hub) ConnIDs(userID UserID) []string {
+	if h == nil || userID == 0 {
 		return nil
 	}
 	h.mu.RLock()
 	defer h.mu.RUnlock()
-	return h.conns[id]
+	set := h.conns[userID]
+	if len(set) == 0 {
+		return nil
+	}
+	ids := make([]string, 0, len(set))
+	for id := range set {
+		ids = append(ids, id)
+	}
+	return ids
+}
+
+func (h *Hub) lookup(userID UserID, connID string) *Conn {
+	if h == nil || userID == 0 || connID == "" {
+		return nil
+	}
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.conns[userID][connID]
 }
 
 // Close stops new connections, tells open sockets the server is shutting down, and waits.
@@ -237,10 +258,7 @@ func (h *Hub) Close(ctx context.Context) error {
 	}
 	h.mu.Lock()
 	h.closed = true
-	conns := make([]*Conn, 0, len(h.conns))
-	for _, c := range h.conns {
-		conns = append(conns, c)
-	}
+	conns := h.allLocked()
 	h.mu.Unlock()
 	for _, c := range conns {
 		c.shutdown()
@@ -248,7 +266,7 @@ func (h *Hub) Close(ctx context.Context) error {
 	ticker := time.NewTicker(10 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		if h.count() == 0 {
+		if h.Len() == 0 {
 			return nil
 		}
 		select {
@@ -260,37 +278,29 @@ func (h *Hub) Close(ctx context.Context) error {
 	}
 }
 
-func (h *Hub) count() int {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	return len(h.conns)
-}
-
 // Len returns the number of open connections.
 func (h *Hub) Len() int {
-	return h.count()
-}
-
-// ConnectionIDs returns the ids of open connections.
-func (h *Hub) ConnectionIDs() []string {
 	if h == nil {
-		return nil
+		return 0
 	}
 	h.mu.RLock()
 	defer h.mu.RUnlock()
-	ids := make([]string, 0, len(h.conns))
-	for id := range h.conns {
-		ids = append(ids, id)
+	return h.connCount
+}
+
+func (h *Hub) allLocked() []*Conn {
+	conns := make([]*Conn, 0, h.connCount)
+	for _, set := range h.conns {
+		for _, c := range set {
+			conns = append(conns, c)
+		}
 	}
-	return ids
+	return conns
 }
 
 func (h *Hub) forceAll() {
 	h.mu.RLock()
-	conns := make([]*Conn, 0, len(h.conns))
-	for _, c := range h.conns {
-		conns = append(conns, c)
-	}
+	conns := h.allLocked()
 	h.mu.RUnlock()
 	for _, c := range conns {
 		c.force()
