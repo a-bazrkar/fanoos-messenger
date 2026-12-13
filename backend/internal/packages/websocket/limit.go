@@ -18,6 +18,9 @@ func (c *Conn) Allow(key string, limit Limit) (bool, int) {
 	if c == nil {
 		return false, 0
 	}
+	if limit.Rate <= 0 {
+		return true, 0
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.limiters == nil {

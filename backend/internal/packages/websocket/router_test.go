@@ -104,6 +104,32 @@ func TestUnknownMethodErrorEvent(t *testing.T) {
 	}
 }
 
+func TestHandlePanicsOnBadRegistration(t *testing.T) {
+	router := NewRouter(testKeys())
+	assertPanic(t, func() { router.Handle("", func(*Context) (any, error) { return nil, nil }) })
+	assertPanic(t, func() { router.Handle("ping", nil) })
+}
+
+func TestHandleReplacesDuplicate(t *testing.T) {
+	router := NewRouter(testKeys())
+	router.Handle("ping", func(*Context) (any, error) { return "old", nil })
+	router.Handle("ping", func(*Context) (any, error) { return "new", nil })
+	got, err := router.Dispatch(frame("ping"))
+	if err != nil || got != "new" {
+		t.Fatalf("got=%v err=%v", got, err)
+	}
+}
+
+func assertPanic(t *testing.T, fn func()) {
+	t.Helper()
+	defer func() {
+		if recover() == nil {
+			t.Fatal("expected panic")
+		}
+	}()
+	fn()
+}
+
 func frame(method string) *Context {
 	return &Context{Context: context.Background(), in: inbound{Type: method}}
 }

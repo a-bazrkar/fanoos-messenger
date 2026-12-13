@@ -17,6 +17,30 @@ import (
 	gorillaws "github.com/gorilla/websocket"
 )
 
+func TestFrameRateClosesConnection(t *testing.T) {
+	cfg := websocket.DefaultConfig()
+	cfg.FrameRate = 0.01
+	cfg.FrameBurst = 1
+	httpSrv, _, _ := startServer(t, cfg, nil)
+	conn := dial(t, httpSrv.URL, "")
+	writeFrame(t, conn, `{"type":"ping","id":"1"}`)
+	if readFrame(t, conn)["type"] != "ping" {
+		t.Fatal("first frame was limited")
+	}
+	writeFrame(t, conn, `{"type":"ping","id":"2"}`)
+	_ = conn.SetReadDeadline(time.Now().Add(time.Second))
+	_, data, err := conn.ReadMessage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "rate_limit.exceeded") {
+		t.Fatalf("limited frame = %s", data)
+	}
+	if code := readClose(t, conn); code == 0 {
+		t.Fatal("frame limit left the socket open")
+	}
+}
+
 func TestBadFramesStayOpen(t *testing.T) {
 	httpSrv, _, _ := startServer(t, websocket.DefaultConfig(), nil)
 	conn := dial(t, httpSrv.URL, "")

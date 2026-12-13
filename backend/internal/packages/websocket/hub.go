@@ -3,7 +3,6 @@ package websocket
 import (
 	"context"
 	"sync"
-	"time"
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/logger"
@@ -19,6 +18,7 @@ type Hub struct {
 	mu        sync.RWMutex
 	conns     map[UserID]map[string]*Conn
 	connCount int
+	live      sync.WaitGroup
 	closed    bool
 }
 
@@ -44,20 +44,18 @@ func NewHub(cfg Config, log logger.Logger, keys Keys) (*Hub, error) {
 
 // Add inserts c. It fails when the hub is closed, the user is zero, or a connection cap is reached.
 func (h *Hub) Add(c *Conn) error {
-	if h == nil || c == nil || c.id == "" {
-		return errcore.New(context.TODO(), h.keysOrEmpty().InvalidMessage)
-	}
-	if c.userID == 0 {
+	if h == nil || c == nil || c.id == "" || c.userID == 0 {
 		return errcore.New(context.TODO(), h.keysOrEmpty().InvalidMessage)
 	}
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	if err := h.rejectLocked(c.userID); err != nil {
+		h.mu.Unlock()
 		return err
 	}
 	set := h.conns[c.userID]
 	if set != nil {
 		if _, exists := set[c.id]; exists {
+			h.mu.Unlock()
 			return errcore.New(c.context(), h.keys.Unavailable)
 		}
 	} else {
@@ -66,13 +64,33 @@ func (h *Hub) Add(c *Conn) error {
 	}
 	set[c.id] = c
 	h.connCount++
+	id := c.id
+	userID := c.userID
+	platform := c.platform
+	log := h.log
+	h.mu.Unlock()
 	metrics.WSConnectionOpened()
-	h.log.WithLevel(logger.Info).
-		Str("connection_id", c.id).
-		Int64("user_id", c.userID.Int64()).
-		Str("platform", c.platform).
+	log.WithLevel(logger.Info).
+		Str("connection_id", id).
+		Int64("user_id", userID.Int64()).
+		Str("platform", platform).
 		Msg("websocket connected")
 	return nil
+}
+
+// track counts one connection that the server will either start or release.
+// A closed hub does not increment.
+func (h *Hub) track() bool {
+	if h == nil {
+		return false
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.closed {
+		return false
+	}
+	h.live.Add(1)
+	return true
 }
 
 func (h *Hub) admit(userID UserID) error {
@@ -102,13 +120,14 @@ func (h *Hub) remove(c *Conn) {
 		return
 	}
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	set := h.conns[c.userID]
 	if set == nil {
+		h.mu.Unlock()
 		return
 	}
 	current, ok := set[c.id]
 	if !ok || current != c {
+		h.mu.Unlock()
 		return
 	}
 	delete(set, c.id)
@@ -116,10 +135,14 @@ func (h *Hub) remove(c *Conn) {
 		delete(h.conns, c.userID)
 	}
 	h.connCount--
+	id := c.id
+	userID := c.userID
+	log := h.log
+	h.mu.Unlock()
 	metrics.WSConnectionClosed()
-	h.log.WithLevel(logger.Info).
-		Str("connection_id", c.id).
-		Int64("user_id", c.userID.Int64()).
+	log.WithLevel(logger.Info).
+		Str("connection_id", id).
+		Int64("user_id", userID.Int64()).
 		Msg("websocket disconnected")
 }
 
@@ -137,14 +160,14 @@ func (h *Hub) PublishUsers(userIDs []UserID, ev Event) {
 		return
 	}
 	h.mu.RLock()
-	seen := map[string]struct{}{}
+	seen := map[UserID]struct{}{}
 	targets := make([]*Conn, 0)
 	for _, userID := range userIDs {
-		for id, c := range h.conns[userID] {
-			if _, ok := seen[id]; ok {
-				continue
-			}
-			seen[id] = struct{}{}
+		if _, ok := seen[userID]; ok {
+			continue
+		}
+		seen[userID] = struct{}{}
+		for _, c := range h.conns[userID] {
 			targets = append(targets, c)
 		}
 	}
@@ -167,6 +190,7 @@ func (h *Hub) publish(targets []*Conn, ev Event) {
 		}
 		if !c.isClosed() {
 			metrics.WSSendDropped()
+			c.force()
 		}
 	}
 }
@@ -177,9 +201,7 @@ func (h *Hub) Kick(userID UserID, connID string) bool {
 	if c == nil {
 		return false
 	}
-	if !c.trySend(outbound{normalClose: true}) {
-		c.force()
-	}
+	c.kick()
 	return true
 }
 
@@ -196,9 +218,7 @@ func (h *Hub) KickUser(userID UserID) int {
 	}
 	h.mu.RUnlock()
 	for _, c := range conns {
-		if !c.trySend(outbound{normalClose: true}) {
-			c.force()
-		}
+		c.kick()
 	}
 	return len(conns)
 }
@@ -263,18 +283,17 @@ func (h *Hub) Close(ctx context.Context) error {
 	for _, c := range conns {
 		c.shutdown()
 	}
-	ticker := time.NewTicker(10 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		if h.Len() == 0 {
-			return nil
-		}
-		select {
-		case <-ctx.Done():
-			h.forceAll()
-			return ctx.Err()
-		case <-ticker.C:
-		}
+	done := make(chan struct{})
+	go func() {
+		h.live.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		h.forceAll()
+		return ctx.Err()
 	}
 }
 

@@ -52,9 +52,13 @@ func (r *Router) Use(middlewares ...Middleware) *Router {
 
 // Handle registers method. A later registration replaces an earlier one.
 // Method middleware runs after the router's middleware.
+// An empty method or a nil handler panics.
 func (r *Router) Handle(method string, handler Handler, middlewares ...Middleware) {
-	if r == nil || method == "" || handler == nil {
+	if r == nil {
 		return
+	}
+	if method == "" || handler == nil {
+		panic("websocket: empty method or nil handler")
 	}
 	local := append([]Middleware(nil), middlewares...)
 	r.mu.Lock()

@@ -17,6 +17,8 @@ type Config struct {
 	InboundBuffer    int
 	MaxConnections   int
 	MaxConnsPerUser  int
+	FrameRate        float64
+	FrameBurst       int
 	AllowedOrigins   []string
 	HandshakeTimeout time.Duration
 }
@@ -30,6 +32,9 @@ func DefaultConfig() Config {
 		MaxMessageSize:   64 * 1024,
 		SendBuffer:       256,
 		InboundBuffer:    32,
+		MaxConnsPerUser:  10,
+		FrameRate:        50,
+		FrameBurst:       100,
 		HandshakeTimeout: 10 * time.Second,
 	}
 }
@@ -65,6 +70,12 @@ func (c Config) Validate() error {
 	}
 	if c.MaxConnsPerUser < 0 {
 		return fmt.Errorf("websocket: MaxConnsPerUser cannot be negative")
+	}
+	if c.FrameRate < 0 {
+		return fmt.Errorf("websocket: FrameRate cannot be negative")
+	}
+	if c.FrameBurst < 0 {
+		return fmt.Errorf("websocket: FrameBurst cannot be negative")
 	}
 	return nil
 }

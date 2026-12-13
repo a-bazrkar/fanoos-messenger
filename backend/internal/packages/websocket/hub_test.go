@@ -4,7 +4,6 @@ package websocket
 import (
 	"context"
 	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -57,18 +56,14 @@ func TestHubPublishUserAndDrop(t *testing.T) {
 	if metrics.DroppedSends() <= before {
 		t.Fatal("full buffer was not counted as a drop")
 	}
-	if hub.lookup(7, first.id) == nil {
-		t.Fatal("a dropped publish removed the connection")
+	if hub.lookup(7, first.id) != nil || hub.IsOnline(7) && hub.UserConnCount(7) != 1 {
+		t.Fatal("a dropped publish left the full connection registered")
 	}
-	if takePayload(t, first) == nil {
-		t.Fatal("the queued frame was lost")
-	}
-	hub.PublishUser(7, Event{Type: "typing.start", Data: map[string]int{"n": 2}})
-	if got := takePayload(t, first); !strings.Contains(string(got), "typing.start") {
-		t.Fatalf("connection was not usable after the drop: %s", got)
+	if !hub.IsOnline(8) {
+		t.Fatal("other user was removed")
 	}
 	if takePayload(t, second) == nil {
-		t.Fatal("second connection missed the post-drop publish")
+		t.Fatal("second connection missed the publish")
 	}
 }
 
@@ -354,6 +349,9 @@ func TestHubIsOnlineAfterClose(t *testing.T) {
 	first := newConn(nil, hub, "a", Identity{UserID: 7}, context.Background(), nil)
 	second := newConn(nil, hub, "b", Identity{UserID: 8}, context.Background(), nil)
 	for _, conn := range []*Conn{first, second} {
+		if !hub.track() {
+			t.Fatal("track")
+		}
 		if err := hub.Add(conn); err != nil {
 			t.Fatal(err)
 		}
@@ -450,6 +448,9 @@ func TestHubCloseDrains(t *testing.T) {
 		t.Fatal(err)
 	}
 	conn := newConn(nil, hub, "a", Identity{UserID: 1}, context.Background(), nil)
+	if !hub.track() {
+		t.Fatal("track")
+	}
 	if err := hub.Add(conn); err != nil {
 		t.Fatal(err)
 	}
@@ -475,6 +476,161 @@ func TestConfigRejectsPingPeriod(t *testing.T) {
 	if _, err := NewHub(cfg, logger.Nop(), testKeys()); err == nil {
 		t.Fatal("expected hub to reject the config")
 	}
+	cfg = DefaultConfig()
+	cfg.FrameRate = -1
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("expected negative frame rate to be rejected")
+	}
+	cfg = DefaultConfig()
+	cfg.FrameBurst = -1
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("expected negative frame burst to be rejected")
+	}
+}
+
+func TestAllowUnlimitedRate(t *testing.T) {
+	hub, err := NewHub(DefaultConfig(), logger.Nop(), testKeys())
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn := newConn(nil, hub, "a", Identity{UserID: 1}, context.Background(), nil)
+	limit := Limit{Rate: 0, Burst: 1}
+	if ok, wait := conn.Allow("k", limit); !ok || wait != 0 {
+		t.Fatalf("first unlimited = %v %d", ok, wait)
+	}
+	if ok, wait := conn.Allow("k", limit); !ok || wait != 0 {
+		t.Fatalf("second unlimited = %v %d", ok, wait)
+	}
+}
+
+func TestPublishUsersDedupesByUserID(t *testing.T) {
+	hub, err := NewHub(DefaultConfig(), logger.Nop(), testKeys())
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := newConn(nil, hub, "same", Identity{UserID: 1}, context.Background(), nil)
+	second := newConn(nil, hub, "same", Identity{UserID: 2}, context.Background(), nil)
+	if err := hub.Add(first); err != nil {
+		t.Fatal(err)
+	}
+	if err := hub.Add(second); err != nil {
+		t.Fatal(err)
+	}
+	hub.PublishUsers([]UserID{1, 2}, Event{Type: "typing.start"})
+	if takePayload(t, first) == nil || takePayload(t, second) == nil {
+		t.Fatal("shared conn id skipped a user")
+	}
+	hub.PublishUsers([]UserID{1, 1}, Event{Type: "typing.start"})
+	if takePayload(t, first) == nil {
+		t.Fatal("deduped user was not delivered")
+	}
+	if got := takePayload(t, first); got != nil {
+		t.Fatalf("duplicate user delivered twice: %s", got)
+	}
+}
+
+func TestDefaultMaxConnsPerUser(t *testing.T) {
+	if DefaultConfig().MaxConnsPerUser != 10 {
+		t.Fatalf("default = %d", DefaultConfig().MaxConnsPerUser)
+	}
+	hub, err := NewHub(DefaultConfig(), logger.Nop(), testKeys())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 10; i++ {
+		if err := hub.Add(newConn(nil, hub, strconv.Itoa(i), Identity{UserID: 1}, context.Background(), nil)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	err = hub.Add(newConn(nil, hub, "overflow", Identity{UserID: 1}, context.Background(), nil))
+	if classify.Classify(err).Key != errs.WebsocketConnectionLimitKey {
+		t.Fatalf("eleventh = %v", err)
+	}
+}
+
+func TestKickReasonAndUnwrittenForce(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.WriteWait = 20 * time.Millisecond
+	hub, err := NewHub(cfg, logger.Nop(), testKeys())
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn := newConn(nil, hub, "a", Identity{UserID: 7}, context.Background(), nil)
+	if err := hub.Add(conn); err != nil {
+		t.Fatal(err)
+	}
+	if !hub.Kick(7, "a") {
+		t.Fatal("kick failed")
+	}
+	select {
+	case frame := <-conn.send:
+		if !frame.normalClose || frame.closeReason != closeKicked || frame.closeReason == closeShutdown {
+			t.Fatalf("close = %+v", frame)
+		}
+	default:
+		t.Fatal("kick did not queue a close")
+	}
+	time.Sleep(80 * time.Millisecond)
+	if hub.Len() != 0 || hub.IsOnline(7) {
+		t.Fatalf("unwritten kick left len=%d online=%v", hub.Len(), hub.IsOnline(7))
+	}
+}
+
+func TestKickSkipsQueuedDispatch(t *testing.T) {
+	hub, err := NewHub(DefaultConfig(), logger.Nop(), testKeys())
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn := newConn(nil, hub, "a", Identity{UserID: 7}, context.Background(), nil)
+	if err := hub.Add(conn); err != nil {
+		t.Fatal(err)
+	}
+	handled := false
+	conn.router = NewRouter(testKeys())
+	conn.router.Handle("ping", func(*Context) (any, error) {
+		handled = true
+		return nil, nil
+	})
+	if !hub.Kick(7, "a") {
+		t.Fatal("kick failed")
+	}
+	conn.inbound <- inbound{Type: "ping", ID: "1"}
+	close(conn.inbound)
+	conn.dispatch()
+	if handled {
+		t.Fatal("kicked connection handled a frame")
+	}
+}
+
+func TestReplyDropForcesConn(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.SendBuffer = 1
+	cfg.WriteWait = 20 * time.Millisecond
+	hub, err := NewHub(cfg, logger.Nop(), testKeys())
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn := newConn(nil, hub, "a", Identity{UserID: 1}, context.Background(), nil)
+	if err := hub.Add(conn); err != nil {
+		t.Fatal(err)
+	}
+	if !conn.trySend(outbound{payload: []byte("full")}) {
+		t.Fatal("fill failed")
+	}
+	before := metrics.DroppedSends()
+	conn.reply(inbound{Type: "ping", ID: "1"}, map[string]bool{"ok": true}, nil)
+	if metrics.DroppedSends() <= before {
+		t.Fatal("reply drop was not counted")
+	}
+	if hub.lookup(1, "a") != nil {
+		t.Fatal("failed reply left the connection registered")
+	}
+}
+
+func TestNewConnForceDoesNotPanic(t *testing.T) {
+	conn := NewConn(testKeys(), 4)
+	conn.force()
+	conn.force()
 }
 
 func TestUserIDConverters(t *testing.T) {

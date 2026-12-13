@@ -73,5 +73,5 @@ func NewContext(ctx context.Context, conn *Conn, method, id string) *Context {
 
 // NewConn builds a connection stub with keys and user id (for tests and middleware).
 func NewConn(keys Keys, userID UserID) *Conn {
-	return &Conn{errKeys: keys, userID: userID}
+	return &Conn{errKeys: keys, userID: userID, done: make(chan struct{})}
 }

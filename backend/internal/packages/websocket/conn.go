@@ -50,6 +50,7 @@ type Conn struct {
 	done      chan struct{}
 	mu        sync.Mutex
 	closed    bool
+	kicked    bool
 	limiters  map[string]*rate.Limiter
 	startOnce sync.Once
 	exitOnce  sync.Once
@@ -90,9 +91,9 @@ func newConn(raw *gorillaws.Conn, hub *Hub, id string, identity Identity, parent
 		cfg:       cfg,
 		base:      ctx,
 		cancel:    cancel,
-		send:    make(chan outbound, cfg.SendBuffer),
-		inbound: make(chan inbound, cfg.InboundBuffer),
-		done:    make(chan struct{}),
+		send:      make(chan outbound, cfg.SendBuffer),
+		inbound:   make(chan inbound, cfg.InboundBuffer),
+		done:      make(chan struct{}),
 	}
 }
 
@@ -198,6 +199,37 @@ func (c *Conn) isClosed() bool {
 	return c.closed
 }
 
+func (c *Conn) isKicked() bool {
+	if c == nil {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.kicked
+}
+
+func (c *Conn) kick() {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	c.kicked = true
+	wait := c.cfg.WriteWait
+	c.mu.Unlock()
+	if wait <= 0 {
+		wait = time.Second
+	}
+	if !c.trySend(outbound{normalClose: true, closeReason: closeKicked}) {
+		c.force()
+		return
+	}
+	time.AfterFunc(wait, func() {
+		if !c.isClosed() {
+			c.force()
+		}
+	})
+}
+
 func (c *Conn) expired() bool {
 	if c == nil || c.expiresAt.IsZero() {
 		return false
@@ -273,14 +305,27 @@ func (c *Conn) start() {
 		if id, ok := errcore.RequestID(c.base); ok {
 			cc.RequestID = id
 		}
+		var pumps sync.WaitGroup
+		pumps.Add(3)
 		go func() {
+			defer pumps.Done()
 			defer c.closeRaw()
 			defer c.exit()
 			defer close(c.inbound)
 			recovery.Do(c.log, c.raw, cc, c.readLoop)
 		}()
-		go c.run(cc, c.writeLoop)
-		go c.run(cc, c.dispatch)
+		go func() {
+			defer pumps.Done()
+			c.run(cc, c.writeLoop)
+		}()
+		go func() {
+			defer pumps.Done()
+			c.run(cc, c.dispatch)
+		}()
+		go func() {
+			pumps.Wait()
+			c.hub.live.Done()
+		}()
 	})
 }
 
@@ -303,8 +348,6 @@ func (c *Conn) enqueueError(msg inbound, err error, wait bool) {
 	}
 	if !c.isClosed() {
 		metrics.WSSendDropped()
-	}
-	if frame.closeCode != 0 || frame.normalClose {
 		c.force()
 	}
 }

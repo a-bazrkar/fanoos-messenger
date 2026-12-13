@@ -20,6 +20,8 @@ type Authenticator func(*http.Request) (Identity, error)
 
 // OnConnect runs after the connection is registered and before it reads frames.
 // A non-nil error closes that socket.
+// The write pump has not started, so a publish only fills the send buffer.
+// Do not call sendWait or push a large backlog from this hook.
 type OnConnect func(context.Context, *Conn) error
 
 // Server accepts WebSocket upgrades.
@@ -130,27 +132,49 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := newID()
 	if err != nil {
-		s.failRaw(raw, errcore.Wrap(ctx, errcore.InternalUnexpectedErrorKey, err))
+		s.failRaw(ctx, raw, errcore.Wrap(ctx, errcore.InternalUnexpectedErrorKey, err))
 		return
 	}
 	conn := newConn(raw, s.hub, id, identity, ctx, s.router)
+	if !s.hub.track() {
+		s.failConn(conn, errcore.New(ctx, s.hub.keys.Unavailable))
+		return
+	}
+	started := false
+	defer func() {
+		if !started {
+			conn.closeRaw()
+			conn.exit()
+			s.hub.live.Done()
+		}
+	}()
 	if err := s.hub.Add(conn); err != nil {
 		s.failConn(conn, err)
 		return
 	}
 	if s.onConnect != nil {
-		if err := s.onConnect(conn.context(), conn); err != nil {
+		connectCtx, cancel := context.WithTimeout(conn.context(), s.hub.cfg.HandshakeTimeout)
+		defer cancel()
+		if err := s.onConnect(connectCtx, conn); err != nil {
 			s.failConn(conn, err)
 			return
 		}
 	}
+	if conn.isClosed() {
+		return
+	}
+	started = true
 	conn.start()
 }
 
-func (s *Server) failRaw(raw *gorillaws.Conn, err error) {
+func (s *Server) failRaw(ctx context.Context, raw *gorillaws.Conn, err error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	class := classify.Classify(err)
-	classify.Log(s.log, class, context.Background(), classify.Scope{Transport: "websocket", Component: "websocket"})
+	classify.Log(s.log, class, ctx, classify.Scope{Transport: "websocket", Component: "websocket"})
 	if raw != nil {
+		_ = raw.SetWriteDeadline(time.Now().Add(s.hub.cfg.WriteWait))
 		_ = transport.Respond(raw, class)
 		_ = raw.Close()
 	}
@@ -164,6 +188,7 @@ func (s *Server) failConn(conn *Conn, err error) {
 	}
 	classify.Log(s.log, class, ctx, classify.Scope{Transport: "websocket", Component: "websocket"})
 	if conn != nil && conn.raw != nil {
+		_ = conn.raw.SetWriteDeadline(time.Now().Add(s.hub.cfg.WriteWait))
 		_ = transport.Respond(conn.raw, class)
 	}
 	if conn != nil {

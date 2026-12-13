@@ -24,6 +24,12 @@ func (c *Conn) readLoop() {
 			return
 		}
 		metrics.WSFrameReceived()
+		if !c.allowFrame() {
+			frame := c.errorOutbound(inbound{}, errcore.New(c.context(), keys.RateLimited))
+			frame.closeReason = closeFrameLimit
+			c.sendThenClose(frame)
+			return
+		}
 		if kind != gorillaws.TextMessage {
 			c.enqueueError(inbound{}, errcore.New(c.context(), keys.InvalidMessage), false)
 			continue
@@ -91,14 +97,54 @@ func (c *Conn) writeFrame(frame outbound) error {
 		return transport.WriteClose(c.raw, frame.closeCode, frame.closeReason)
 	}
 	if frame.normalClose {
-		payload := gorillaws.FormatCloseMessage(gorillaws.CloseNormalClosure, closeShutdown)
+		reason := frame.closeReason
+		if reason == "" {
+			reason = closeShutdown
+		}
+		payload := gorillaws.FormatCloseMessage(gorillaws.CloseNormalClosure, reason)
 		return c.raw.WriteControl(gorillaws.CloseMessage, payload, time.Now().Add(c.cfg.WriteWait))
 	}
 	return nil
 }
 
+func (c *Conn) allowFrame() bool {
+	if c == nil || c.cfg.FrameRate <= 0 {
+		return true
+	}
+	ok, _ := c.Allow("frame", Limit{Rate: c.cfg.FrameRate, Burst: c.cfg.FrameBurst})
+	return ok
+}
+
+func (c *Conn) sendThenClose(frame outbound) {
+	if c == nil {
+		return
+	}
+	frame.normalClose = true
+	if frame.closeReason == "" {
+		frame.closeReason = closeFrameLimit
+	}
+	if !c.trySend(frame) {
+		c.force()
+		return
+	}
+	wait := c.cfg.WriteWait
+	if wait <= 0 {
+		wait = time.Second
+	}
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case <-c.done:
+	case <-timer.C:
+		c.force()
+	}
+}
+
 func (c *Conn) dispatch() {
 	for msg := range c.inbound {
+		if c.isKicked() || c.isClosed() {
+			continue
+		}
 		c.handle(msg)
 	}
 }
@@ -133,5 +179,6 @@ func (c *Conn) reply(msg inbound, result any, err error) {
 	}
 	if !c.sendWait(outbound{payload: payload}) && !c.isClosed() {
 		metrics.WSSendDropped()
+		c.force()
 	}
 }
