@@ -16,9 +16,9 @@ type Hub struct {
 	log       logger.Logger
 	keys      Keys
 	mu        sync.RWMutex
+	live      sync.WaitGroup
 	conns     map[UserID]map[string]*Conn
 	connCount int
-	live      sync.WaitGroup
 	closed    bool
 }
 

@@ -23,8 +23,11 @@ cfg := websocket.DefaultConfig()
 cfg.AllowedOrigins = []string{"https://app.example"}
 // Default MaxConnsPerUser is 10. Set 0 for unlimited.
 // Default FrameRate is 50/s, FrameBurst 100.
-// config.Load does not set FrameRate or FrameBurst yet.
-// Until you set them in code, a server started from the env has no frame cap.
+// Prefer DefaultConfig() (or merge it) before NewHub.
+// config.Load copies env as-is and does not apply DefaultConfig().
+// Unset WEBSOCKET_* durations fail Validate / NewHub.
+// Unset WEBSOCKET_MAX_CONNS_PER_USER is 0 (unlimited), not 10.
+// FrameRate / FrameBurst are not in the env; leave them unset and the process has no frame cap.
 
 hub, err := websocket.NewHub(cfg, log, keys)
 if err != nil {
@@ -32,13 +35,14 @@ if err != nil {
 }
 
 authenticate := func(r *http.Request) (websocket.Identity, error) {
-    id, err := parseUser(r) // your code; returns int64
+    id, expiresAt, err := parseUser(r) // your code; returns int64 and token expiry
     if err != nil {
         return websocket.Identity{}, errcore.New(r.Context(), errs.AuthUnauthorizedKey)
     }
     return websocket.Identity{
-        UserID:   websocket.UserIDFromInt64(id),
-        Platform: r.URL.Query().Get("platform"),
+        UserID:    websocket.UserIDFromInt64(id),
+        Platform:  r.URL.Query().Get("platform"),
+        ExpiresAt: expiresAt, // zero means the socket never expires mid-session
     }, nil
 }
 
@@ -58,6 +62,8 @@ n := uid.Int64()
 ```
 
 Upgrade rejects: bad origin, user `0`, bad platform, expired token, or a full connection cap.
+
+An empty `Origin` header is allowed. Any other origin must match `AllowedOrigins` exactly. An empty `AllowedOrigins` list rejects browser clients that send `Origin`.
 
 `OnConnect` (optional) runs **before** the write pump, with timeout `HandshakeTimeout`. A publish there only fills the send buffer. Do not `sendWait` or dump a large backlog in that hook.
 
@@ -103,6 +109,8 @@ Reply (only because `id` was set):
 ```
 
 No `id` → handler still runs → **no** success frame. Built-in method: `ping` → `{"server_time": <unix>}`.
+
+A full inbound queue (dispatch slower than the client) sends `rate_limit.exceeded` for that frame and **leaves the socket open**.
 
 ---
 
@@ -196,7 +204,8 @@ return nil, errcore.New(c, errs.UserNotFoundKey)
 
 | Cause | What the client sees |
 |---|---|
-| Expired access token | `auth.token_expired`, close **4401** |
+| Already-expired token at upgrade | HTTP JSON `auth.token_expired`, socket **not** opened |
+| Token expires after connect | close **4401**, reason `Token has expired`, **no** error event (`CloseWithoutEvent`) |
 | Frame rate exceeded | `rate_limit.exceeded`, then close |
 | Full send buffer on publish/reply | drop metric, force close |
 | `Kick` / `KickUser` | normal close, reason `connection closed` |
@@ -205,7 +214,9 @@ return nil, errcore.New(c, errs.UserNotFoundKey)
 
 Default handler errors stay open (error event only), unless the definition calls `CloseSocket`.
 
-`DefaultConfig` frame cap: 50/s, burst 100. `FrameRate <= 0` → unlimited. Until `config.Load` wires those fields, set them in code for the process.
+Mid-session expiry needs a non-zero `Identity.ExpiresAt` from the authenticator. A zero expiry never closes the socket for age. An idle socket notices on the next ping (within `PingPeriod`, default 54s). The next inbound frame notices immediately.
+
+`DefaultConfig` frame cap: 50/s, burst 100. `FrameRate <= 0` → unlimited. Until you set those fields in code (they are not in `config.Load`), the process has no frame cap.
 
 ---
 
@@ -217,7 +228,7 @@ defer cancel()
 err := hub.Close(ctx)
 ```
 
-Stops new connections. Tells open sockets to leave. Waits until pumps finish. If `ctx` ends first → force remaining sockets → return `ctx.Err()`.
+Stops new connections. Tells open sockets to leave. Waits until pumps finish. If `ctx` ends first → force remaining sockets (cancel their contexts) → return `ctx.Err()`. A handler that ignores cancel can still be running after `Close` returns.
 
 ---
 
@@ -231,6 +242,8 @@ Stops new connections. Tells open sockets to leave. Waits until pumps finish. If
 - write wait 10s, pong 60s, ping 54s, handshake 10s
 
 Process env (`config.Load` → `Config.WebSocket`):
+
+`config.Load` copies these values as-is. It does **not** merge `DefaultConfig()`. Unset duration / size fields are zero and fail `NewHub`. Unset `WEBSOCKET_MAX_CONNECTIONS` / `WEBSOCKET_MAX_CONNS_PER_USER` mean unlimited.
 
 | Variable | Field |
 |---|---|

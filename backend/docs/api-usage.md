@@ -293,7 +293,7 @@ func Register(h *Handler, socket *websocket.Server, log logger.Logger) {
 }
 ```
 
-`Recovery` turns a panic in the handler into an error event and leaves the socket open. `RequireUser` rejects a connection whose user id is `0` with `auth.unauthorized`, and that definition closes the socket because it calls `CloseSocket`. `RateLimit` is a per-connection bucket. `Rate` is events per second. A non-positive rate does not limit. The handler still returns `rate_limit.exceeded` from the middleware. You do not check the bucket yourself.
+`Recovery` turns a panic in the handler into an error event and leaves the socket open. `RequireUser` rejects a connection whose user id is `0` with `auth.unauthorized`, and that definition closes the socket because it calls `CloseSocket`. A socket `RateLimit` is per connection, per `RateLimit` instance, and per method. A router limit and a method limit stay separate even when they use the same numbers. `Rate` is events per second. A non-positive rate does not limit. The handler still returns `rate_limit.exceeded` from the middleware. You do not check the bucket yourself.
 
 Gin uses the same wait on one route. Each `middleware.RateLimit` call owns its own buckets, keyed by client IP, so two routes do not share a rate. `Rate` is events per second. A non-positive rate does not limit. `Burst` below 1 is treated as 1. Rejection calls `transport.AbortWithError` with `rate_limit.exceeded` and `WithRetryAfter`, so the handler does not run and the body carries `retryable` and `retry_after_ms`. An IP is removed after it has been idle long enough for its bucket to refill, at least one second and at most one hour. A later request does the removal, and the next request from that IP starts a new bucket. The key is `c.ClientIP()`. With Gin's default trusted-proxy list, `X-Forwarded-For` or `X-Real-IP` is the key when the request carries one. Otherwise the key is the TCP peer address.
 
@@ -337,13 +337,14 @@ The upgrade is HTTP, before any method runs. The authenticator returns `websocke
 
 ```go
 func authenticate(r *http.Request) (websocket.Identity, error) {
-    userID, err := parseUser(r) // int64
+    userID, expiresAt, err := parseUser(r) // int64 and token expiry
     if err != nil {
         return websocket.Identity{}, errcore.New(r.Context(), errs.AuthUnauthorizedKey)
     }
     return websocket.Identity{
-        UserID:   websocket.UserIDFromInt64(userID),
-        Platform: r.URL.Query().Get("platform"),
+        UserID:    websocket.UserIDFromInt64(userID),
+        Platform:  r.URL.Query().Get("platform"),
+        ExpiresAt: expiresAt, // zero means the socket never expires mid-session
     }, nil
 }
 ```
@@ -358,7 +359,7 @@ socket, err := websocket.NewServer(hub, log, authenticate,
 http.Handle("/ws", socket)
 ```
 
-`cfg` comes from `websocket.DefaultConfig()`, then you set `AllowedOrigins`, `MaxConnections`, and `MaxConnsPerUser`. The package does not read the environment. `DefaultConfig` sets `MaxConnsPerUser` to 10. An explicit `0` means unlimited.
+Prefer `cfg` from `websocket.DefaultConfig()`, then set `AllowedOrigins`, `MaxConnections`, and `MaxConnsPerUser`. `DefaultConfig` sets `MaxConnsPerUser` to 10. An explicit `0` means unlimited. `config.Load` also fills `Config.WebSocket` from `WEBSOCKET_*` env vars as-is; it does not merge `DefaultConfig()`. Unset durations fail `NewHub`. Unset connection caps mean unlimited. `FrameRate` / `FrameBurst` are not in the env yet.
 
 ## 7. Storage inside a service
 

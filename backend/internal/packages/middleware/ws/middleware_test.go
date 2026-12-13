@@ -82,6 +82,25 @@ func TestRateLimitStacks(t *testing.T) {
 	}
 }
 
+func TestRateLimitIdenticalLayersStayIndependent(t *testing.T) {
+	limit := websocket.Limit{Rate: 5, Burst: 1}
+	router := websocket.NewRouter(testKeys())
+	router.Use(RateLimit(limit))
+	router.Handle("tick", func(*websocket.Context) (any, error) {
+		return "ok", nil
+	}, RateLimit(limit))
+	conn := websocket.NewConn(testKeys(), 0)
+	first := websocket.NewContext(context.Background(), conn, "tick", "1")
+	if _, err := router.Dispatch(first); err != nil {
+		t.Fatalf("first dispatch shared one bucket across identical limits: %v", err)
+	}
+	second := websocket.NewContext(context.Background(), conn, "tick", "2")
+	_, err := router.Dispatch(second)
+	if !errors.Is(err, errcore.New(nil, errs.RateLimitExceededKey)) {
+		t.Fatalf("second dispatch = %v", err)
+	}
+}
+
 func TestRequireUser(t *testing.T) {
 	router := websocket.NewRouter(testKeys())
 	router.Use(RequireUser)

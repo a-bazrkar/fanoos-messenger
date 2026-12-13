@@ -623,23 +623,26 @@ func Respond(conn *websocket.Conn, class classify.Classification) error {
     if conn == nil {
         return stderrors.New("transport: nil connection")
     }
+
+    // Prepare and mask once, then branch on socket policy.
+    class = maskInternal(prepare(class))
     switch class.Socket {
     case errcore.CloseWithoutEvent:
-        decision, _ := CloseDecision(class)
+        decision, _ := closeDecision(class)
         return WriteClose(conn, decision.Code, decision.Reason)
     case errcore.CloseWithEvent:
-        if err := WriteEvent(conn, class); err != nil {
+        if err := conn.WriteJSON(Event{Type: EventTypeError, Error: publicReady(class)}); err != nil {
             return err
         }
-        decision, _ := CloseDecision(class)
+        decision, _ := closeDecision(class)
         return WriteClose(conn, decision.Code, decision.Reason)
     default:
-        return WriteEvent(conn, class)
+        return conn.WriteJSON(Event{Type: EventTypeError, Error: publicReady(class)})
     }
 }
 ```
 
-`WriteEvent` returns a write error and does not write again. `CloseConn` sends a close frame when the policy closes. `WriteControl` is safe while another goroutine writes data frames. A policy that keeps the socket open returns an error and writes nothing.
+`WriteEvent` prepares and masks, then writes one error event through a `JSONWriter`. It returns a write error and does not write again. `Respond` uses `WriteJSON` on the connection after its own prepare/mask step. `CloseConn` sends a close frame when the policy closes. `WriteControl` is safe while another goroutine writes data frames. A policy that keeps the socket open returns an error and writes nothing.
 
 `WriteClose` requires a code in `4000`–`4999`. The reason is truncated to 123 bytes on a UTF-8 boundary. An empty reason becomes `Fallback().Message`.
 
@@ -999,7 +1002,7 @@ A recovered panic on a socket uses `WriteClose(conn, transport.CloseCodePanic, c
 4. A nil connection stops there.
 5. Otherwise `WriteClose` sends code `4000` and the registry message. A close error is logged separately when `log` is non-nil. The caller may close the socket after `Do` returns. The close frame is sent first.
 
-Handler panics inside the websocket router use `websocket.Recovery`, which classifies `internal.panic_recovered`, logs it, and returns the error to the connection. That path sends an error event and keeps the socket open, because the panic definition keeps the default open-socket policy unless the catalog calls `CloseSocket`. It is separate from `recovery.Do`, which closes the socket when a pump goroutine panics.
+Handler panics inside the websocket router use `middleware/ws.Recovery`, which classifies `internal.panic_recovered`, logs it, and returns the error to the connection. That path sends an error event and keeps the socket open, because the panic definition keeps the default open-socket policy unless the catalog calls `CloseSocket`. It is separate from `recovery.Do`, which closes the socket when a pump goroutine panics.
 
 ### 8. One failure, two views
 
