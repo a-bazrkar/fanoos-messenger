@@ -1,4 +1,4 @@
-package rest
+package handler
 
 import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/validation"

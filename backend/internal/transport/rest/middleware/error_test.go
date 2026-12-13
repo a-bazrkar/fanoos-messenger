@@ -1,5 +1,5 @@
 //nolint:all // test file
-package httpmw
+package middleware
 
 import (
 	stderrors "errors"

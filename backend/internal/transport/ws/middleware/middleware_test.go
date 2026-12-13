@@ -1,5 +1,5 @@
 //nolint:all // test file
-package wsmw
+package middleware
 
 import (
 	"context"

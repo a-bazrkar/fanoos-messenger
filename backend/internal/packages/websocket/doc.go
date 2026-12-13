@@ -19,7 +19,7 @@
 //	})
 //
 // Panic and logging:
-//   - middleware/ws Recovery: handler panic → error event, socket stays open, logged once via MarkLogged.
+//   - transport/ws/middleware Recovery: handler panic → error event, socket stays open, logged once via MarkLogged.
 //   - Pump recovery.Do: panic in read/write/dispatch → close with CloseCodePanic.
 //   - enqueueError skips classify.Log when the error is already wrapped via MarkLogged.
 //

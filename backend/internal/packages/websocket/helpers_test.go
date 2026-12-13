@@ -17,8 +17,8 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/errs"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/logger"
-	mwws "github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/middleware/ws"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/websocket"
+	mwws "github.com/a-bazrkar/fanoos-messenger/backend/internal/transport/ws/middleware"
 	gorillaws "github.com/gorilla/websocket"
 )
 

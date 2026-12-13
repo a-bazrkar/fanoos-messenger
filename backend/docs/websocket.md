@@ -87,9 +87,9 @@ Client asks for a reply → include `"id"`.
 ```
 
 ```go
-import mwws "github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/middleware/ws"
+import mwws "github.com/a-bazrkar/fanoos-messenger/backend/internal/transport/ws/middleware"
 
-srv.Router().Use(mwws.Recovery(log), mwws.Access(log), mwws.RequireUser)
+srv.Router().Use(mwws.Access(log), mwws.Recovery(log))
 
 srv.Router().Handle("user.get", func(c *websocket.Context) (any, error) {
     var body struct {

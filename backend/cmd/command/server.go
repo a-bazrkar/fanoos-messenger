@@ -11,7 +11,6 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/hashid"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/logger"
-	mwhttp "github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/middleware/http"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/token"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/validation"
@@ -19,6 +18,8 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/rules"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/service"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/transport/rest"
+	resthandler "github.com/a-bazrkar/fanoos-messenger/backend/internal/transport/rest/handler"
+	mwhttp "github.com/a-bazrkar/fanoos-messenger/backend/internal/transport/rest/middleware"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/transport/ws"
 	"github.com/spf13/cobra"
 )
@@ -113,7 +114,7 @@ func (cmd *Server) main(ctx context.Context, cfg *config.Config) error {
 	})
 
 	// create HTTP and WebSocket handlers
-	httpHandler := rest.NewHandler(validator, svc)
+	httpHandler := resthandler.NewHandler(validator, svc)
 	socketHandler := ws.NewHandler(validator, svc)
 
 	// load error catalogs and set debug mode for error handling

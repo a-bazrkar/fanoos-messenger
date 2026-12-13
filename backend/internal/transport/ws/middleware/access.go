@@ -1,4 +1,4 @@
-package wsmw
+package middleware
 
 import (
 	"time"

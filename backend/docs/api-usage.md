@@ -24,16 +24,16 @@ errcore.MustRegisterCategories(errs.Categories()...)
 errcore.MustLoad(errs.Catalogs()...)
 errcore.SetDebug(cfg.Debug)
 
-srv := rest.New(log)
+srv, err := rest.New(log, cfg.HTTP.TrustedProxies)
 srv.Use(
-    recovery.Gin(log),
     middleware.RequestID(),
     middleware.Access(log),
+    middleware.Recovery(log),
     middleware.Errors(log),
 )
 ```
 
-`RequestID` stores the request id, method, and path on the request context. Pass that context into the service so the log line can carry them. `Errors` is what turns a Gin error into the client JSON. `recovery.Gin` does the same for a panic.
+HTTP middleware lives in `transport/rest/middleware`. `RequestID` stores the request id, method, and path on the request context. Pass that context into the service so the log line can carry them. `Errors` is what turns a Gin error into the client JSON. `Recovery` does the same for a panic.
 
 ## 2. Write one definition
 
@@ -220,7 +220,7 @@ if err != nil {
 
 That puts the driver text, or the whole `key: message: cause` string, in the body, and it picks a status the definition already owns. Gin's own `c.AbortWithError(status, err)` is also the wrong call. It commits the status with an empty body. `middleware.Errors` then sees a written response and leaves it, so the client never gets the registry JSON.
 
-A handler in this server is a method on `rest.Handler`. It uses `h.validator` and `h.service`. On success it writes the resource with `c.JSON`. On failure it attaches the service error and returns. The middleware writes the body.
+A handler in this server is a method on `handler.Handler` in `transport/rest/handler`. It uses `h.validator` and `h.service`. On success it writes the resource with `c.JSON`. On failure it attaches the service error and returns. The middleware writes the body.
 
 `middleware.Errors` is already mounted. After the handler returns it takes the last Gin error, if the body is still unwritten, and calls `transport.AbortWithError`. That classifies, logs once, and writes:
 
@@ -275,16 +275,15 @@ func (s *Server) SetupRoutes(h *Handler) {
 
 A method returns a value or an error. The connection loop classifies the error, logs it, and writes the frame. You do not call `transport.Respond` from a handler. Frames, presence, kick, and shutdown: [websocket.md](websocket.md).
 
-`ws.Register` mounts methods on the `*websocket.Server` from `websocket.NewServer`. Middleware lives in `middleware/ws`:
+`ws.Register` mounts methods on the `*websocket.Server` from `websocket.NewServer`. Middleware lives in `transport/ws/middleware`:
 
 ```go
-import mwws "github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/middleware/ws"
+import mwws "github.com/a-bazrkar/fanoos-messenger/backend/internal/transport/ws/middleware"
 
 func Register(h *Handler, socket *websocket.Server, log logger.Logger) {
     socket.Router().Use(
-        mwws.Recovery(log),
         mwws.Access(log),
-        mwws.RequireUser,
+        mwws.Recovery(log),
     )
     socket.Router().Handle("user.get", h.GetUser)
     socket.Router().Handle("message.send", h.Send,
@@ -293,7 +292,7 @@ func Register(h *Handler, socket *websocket.Server, log logger.Logger) {
 }
 ```
 
-`Recovery` turns a panic in the handler into an error event and leaves the socket open. `RequireUser` rejects a connection whose user id is `0` with `auth.unauthorized`, and that definition closes the socket because it calls `CloseSocket`. A socket `RateLimit` is per connection, per `RateLimit` instance, and per method. A router limit and a method limit stay separate even when they use the same numbers. `Rate` is events per second. A non-positive rate does not limit. The handler still returns `rate_limit.exceeded` from the middleware. You do not check the bucket yourself.
+`Recovery` turns a panic in the handler into an error event and leaves the socket open. A socket `RateLimit` is per connection, per `RateLimit` instance, and per method. A router limit and a method limit stay separate even when they use the same numbers. `Rate` is events per second. A non-positive rate does not limit. The handler still returns `rate_limit.exceeded` from the middleware. You do not check the bucket yourself.
 
 Gin uses the same wait on one route. Each `middleware.RateLimit` call owns its own buckets, keyed by client IP, so two routes do not share a rate. `Rate` is events per second. A non-positive rate does not limit. `Burst` below 1 is treated as 1. Rejection calls `transport.AbortWithError` with `rate_limit.exceeded` and `WithRetryAfter`, so the handler does not run and the body carries `retryable` and `retry_after_ms`. An IP is removed after it has been idle long enough for its bucket to refill, at least one second and at most one hour. A later request does the removal, and the next request from that IP starts a new bucket. The key is `c.ClientIP()`. With Gin's default trusted-proxy list, `X-Forwarded-For` or `X-Real-IP` is the key when the request carries one. Otherwise the key is the TCP peer address.
 

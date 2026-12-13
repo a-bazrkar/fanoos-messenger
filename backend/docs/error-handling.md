@@ -1002,7 +1002,7 @@ A recovered panic on a socket uses `WriteClose(conn, transport.CloseCodePanic, c
 4. A nil connection stops there.
 5. Otherwise `WriteClose` sends code `4000` and the registry message. A close error is logged separately when `log` is non-nil. The caller may close the socket after `Do` returns. The close frame is sent first.
 
-Handler panics inside the websocket router use `middleware/ws.Recovery`, which classifies `internal.panic_recovered`, logs it, and returns the error to the connection. That path sends an error event and keeps the socket open, because the panic definition keeps the default open-socket policy unless the catalog calls `CloseSocket`. It is separate from `recovery.Do`, which closes the socket when a pump goroutine panics.
+Handler panics inside the websocket router use `transport/ws/middleware.Recovery`, which classifies `internal.panic_recovered`, logs it, and returns the error to the connection. That path sends an error event and keeps the socket open, because the panic definition keeps the default open-socket policy unless the catalog calls `CloseSocket`. It is separate from `recovery.Do`, which closes the socket when a pump goroutine panics.
 
 ### 8. One failure, two views
 
