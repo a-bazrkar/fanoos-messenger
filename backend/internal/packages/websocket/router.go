@@ -1,7 +1,6 @@
 package websocket
 
 import (
-	"context"
 	"sync"
 	"time"
 
@@ -38,9 +37,6 @@ func NewRouter(keys Keys) *Router {
 
 // Use appends middleware for every handler and rebuilds existing chains.
 func (r *Router) Use(middlewares ...Middleware) *Router {
-	if r == nil {
-		return nil
-	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.global = append(r.global, middlewares...)
@@ -54,9 +50,6 @@ func (r *Router) Use(middlewares ...Middleware) *Router {
 // Method middleware runs after the router's middleware.
 // An empty method or a nil handler panics.
 func (r *Router) Handle(method string, handler Handler, middlewares ...Middleware) {
-	if r == nil {
-		return
-	}
 	if method == "" || handler == nil {
 		panic("websocket: empty method or nil handler")
 	}
@@ -82,13 +75,6 @@ func (r *Router) Group(middlewares ...Middleware) *Group {
 // An unregistered type returns websocket.method_not_found.
 // Handler latency is labeled with the registered type, or unknown.
 func (r *Router) Dispatch(c *Context) (any, error) {
-	if r == nil || c == nil {
-		keys := Keys{}
-		if r != nil {
-			keys = r.keys
-		}
-		return nil, errcore.New(context.TODO(), keys.InvalidMessage)
-	}
 	start := time.Now()
 	handler, label := r.lookup(c.Method())
 	defer func() {
@@ -101,34 +87,20 @@ func (r *Router) lookup(method string) (Handler, string) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	entry := r.handlers[method]
-	if entry == nil || entry.chain == nil {
+	if entry == nil {
 		return r.unknownMethod, "unknown"
 	}
 	return entry.chain, method
 }
 
 func (r *Router) unknownMethod(c *Context) (any, error) {
-	keys := r.keys
-	if c != nil {
-		if ck := c.keys(); ck.MethodNotFound != "" {
-			keys = ck
-		}
-	}
-	return nil, errcore.New(contextOf(c), keys.MethodNotFound)
+	return nil, errcore.New(c.Context, r.keys.MethodNotFound)
 }
 
 // Chain composes middlewares so the first one is the outermost.
 func Chain(middlewares ...Middleware) Middleware {
 	return func(final Handler) Handler {
-		if final == nil {
-			final = func(c *Context) (any, error) {
-				return nil, errcore.New(contextOf(c), c.keys().MethodNotFound)
-			}
-		}
 		for i := len(middlewares) - 1; i >= 0; i-- {
-			if middlewares[i] == nil {
-				continue
-			}
 			final = middlewares[i](final)
 		}
 		return final
@@ -150,9 +122,6 @@ type Group struct {
 
 // Use returns a new group. The receiver's middleware list is left as it was.
 func (g *Group) Use(middlewares ...Middleware) *Group {
-	if g == nil {
-		return nil
-	}
 	next := make([]Middleware, 0, len(g.middlewares)+len(middlewares))
 	next = append(next, g.middlewares...)
 	next = append(next, middlewares...)
@@ -161,9 +130,6 @@ func (g *Group) Use(middlewares ...Middleware) *Group {
 
 // Handle registers method on the group router.
 func (g *Group) Handle(method string, handler Handler, middlewares ...Middleware) {
-	if g == nil || g.router == nil {
-		return
-	}
 	all := make([]Middleware, 0, len(g.middlewares)+len(middlewares))
 	all = append(all, g.middlewares...)
 	all = append(all, middlewares...)

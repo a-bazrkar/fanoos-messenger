@@ -50,17 +50,7 @@ func (k Keys) Validate() error {
 	}
 }
 
-func (h *Hub) keysOrEmpty() Keys {
-	if h == nil {
-		return Keys{}
-	}
-	return h.keys
-}
-
 func (c *Conn) keys() Keys {
-	if c == nil {
-		return Keys{}
-	}
 	if c.hub != nil {
 		return c.hub.keys
 	}
@@ -68,9 +58,6 @@ func (c *Conn) keys() Keys {
 }
 
 func (c *Context) keys() Keys {
-	if c == nil {
-		return Keys{}
-	}
 	if c.Conn != nil {
 		return c.Conn.keys()
 	}

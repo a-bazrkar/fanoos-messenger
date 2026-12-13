@@ -17,26 +17,17 @@ type Context struct {
 
 // Method returns the inbound type, such as ping.
 func (c *Context) Method() string {
-	if c == nil {
-		return ""
-	}
 	return c.in.Type
 }
 
 // MessageID returns the client correlation id.
 // An empty id means the frame is a notification and a successful handler writes nothing.
 func (c *Context) MessageID() string {
-	if c == nil {
-		return ""
-	}
 	return c.in.ID
 }
 
 // Data returns the raw JSON data field.
 func (c *Context) Data() json.RawMessage {
-	if c == nil {
-		return nil
-	}
 	return c.in.Data
 }
 
@@ -44,8 +35,8 @@ func (c *Context) Data() json.RawMessage {
 // Missing data leaves dst unchanged.
 func (c *Context) Bind(dst any) error {
 	keys := c.keys()
-	if c == nil || dst == nil {
-		return errcore.New(contextOf(c), keys.InvalidInput)
+	if dst == nil {
+		return errcore.New(c.Context, keys.InvalidInput)
 	}
 	if len(c.in.Data) == 0 || string(c.in.Data) == "null" {
 		return nil
@@ -56,18 +47,8 @@ func (c *Context) Bind(dst any) error {
 	return nil
 }
 
-func contextOf(c *Context) context.Context {
-	if c == nil || c.Context == nil {
-		return context.Background()
-	}
-	return c.Context
-}
-
 // NewContext builds a handler context for method.
 func NewContext(ctx context.Context, conn *Conn, method, id string) *Context {
-	if ctx == nil {
-		ctx = context.Background()
-	}
 	return &Context{Context: ctx, Conn: conn, in: inbound{Type: method, ID: id}}
 }
 

@@ -58,41 +58,25 @@ type Conn struct {
 }
 
 func newConn(raw *gorillaws.Conn, hub *Hub, id string, identity Identity, parent context.Context, router *Router) *Conn {
-	if parent == nil {
-		parent = context.Background()
-	}
 	parent = context.WithoutCancel(parent)
 	parent = errcore.WithConnectionID(parent, id)
-	if identity.UserID != 0 {
-		parent = errcore.WithUserID(parent, identity.UserID.Int64())
-	}
+	parent = errcore.WithUserID(parent, identity.UserID.Int64())
 	ctx, cancel := context.WithCancel(parent)
-	log := logger.Nop()
-	cfg := DefaultConfig()
-	var keys Keys
-	if hub != nil {
-		log = hub.log
-		cfg = hub.cfg
-		keys = hub.keys
-	}
-	if log == nil {
-		log = logger.Nop()
-	}
 	return &Conn{
 		id:        id,
 		userID:    identity.UserID,
-		errKeys:   keys,
+		errKeys:   hub.keys,
 		platform:  identity.Platform,
 		expiresAt: identity.ExpiresAt,
 		raw:       raw,
 		hub:       hub,
 		router:    router,
-		log:       log,
-		cfg:       cfg,
+		log:       hub.log,
+		cfg:       hub.cfg,
 		base:      ctx,
 		cancel:    cancel,
-		send:      make(chan outbound, cfg.SendBuffer),
-		inbound:   make(chan inbound, cfg.InboundBuffer),
+		send:      make(chan outbound, hub.cfg.SendBuffer),
+		inbound:   make(chan inbound, hub.cfg.InboundBuffer),
 		done:      make(chan struct{}),
 	}
 }
@@ -107,48 +91,33 @@ func newID() (string, error) {
 
 // ID returns the connection id.
 func (c *Conn) ID() string {
-	if c == nil {
-		return ""
-	}
 	return c.id
 }
 
 // UserID returns the authenticated user. Zero means the connection has no user.
 func (c *Conn) UserID() UserID {
-	if c == nil {
-		return 0
-	}
 	return c.userID
 }
 
 // Platform returns the optional client platform captured at upgrade.
 func (c *Conn) Platform() string {
-	if c == nil {
-		return ""
-	}
 	return c.platform
 }
 
 // ExpiresAt returns the access-token expiry captured at upgrade.
 // The zero time means the server was not given an expiry.
 func (c *Conn) ExpiresAt() time.Time {
-	if c == nil {
-		return time.Time{}
-	}
 	return c.expiresAt
 }
 
 func (c *Conn) context() context.Context {
-	if c == nil || c.base == nil {
+	if c.base == nil {
 		return context.Background()
 	}
 	return c.base
 }
 
 func (c *Conn) trySend(frame outbound) bool {
-	if c == nil {
-		return false
-	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.closed {
@@ -163,9 +132,6 @@ func (c *Conn) trySend(frame outbound) bool {
 }
 
 func (c *Conn) sendWait(frame outbound) bool {
-	if c == nil {
-		return false
-	}
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
@@ -191,34 +157,22 @@ func (c *Conn) sendWait(frame outbound) bool {
 }
 
 func (c *Conn) isClosed() bool {
-	if c == nil {
-		return true
-	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.closed
 }
 
 func (c *Conn) isKicked() bool {
-	if c == nil {
-		return false
-	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.kicked
 }
 
 func (c *Conn) kick() {
-	if c == nil {
-		return
-	}
 	c.mu.Lock()
 	c.kicked = true
 	wait := c.cfg.WriteWait
 	c.mu.Unlock()
-	if wait <= 0 {
-		wait = time.Second
-	}
 	if !c.trySend(outbound{normalClose: true, closeReason: closeKicked}) {
 		c.force()
 		return
@@ -231,16 +185,13 @@ func (c *Conn) kick() {
 }
 
 func (c *Conn) expired() bool {
-	if c == nil || c.expiresAt.IsZero() {
+	if c.expiresAt.IsZero() {
 		return false
 	}
 	return !time.Now().Before(c.expiresAt)
 }
 
 func (c *Conn) stop() {
-	if c == nil {
-		return
-	}
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
@@ -256,9 +207,6 @@ func (c *Conn) stop() {
 }
 
 func (c *Conn) exit() {
-	if c == nil {
-		return
-	}
 	c.exitOnce.Do(func() {
 		if c.hub != nil {
 			c.hub.remove(c)
@@ -268,9 +216,6 @@ func (c *Conn) exit() {
 }
 
 func (c *Conn) closeRaw() {
-	if c == nil {
-		return
-	}
 	c.rawOnce.Do(func() {
 		if c.raw != nil {
 			_ = c.raw.Close()
@@ -294,9 +239,6 @@ func (c *Conn) shutdown() {
 }
 
 func (c *Conn) start() {
-	if c == nil || c.raw == nil {
-		return
-	}
 	c.startOnce.Do(func() {
 		cc := recovery.ConnContext{
 			ConnectionID: c.id,

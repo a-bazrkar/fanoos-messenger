@@ -40,9 +40,7 @@ type Option func(*Server)
 // WithOnConnect sets the hook invoked after a connection is registered.
 func WithOnConnect(fn OnConnect) Option {
 	return func(s *Server) {
-		if s != nil {
-			s.onConnect = fn
-		}
+		s.onConnect = fn
 	}
 }
 
@@ -81,25 +79,13 @@ func NewServer(hub *Hub, log logger.Logger, auth Authenticator, opts ...Option) 
 
 // Router returns the method router. Handlers added later share the default middleware.
 func (s *Server) Router() *Router {
-	if s == nil {
-		return nil
-	}
 	return s.router
 }
 
 // ServeHTTP authenticates the request and upgrades it.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if s == nil || s.hub == nil || s.auth == nil {
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
-		return
-	}
-	ctx := requestContext(r)
-	if r != nil {
-		ctx = errcore.WithMethod(ctx, r.Method)
-		if r.URL != nil {
-			ctx = errcore.WithPath(ctx, r.URL.Path)
-		}
-	}
+	ctx := errcore.WithMethod(r.Context(), r.Method)
+	ctx = errcore.WithPath(ctx, r.URL.Path)
 	if !allowOrigin(s.hub.cfg, r) {
 		writeHTTPError(s.log, w, r, errcore.New(ctx, s.hub.keys.Forbidden))
 		return
@@ -168,33 +154,21 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) failRaw(ctx context.Context, raw *gorillaws.Conn, err error) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
 	class := classify.Classify(err)
 	classify.Log(s.log, class, ctx, classify.Scope{Transport: "websocket", Component: "websocket"})
-	if raw != nil {
-		_ = raw.SetWriteDeadline(time.Now().Add(s.hub.cfg.WriteWait))
-		_ = transport.Respond(raw, class)
-		_ = raw.Close()
-	}
+	_ = raw.SetWriteDeadline(time.Now().Add(s.hub.cfg.WriteWait))
+	_ = transport.Respond(raw, class)
+	_ = raw.Close()
 }
 
 func (s *Server) failConn(conn *Conn, err error) {
 	class := classify.Classify(err)
-	ctx := context.Background()
-	if conn != nil {
-		ctx = conn.context()
-	}
+	ctx := conn.context()
 	classify.Log(s.log, class, ctx, classify.Scope{Transport: "websocket", Component: "websocket"})
-	if conn != nil && conn.raw != nil {
-		_ = conn.raw.SetWriteDeadline(time.Now().Add(s.hub.cfg.WriteWait))
-		_ = transport.Respond(conn.raw, class)
-	}
-	if conn != nil {
-		conn.closeRaw()
-		conn.exit()
-	}
+	_ = conn.raw.SetWriteDeadline(time.Now().Add(s.hub.cfg.WriteWait))
+	_ = transport.Respond(conn.raw, class)
+	conn.closeRaw()
+	conn.exit()
 }
 
 func ping(c *Context) (any, error) {
@@ -202,9 +176,6 @@ func ping(c *Context) (any, error) {
 }
 
 func allowOrigin(cfg Config, r *http.Request) bool {
-	if r == nil {
-		return false
-	}
 	origin := r.Header.Get("Origin")
 	if origin == "" {
 		return true
@@ -231,29 +202,15 @@ func validPlatform(platform string) bool {
 	return true
 }
 
-func requestContext(r *http.Request) context.Context {
-	if r == nil || r.Context() == nil {
-		return context.Background()
-	}
-	return r.Context()
-}
-
 func writeHTTPError(log logger.Logger, w http.ResponseWriter, r *http.Request, err error) {
-	if log == nil {
-		log = logger.Nop()
-	}
 	class := classify.Classify(err)
-	scope := classify.Scope{Transport: "http", Component: "websocket"}
-	if r != nil {
-		scope.Method = r.Method
-		if r.URL != nil {
-			scope.Path = r.URL.Path
-		}
+	scope := classify.Scope{
+		Transport: "http",
+		Component: "websocket",
+		Method:    r.Method,
+		Path:      r.URL.Path,
 	}
-	classify.Log(log, class, requestContext(r), scope)
-	if w == nil {
-		return
-	}
+	classify.Log(log, class, r.Context(), scope)
 	w.Header().Set("Content-Type", "application/json")
 	status := class.HTTPStatus
 	if status < 400 || status > 599 {

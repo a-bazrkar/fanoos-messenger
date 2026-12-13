@@ -120,9 +120,6 @@ func TestHubAddRejectsInvalid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := hub.Add(nil); classify.Classify(err).Key != errs.WebsocketInvalidMessageKey {
-		t.Fatalf("nil conn = %v", err)
-	}
 	if err := hub.Add(newConn(nil, hub, "", Identity{UserID: 1}, context.Background(), nil)); classify.Classify(err).Key != errs.WebsocketInvalidMessageKey {
 		t.Fatalf("empty id = %v", err)
 	}

@@ -15,9 +15,6 @@ type Limit struct {
 
 // Allow checks the per-connection rate limit bucket for key.
 func (c *Conn) Allow(key string, limit Limit) (bool, int) {
-	if c == nil {
-		return false, 0
-	}
 	if limit.Rate <= 0 {
 		return true, 0
 	}

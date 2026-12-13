@@ -108,29 +108,17 @@ func (c *Conn) writeFrame(frame outbound) error {
 }
 
 func (c *Conn) allowFrame() bool {
-	if c == nil || c.cfg.FrameRate <= 0 {
-		return true
-	}
 	ok, _ := c.Allow("frame", Limit{Rate: c.cfg.FrameRate, Burst: c.cfg.FrameBurst})
 	return ok
 }
 
 func (c *Conn) sendThenClose(frame outbound) {
-	if c == nil {
-		return
-	}
 	frame.normalClose = true
-	if frame.closeReason == "" {
-		frame.closeReason = closeFrameLimit
-	}
 	if !c.trySend(frame) {
 		c.force()
 		return
 	}
 	wait := c.cfg.WriteWait
-	if wait <= 0 {
-		wait = time.Second
-	}
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
 	select {
@@ -156,10 +144,6 @@ func (c *Conn) handle(msg inbound) {
 		return
 	}
 	ctx := &Context{Context: c.context(), Conn: c, in: msg}
-	if c.router == nil {
-		c.reply(msg, nil, errcore.New(c.context(), errcore.InternalUnexpectedErrorKey))
-		return
-	}
 	result, err := c.router.Dispatch(ctx)
 	c.reply(msg, result, err)
 }
