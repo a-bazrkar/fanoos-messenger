@@ -3,7 +3,10 @@ package database
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -18,6 +21,11 @@ func testConfig(path string) Config {
 	}
 }
 
+func tempDBPath(t *testing.T) string {
+	t.Helper()
+	return filepath.Join(t.TempDir(), "test.db")
+}
+
 func TestBuildDSN(t *testing.T) {
 	dsn := buildDSN(testConfig(MemoryPath))
 	for _, want := range []string{
@@ -25,6 +33,7 @@ func TestBuildDSN(t *testing.T) {
 		"_pragma=foreign_keys(1)",
 		"_pragma=busy_timeout(1000)",
 		"_pragma=journal_mode(WAL)",
+		"_txlock=immediate",
 	} {
 		if !strings.Contains(dsn, want) {
 			t.Fatalf("dsn missing %q: %s", want, dsn)
@@ -35,11 +44,14 @@ func TestBuildDSN(t *testing.T) {
 	if !strings.HasPrefix(fileDSN, "file:/tmp/love.db?") {
 		t.Fatalf("file dsn = %s", fileDSN)
 	}
+	if !strings.Contains(fileDSN, "_txlock=immediate") {
+		t.Fatalf("file dsn missing _txlock: %s", fileDSN)
+	}
 }
 
 func TestNewAndNestedTransactor(t *testing.T) {
 	ctx := context.Background()
-	db, tx, err := New(ctx, testConfig(MemoryPath))
+	db, tx, err := New(ctx, testConfig(tempDBPath(t)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,6 +98,62 @@ func TestNewAndNestedTransactor(t *testing.T) {
 	}
 }
 
+func TestImmediateTxLockSerializesReadThenWrite(t *testing.T) {
+	ctx := context.Background()
+	cfg := testConfig(tempDBPath(t))
+	cfg.MaxOpenConns = 8
+	cfg.MaxIdleConns = 8
+	cfg.BusyTimeout = 5 * time.Second
+	db, tx, err := New(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+
+	if err := db.GORM(ctx).Exec(`CREATE TABLE counters (id INTEGER PRIMARY KEY, n INTEGER NOT NULL)`).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.GORM(ctx).Exec(`INSERT INTO counters(id, n) VALUES (1, 0)`).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	const workers = 32
+	var (
+		wg      sync.WaitGroup
+		failN   atomic.Int64
+		lastErr atomic.Value
+	)
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			err := tx.Run(ctx, func(ctx context.Context) error {
+				var n int64
+				if err := db.GORM(ctx).Raw(`SELECT n FROM counters WHERE id = 1`).Scan(&n).Error; err != nil {
+					return err
+				}
+				return db.GORM(ctx).Exec(`UPDATE counters SET n = ? WHERE id = 1`, n+1).Error
+			})
+			if err != nil {
+				failN.Add(1)
+				lastErr.Store(err.Error())
+			}
+		}()
+	}
+	wg.Wait()
+	if n := failN.Load(); n != 0 {
+		t.Fatalf("%d workers failed; last error: %v", n, lastErr.Load())
+	}
+
+	var n int64
+	if err := db.GORM(ctx).Raw(`SELECT n FROM counters WHERE id = 1`).Scan(&n).Error; err != nil {
+		t.Fatal(err)
+	}
+	if n != workers {
+		t.Fatalf("n = %d want %d", n, workers)
+	}
+}
+
 func TestNewMigratorFSFailsClosed(t *testing.T) {
 	if _, err := NewMigratorFS(nil, fstest.MapFS{}); err == nil {
 		t.Fatal("nil db was accepted")
@@ -95,10 +163,24 @@ func TestNewMigratorFSFailsClosed(t *testing.T) {
 	}
 }
 
+func TestNewRequiresPath(t *testing.T) {
+	if _, _, err := New(context.Background(), testConfig("")); err == nil || !strings.Contains(err.Error(), "Path is required") {
+		t.Fatalf("empty path = %v", err)
+	}
+}
+
+func TestMemoryPathRequiresIdleConn(t *testing.T) {
+	cfg := testConfig(MemoryPath)
+	cfg.MaxIdleConns = 0
+	if _, _, err := New(context.Background(), cfg); err == nil || !strings.Contains(err.Error(), "MaxIdleConns") {
+		t.Fatalf("memory idle = %v", err)
+	}
+}
+
 func TestCancelledContextRejected(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, _, err := New(ctx, testConfig(MemoryPath)); err == nil {
+	if _, _, err := New(ctx, testConfig(tempDBPath(t))); err == nil {
 		t.Fatal("cancelled context was accepted")
 	}
 }

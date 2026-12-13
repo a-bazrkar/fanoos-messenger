@@ -61,9 +61,6 @@ func requestContext(ginCtx *gin.Context) context.Context {
 	if ginCtx == nil || ginCtx.Request == nil {
 		return context.Background()
 	}
-	if ginCtx.Request.Context() == nil {
-		return context.Background()
-	}
 	return ginCtx.Request.Context()
 }
 

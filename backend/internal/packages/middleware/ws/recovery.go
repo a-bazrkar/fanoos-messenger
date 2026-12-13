@@ -23,13 +23,13 @@ func Recovery(log logger.Logger) websocket.Middleware {
 				if value == nil {
 					return
 				}
-				err = errcore.Wrap(contextOf(c), errcore.InternalPanicRecoveredKey, panicErr(value))
+				err = errcore.Wrap(c.Context, errcore.InternalPanicRecoveredKey, panicErr(value))
 				class := classify.Classify(err)
 				class.Stack = string(debug.Stack())
-				classify.Log(log, class, contextOf(c), classify.Scope{
+				classify.Log(log, class, c.Context, classify.Scope{
 					Transport: "websocket",
 					Component: "websocket",
-					Method:    methodOf(c),
+					Method:    c.Method(),
 				})
 				result = nil
 				err = websocket.MarkLogged(err)

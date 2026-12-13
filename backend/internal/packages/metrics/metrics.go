@@ -70,9 +70,6 @@ func register() {
 // Mount registers collectors, records Gin requests, and serves GET /metrics.
 // Call it once, before application routes are registered.
 func Mount(engine *gin.Engine) {
-	if engine == nil {
-		return
-	}
 	register()
 	engine.Use(Gin())
 	engine.GET("/metrics", gin.WrapH(promhttp.Handler()))
@@ -100,9 +97,6 @@ func Gin() gin.HandlerFunc {
 
 // Instrument records GORM query counts and durations on db.
 func Instrument(db *gorm.DB) {
-	if db == nil {
-		return
-	}
 	register()
 	for _, op := range []struct {
 		callback string

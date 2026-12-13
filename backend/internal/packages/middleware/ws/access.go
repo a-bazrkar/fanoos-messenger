@@ -23,8 +23,8 @@ func Access(log logger.Logger) websocket.Middleware {
 				class := classify.Classify(err)
 				ev = ev.Int64("error_code", int64(class.Code)).Str("error_key", string(class.Key))
 			}
-			ev = ev.Str("type", methodOf(c)).Str("latency", time.Since(start).String())
-			if c != nil && c.Conn != nil {
+			ev = ev.Str("type", c.Method()).Str("latency", time.Since(start).String())
+			if c.Conn != nil {
 				ev = ev.Str("connection_id", c.Conn.ID()).Int64("user_id", c.Conn.UserID().Int64())
 			}
 			ev.Msg("websocket request")

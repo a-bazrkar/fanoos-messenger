@@ -2,6 +2,7 @@ package database
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -26,26 +27,25 @@ type Transactor struct {
 }
 
 // New opens one pool and returns two handles over it.
-// ctx cancels the startup ping. A cancelled ctx abandons the pool.
+// ctx cancels the startup ping.
 // The sqlite open call itself cannot be interrupted.
 func New(ctx context.Context, cfg Config) (*DB, *Transactor, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, nil, err
+	if cfg.Path == "" {
+		return nil, nil, errors.New("database: Path is required")
 	}
-
-	// Ensure the parent directory exists for on-disk databases.
-	if cfg.Path != "" && cfg.Path != MemoryPath {
-		dir := filepath.Dir(cfg.Path)
-		if dir != "." && dir != "" {
-			if err := os.MkdirAll(dir, DirMode); err != nil {
-				return nil, nil, fmt.Errorf("database: create directory: %w", err)
-			}
+	if cfg.Path == MemoryPath && cfg.MaxIdleConns < 1 {
+		return nil, nil, errors.New("database: MaxIdleConns must be at least 1 for MemoryPath")
+	}
+	if cfg.Path != MemoryPath {
+		if err := os.MkdirAll(filepath.Dir(cfg.Path), DirMode); err != nil {
+			return nil, nil, fmt.Errorf("database: create directory: %w", err)
 		}
 	}
 
 	// Open GORM over the shared SQLite pool.
 	gormDB, err := gorm.Open(sqlite.Open(buildDSN(cfg)), &gorm.Config{
 		SkipDefaultTransaction: true,
+		DisableAutomaticPing:   true,
 	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("database: open: %w", err)
@@ -70,9 +70,6 @@ func New(ctx context.Context, cfg Config) (*DB, *Transactor, error) {
 // EnableMetrics records query counts and durations for this pool.
 // Call it only when metrics are enabled.
 func (db *DB) EnableMetrics() {
-	if db == nil {
-		return
-	}
 	metrics.Instrument(db.base)
 }
 
@@ -107,12 +104,12 @@ func (t *Transactor) Run(ctx context.Context, fn func(ctx context.Context) error
 
 func txFromContext(ctx context.Context) (*gorm.DB, bool) {
 	tx, ok := ctx.Value(txKey{}).(*gorm.DB)
-	return tx, ok && tx != nil
+	return tx, ok
 }
 
 func buildDSN(cfg Config) string {
 	pragmas := fmt.Sprintf(
-		"_pragma=foreign_keys(1)&_pragma=busy_timeout(%d)&_pragma=journal_mode(WAL)", cfg.BusyTimeout.Milliseconds(),
+		"_pragma=foreign_keys(1)&_pragma=busy_timeout(%d)&_pragma=journal_mode(WAL)&_txlock=immediate", cfg.BusyTimeout.Milliseconds(),
 	)
 
 	if cfg.Path == MemoryPath {

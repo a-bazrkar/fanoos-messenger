@@ -39,7 +39,7 @@ func Recovery(log logger.Logger) gin.HandlerFunc {
 
 // requestContext returns the request context, or Background when the request has none.
 func requestContext(c *gin.Context) context.Context {
-	if c == nil || c.Request == nil || c.Request.Context() == nil {
+	if c == nil || c.Request == nil {
 		return context.Background()
 	}
 	return c.Request.Context()

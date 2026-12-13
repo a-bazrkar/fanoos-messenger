@@ -27,18 +27,12 @@ func New(log logger.Logger) *Server {
 
 // Use mounts Gin middleware. The first handler is the outermost.
 func (s *Server) Use(handlers ...gin.HandlerFunc) {
-	if s == nil || s.engine == nil {
-		return
-	}
 	s.engine.Use(handlers...)
 }
 
 // MountMetrics registers the Prometheus collectors, the Gin and route middleware, and GET /metrics.
 // Call it once, before SetupRoutes, and only when metrics are enabled.
 func (s *Server) MountMetrics() {
-	if s == nil {
-		return
-	}
 	metrics.Mount(s.engine)
 }
 
