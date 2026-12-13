@@ -1,6 +1,6 @@
 module github.com/a-bazrkar/fanoos-messenger/backend
 
-go 1.26.2
+go 1.27.4
 
 require (
 	github.com/gabriel-vasile/mimetype v1.4.13
