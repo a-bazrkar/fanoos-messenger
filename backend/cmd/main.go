@@ -15,7 +15,7 @@ import (
 
 func main() {
 	root := &cobra.Command{
-		Use:           "love",
+		Use:           "fanoos",
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
