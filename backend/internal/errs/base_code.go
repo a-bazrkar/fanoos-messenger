@@ -80,6 +80,12 @@ const (
 	ConversationAccessDeniedKey  errcore.Key  = "conversation.access_denied"
 )
 
+// Idempotency codes
+const (
+	IdempotencyKeyNotFoundCode errcore.Code = 10091
+	IdempotencyKeyNotFoundKey  errcore.Key  = "idempotency_key.not_found"
+)
+
 // Message codes
 const (
 	MessageNotFoundCode errcore.Code = 10071

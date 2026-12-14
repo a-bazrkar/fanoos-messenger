@@ -67,6 +67,7 @@ type ConversationCoreRepository interface {
 	GetByID(ctx context.Context, id ids.Conversation) (model.Conversation, error)
 	GetByIDs(ctx context.Context, ids []ids.Conversation) ([]model.Conversation, error)
 	GetSelf(ctx context.Context, createdBy ids.User) (model.Conversation, error)
+	GetByIdempotencyKey(ctx context.Context, createdBy ids.User, key string) (model.Conversation, error)
 	UpdateTimestamp(ctx context.Context, id ids.Conversation, updatedAt timer.Millis) (model.Conversation, error)
 	SoftDelete(ctx context.Context, id ids.Conversation, deletedAt, updatedAt timer.Millis) (model.Conversation, error)
 	Restore(ctx context.Context, id ids.Conversation, updatedAt timer.Millis) (model.Conversation, error)

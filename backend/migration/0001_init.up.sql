@@ -112,17 +112,20 @@ CREATE INDEX files_uploader_idx ON files (uploader_id, id);
 -- ---------------------------- CONVERSATIONS --------------------------------
 
 CREATE TABLE conversations (
-    id         INTEGER PRIMARY KEY AUTOINCREMENT,
-    type       TEXT NOT NULL CHECK (type IN ('self', 'direct', 'group')),
-    created_by INTEGER NOT NULL REFERENCES users(id),
-    created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL,
-    deleted_at INTEGER
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    type            TEXT NOT NULL CHECK (type IN ('self', 'direct', 'group')),
+    created_by      INTEGER NOT NULL REFERENCES users(id),
+    idempotency_key TEXT,
+    created_at      INTEGER NOT NULL,
+    updated_at      INTEGER NOT NULL,
+    deleted_at      INTEGER
 
 ) STRICT;
 
 CREATE UNIQUE INDEX conversations_self_uq
     ON conversations (created_by) WHERE type = 'self' AND deleted_at IS NULL;
+CREATE UNIQUE INDEX conversations_idempotency_uq
+    ON conversations (created_by, idempotency_key) WHERE idempotency_key IS NOT NULL AND deleted_at IS NULL;
 
 
 -- ---------------------------- DIRECT CONVERSATIONS ------------------------

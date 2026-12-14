@@ -191,8 +191,15 @@ func TestSchemaRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	group := &model.Conversation{Type: string(constant.ConversationTypeGroup), CreatedBy: user.ID, CreatedAt: now, UpdatedAt: now}
+	groupKey := "conv-idem-1"
+	group := &model.Conversation{
+		Type: string(constant.ConversationTypeGroup), CreatedBy: user.ID, IdempotencyKey: &groupKey,
+		CreatedAt: now, UpdatedAt: now,
+	}
 	if _, err := convos.Create(ctx, group); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := convos.GetByIdempotencyKey(ctx, user.ID, groupKey); err != nil {
 		t.Fatal(err)
 	}
 	name := "room"

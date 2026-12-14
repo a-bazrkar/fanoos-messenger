@@ -12,6 +12,7 @@ func Catalogs() []any {
 		Block{},
 		File{},
 		Conversation{},
+		Idempotency{},
 		Member{},
 		Message{},
 		Reaction{},

@@ -72,6 +72,22 @@ func (r *Conversation) GetSelf(ctx context.Context, createdBy ids.User) (model.C
 	return conversation, nil
 }
 
+// GetByIdempotencyKey loads the active conversation for a creator and idempotency key.
+func (r *Conversation) GetByIdempotencyKey(ctx context.Context, createdBy ids.User, key string) (model.Conversation, error) {
+	var conversation model.Conversation
+	err := r.db.GORM(ctx).
+		Where("created_by = ? AND idempotency_key = ? AND deleted_at IS NULL", createdBy, key).
+		First(&conversation).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return model.Conversation{}, errcore.New(ctx, errs.IdempotencyKeyNotFoundKey)
+		}
+		return model.Conversation{}, dbutil.ClassifyError(ctx, err)
+	}
+
+	return conversation, nil
+}
+
 // UpdateTimestamp updates a conversation's updated_at and returns the reloaded row.
 func (r *Conversation) UpdateTimestamp(ctx context.Context, id ids.Conversation, updatedAt timer.Millis) (model.Conversation, error) {
 	err := r.db.GORM(ctx).Model(&model.Conversation{}).Where("id = ?", id).Update("updated_at", updatedAt).Error

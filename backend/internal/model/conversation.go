@@ -6,12 +6,13 @@ import (
 )
 
 type Conversation struct {
-	ID        ids.Conversation
-	Type      string
-	CreatedBy ids.User
-	CreatedAt timer.Millis `gorm:"autoCreateTime:false"`
-	UpdatedAt timer.Millis `gorm:"autoUpdateTime:false"`
-	DeletedAt *timer.Millis
+	ID             ids.Conversation
+	Type           string
+	CreatedBy      ids.User
+	IdempotencyKey *string
+	CreatedAt      timer.Millis `gorm:"autoCreateTime:false"`
+	UpdatedAt      timer.Millis `gorm:"autoUpdateTime:false"`
+	DeletedAt      *timer.Millis
 
 	// relations
 	Creator *User               `gorm:"foreignKey:CreatedBy"`
