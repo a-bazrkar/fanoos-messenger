@@ -100,7 +100,7 @@ func (r *File) ListBySHA256(ctx context.Context, sha256 []byte) ([]model.File, e
 func (r *File) ListPending(ctx context.Context, limit int) ([]model.File, error) {
 	var files []model.File
 	err := r.db.GORM(ctx).
-		Where("status = ?", string(constant.FileStatusPending)).
+		Where("status = ?", constant.FileStatusPending).
 		Order("created_at, id").
 		Limit(limit).
 		Find(&files).Error
@@ -112,7 +112,7 @@ func (r *File) ListPending(ctx context.Context, limit int) ([]model.File, error)
 }
 
 // UpdateStatus updates a file's status and returns the reloaded row.
-func (r *File) UpdateStatus(ctx context.Context, id ids.File, status string, updatedAt timer.Millis) (model.File, error) {
+func (r *File) UpdateStatus(ctx context.Context, id ids.File, status constant.FileStatus, updatedAt timer.Millis) (model.File, error) {
 	err := r.db.GORM(ctx).Model(&model.File{}).Where("id = ?", id).Updates(map[string]any{
 		"status":     status,
 		"updated_at": updatedAt,

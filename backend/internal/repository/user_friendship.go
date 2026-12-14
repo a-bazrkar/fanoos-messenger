@@ -83,7 +83,7 @@ func (r *UserFriendship) Accept(ctx context.Context, requesterID, addresseeID id
 	err := r.db.GORM(ctx).Model(&model.UserFriendship{}).
 		Where("requester_id = ? AND addressee_id = ?", requesterID, addresseeID).
 		Updates(map[string]any{
-			"status":     string(constant.FriendStatusAccepted),
+			"status":     constant.FriendshipStatusAccepted,
 			"updated_at": updatedAt,
 		}).Error
 	if err != nil {

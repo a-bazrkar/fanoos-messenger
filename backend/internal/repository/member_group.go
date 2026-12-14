@@ -7,6 +7,7 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
 
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/constant"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/errs"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
@@ -64,7 +65,7 @@ func (r *MemberGroup) ListByMemberIDs(ctx context.Context, memberIDs []ids.Membe
 }
 
 // SetRole updates a group member's role and returns the reloaded row.
-func (r *MemberGroup) SetRole(ctx context.Context, memberID ids.Member, role string) (model.MemberGroup, error) {
+func (r *MemberGroup) SetRole(ctx context.Context, memberID ids.Member, role constant.MemberRole) (model.MemberGroup, error) {
 	err := r.db.GORM(ctx).Model(&model.MemberGroup{}).Where("member_id = ?", memberID).
 		Update("role", role).Error
 	if err != nil {
@@ -74,7 +75,7 @@ func (r *MemberGroup) SetRole(ctx context.Context, memberID ids.Member, role str
 }
 
 // SetNotification updates a group member's notification level and returns the reloaded row.
-func (r *MemberGroup) SetNotification(ctx context.Context, memberID ids.Member, level string) (model.MemberGroup, error) {
+func (r *MemberGroup) SetNotification(ctx context.Context, memberID ids.Member, level constant.NotificationLevel) (model.MemberGroup, error) {
 	err := r.db.GORM(ctx).Model(&model.MemberGroup{}).Where("member_id = ?", memberID).
 		Update("notification_level", level).Error
 	if err != nil {
@@ -94,7 +95,7 @@ func (r *MemberGroup) SetNotificationsMutedUntil(ctx context.Context, memberID i
 }
 
 // SetLeft updates leave timestamp/reason and returns the reloaded row.
-func (r *MemberGroup) SetLeft(ctx context.Context, memberID ids.Member, leftAt *timer.Millis, reason *string) (model.MemberGroup, error) {
+func (r *MemberGroup) SetLeft(ctx context.Context, memberID ids.Member, leftAt *timer.Millis, reason *constant.LeftReason) (model.MemberGroup, error) {
 	err := r.db.GORM(ctx).Model(&model.MemberGroup{}).Where("member_id = ?", memberID).
 		Updates(map[string]any{
 			"left_at":     leftAt,

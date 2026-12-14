@@ -1,19 +1,5 @@
 package constant
 
-import "time"
-
-const (
-	ReadHeaderTimeout = 10 * time.Second
-	ShutdownTimeout   = 5 * time.Second
-)
-
-const (
-	UsernameMinLength = 3
-	UsernameMaxLength = 32
-	EmojiMinLength    = 1
-	EmojiMaxLength    = 32
-)
-
 type UserStatus string
 
 const (
@@ -22,11 +8,11 @@ const (
 	UserStatusOffline UserStatus = "offline"
 )
 
-type FriendStatus string
+type FriendshipStatus string
 
 const (
-	FriendStatusPending  FriendStatus = "pending"
-	FriendStatusAccepted FriendStatus = "accepted"
+	FriendshipStatusPending  FriendshipStatus = "pending"
+	FriendshipStatusAccepted FriendshipStatus = "accepted"
 )
 
 type FileStatus string
@@ -68,12 +54,12 @@ const (
 	LeftReasonBanned LeftReason = "banned"
 )
 
-type ConversationGroupMembershipRequestStatus string
+type JoinRequestStatus string
 
 const (
-	ConversationGroupMembershipRequestStatusPending  ConversationGroupMembershipRequestStatus = "pending"
-	ConversationGroupMembershipRequestStatusApproved ConversationGroupMembershipRequestStatus = "approved"
-	ConversationGroupMembershipRequestStatusRejected ConversationGroupMembershipRequestStatus = "rejected"
+	ConversationGroupMembershipRequestStatusPending  JoinRequestStatus = "pending"
+	ConversationGroupMembershipRequestStatusApproved JoinRequestStatus = "approved"
+	ConversationGroupMembershipRequestStatusRejected JoinRequestStatus = "rejected"
 )
 
 type MessageKind string

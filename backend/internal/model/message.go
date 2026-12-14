@@ -1,6 +1,7 @@
 package model
 
 import (
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/constant"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
 )
@@ -10,7 +11,7 @@ type Message struct {
 	ConversationID ids.Conversation
 	SenderID       ids.User
 	IdempotencyKey *string
-	Kind           string
+	Kind           constant.MessageKind
 	CreatedAt      timer.Millis `gorm:"autoCreateTime:false"`
 	UpdatedAt      timer.Millis `gorm:"autoUpdateTime:false"`
 	DeletedAt      *timer.Millis

@@ -1,13 +1,14 @@
 package model
 
 import (
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/constant"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
 )
 
 type Conversation struct {
 	ID             ids.Conversation
-	Type           string
+	Type           constant.ConversationType
 	CreatedBy      ids.User
 	IdempotencyKey *string
 	CreatedAt      timer.Millis `gorm:"autoCreateTime:false"`
@@ -79,7 +80,7 @@ type ConversationGroupMembershipRequest struct {
 	ID                  ids.JoinRequest
 	ConversationGroupID ids.Conversation
 	UserID              ids.User
-	Status              string
+	Status              constant.JoinRequestStatus
 	CreatedAt           timer.Millis `gorm:"autoCreateTime:false"`
 	UpdatedAt           timer.Millis `gorm:"autoUpdateTime:false"`
 

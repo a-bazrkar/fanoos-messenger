@@ -44,7 +44,7 @@ func (r *ConversationGroupMembershipRequest) GetPending(ctx context.Context, gro
 	err := r.db.GORM(ctx).
 		Where(
 			"conversation_group_id = ? AND user_id = ? AND status = ?",
-			groupConversationID, userID, string(constant.ConversationGroupMembershipRequestStatusPending),
+			groupConversationID, userID, constant.ConversationGroupMembershipRequestStatusPending,
 		).
 		First(&request).Error
 	if err != nil {
@@ -58,7 +58,7 @@ func (r *ConversationGroupMembershipRequest) GetPending(ctx context.Context, gro
 func (r *ConversationGroupMembershipRequest) ListPendingByGroup(ctx context.Context, groupConversationID ids.Conversation) ([]model.ConversationGroupMembershipRequest, error) {
 	var requests []model.ConversationGroupMembershipRequest
 	err := r.db.GORM(ctx).
-		Where("conversation_group_id = ? AND status = ?", groupConversationID, string(constant.ConversationGroupMembershipRequestStatusPending)).
+		Where("conversation_group_id = ? AND status = ?", groupConversationID, constant.ConversationGroupMembershipRequestStatusPending).
 		Order("created_at, id").
 		Find(&requests).Error
 	if err != nil {
@@ -83,7 +83,7 @@ func (r *ConversationGroupMembershipRequest) ListByUser(ctx context.Context, use
 }
 
 // UpdateStatus updates status and returns the reloaded request.
-func (r *ConversationGroupMembershipRequest) UpdateStatus(ctx context.Context, id ids.JoinRequest, status string, updatedAt timer.Millis) (model.ConversationGroupMembershipRequest, error) {
+func (r *ConversationGroupMembershipRequest) UpdateStatus(ctx context.Context, id ids.JoinRequest, status constant.JoinRequestStatus, updatedAt timer.Millis) (model.ConversationGroupMembershipRequest, error) {
 	err := r.db.GORM(ctx).Model(&model.ConversationGroupMembershipRequest{}).Where("id = ?", id).Updates(map[string]any{
 		"status":     status,
 		"updated_at": updatedAt,

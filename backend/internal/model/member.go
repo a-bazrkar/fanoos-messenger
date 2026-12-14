@@ -1,6 +1,7 @@
 package model
 
 import (
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/constant"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
 )
@@ -42,12 +43,12 @@ func (MemberDirect) TableName() string {
 
 type MemberGroup struct {
 	MemberID                ids.Member `gorm:"primaryKey"`
-	Role                    string
-	NotificationLevel       string
+	Role                    constant.MemberRole
+	NotificationLevel       constant.NotificationLevel
 	NotificationsMutedUntil *timer.Millis
 	JoinedAt                timer.Millis
 	LeftAt                  *timer.Millis
-	LeftReason              *string
+	LeftReason              *constant.LeftReason
 	IsSilenced              bool
 	SilencedUntil           *timer.Millis
 

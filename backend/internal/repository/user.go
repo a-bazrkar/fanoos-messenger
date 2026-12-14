@@ -7,6 +7,7 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
 
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/constant"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/errs"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
@@ -156,7 +157,7 @@ func (r *User) UpdateAvatar(ctx context.Context, id ids.User, avatarFileID *ids.
 }
 
 // UpdateStatus updates a user's status and returns the reloaded row.
-func (r *User) UpdateStatus(ctx context.Context, id ids.User, status string, updatedAt timer.Millis) (model.User, error) {
+func (r *User) UpdateStatus(ctx context.Context, id ids.User, status constant.UserStatus, updatedAt timer.Millis) (model.User, error) {
 	if err := r.update(ctx, id, map[string]any{
 		"status":     status,
 		"updated_at": updatedAt,

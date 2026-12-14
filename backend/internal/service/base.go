@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/constant"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
@@ -22,7 +23,7 @@ type UserRepository interface {
 	UpdatePassword(ctx context.Context, id ids.User, passwordHash string, updatedAt timer.Millis) (model.User, error)
 	UpdateDisplayName(ctx context.Context, id ids.User, displayName string, updatedAt timer.Millis) (model.User, error)
 	UpdateAvatar(ctx context.Context, id ids.User, avatarFileID *ids.File, updatedAt timer.Millis) (model.User, error)
-	UpdateStatus(ctx context.Context, id ids.User, status string, updatedAt timer.Millis) (model.User, error)
+	UpdateStatus(ctx context.Context, id ids.User, status constant.UserStatus, updatedAt timer.Millis) (model.User, error)
 	UpdateLastSeen(ctx context.Context, id ids.User, lastSeenAt timer.Millis) (model.User, error)
 	SoftDelete(ctx context.Context, id ids.User, deletedAt, updatedAt timer.Millis) (model.User, error)
 	Restore(ctx context.Context, id ids.User, updatedAt timer.Millis) (model.User, error)
@@ -108,7 +109,7 @@ type ConversationGroupMembershipRequestRepository interface {
 	GetPending(ctx context.Context, groupConversationID ids.Conversation, userID ids.User) (model.ConversationGroupMembershipRequest, error)
 	ListPendingByGroup(ctx context.Context, groupConversationID ids.Conversation) ([]model.ConversationGroupMembershipRequest, error)
 	ListByUser(ctx context.Context, userID ids.User) ([]model.ConversationGroupMembershipRequest, error)
-	UpdateStatus(ctx context.Context, id ids.JoinRequest, status string, updatedAt timer.Millis) (model.ConversationGroupMembershipRequest, error)
+	UpdateStatus(ctx context.Context, id ids.JoinRequest, status constant.JoinRequestStatus, updatedAt timer.Millis) (model.ConversationGroupMembershipRequest, error)
 }
 
 type MemberCoreRepository interface {
@@ -138,10 +139,10 @@ type MemberGroupRepository interface {
 	CreateMany(ctx context.Context, rows []model.MemberGroup) ([]model.MemberGroup, error)
 	Get(ctx context.Context, memberID ids.Member) (model.MemberGroup, error)
 	ListByMemberIDs(ctx context.Context, memberIDs []ids.Member) ([]model.MemberGroup, error)
-	SetRole(ctx context.Context, memberID ids.Member, role string) (model.MemberGroup, error)
-	SetNotification(ctx context.Context, memberID ids.Member, level string) (model.MemberGroup, error)
+	SetRole(ctx context.Context, memberID ids.Member, role constant.MemberRole) (model.MemberGroup, error)
+	SetNotification(ctx context.Context, memberID ids.Member, level constant.NotificationLevel) (model.MemberGroup, error)
 	SetNotificationsMutedUntil(ctx context.Context, memberID ids.Member, until *timer.Millis) (model.MemberGroup, error)
-	SetLeft(ctx context.Context, memberID ids.Member, leftAt *timer.Millis, reason *string) (model.MemberGroup, error)
+	SetLeft(ctx context.Context, memberID ids.Member, leftAt *timer.Millis, reason *constant.LeftReason) (model.MemberGroup, error)
 	SetMemberMuted(ctx context.Context, memberID ids.Member, muted bool, until *timer.Millis) (model.MemberGroup, error)
 }
 
@@ -228,7 +229,7 @@ type FileRepository interface {
 	ListByUploader(ctx context.Context, uploaderID ids.User, limit int) ([]model.File, error)
 	ListBySHA256(ctx context.Context, sha256 []byte) ([]model.File, error)
 	ListPending(ctx context.Context, limit int) ([]model.File, error)
-	UpdateStatus(ctx context.Context, id ids.File, status string, updatedAt timer.Millis) (model.File, error)
+	UpdateStatus(ctx context.Context, id ids.File, status constant.FileStatus, updatedAt timer.Millis) (model.File, error)
 	UpdateMedia(ctx context.Context, id ids.File, width, height, durationMs *int64, updatedAt timer.Millis) (model.File, error)
 }
 
