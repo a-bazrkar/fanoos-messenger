@@ -5,7 +5,6 @@ import (
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
-	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/hashid"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/token"
@@ -281,9 +280,8 @@ type Repository struct {
 }
 
 type Utility struct {
-	HashID *hashid.HashID
-	Clock  *timer.Timer
-	Token  *token.Signer
+	Clock *timer.Timer
+	Token *token.Signer
 }
 
 type Service struct {

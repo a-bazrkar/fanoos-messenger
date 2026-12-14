@@ -35,3 +35,13 @@ const (
 	SQLitePrimaryKey = 1555
 	SQLiteUnique     = 2067
 )
+
+// LogLevel selects GORM SQL verbosity when Debug is off.
+type LogLevel string
+
+const (
+	LogSilent LogLevel = "silent"
+	LogError  LogLevel = "error"
+	LogWarn   LogLevel = "warn"
+	LogInfo   LogLevel = "info"
+)

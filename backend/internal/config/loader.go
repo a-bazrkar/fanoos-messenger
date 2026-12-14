@@ -44,6 +44,12 @@ func loadDuration(envName string) time.Duration {
 	return viper.GetDuration(envName)
 }
 
+func loadFloat64(envName string) float64 {
+	validate(envName)
+
+	return viper.GetFloat64(envName)
+}
+
 func validate(envName string) {
 	if !viper.IsSet(envName) {
 		panic(fmt.Sprintf("environment variable [%s] does not exist", envName))

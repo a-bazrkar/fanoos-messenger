@@ -333,7 +333,11 @@ func TestPublishDuringDisconnect(t *testing.T) {
 }
 
 func TestBindInvalidIDKeepsSocketOpen(t *testing.T) {
-	if err := ids.Init("websocket-test-salt", 10); err != nil && !strings.Contains(err.Error(), "already initialized") {
+	if err := ids.Init(ids.Config{
+		Salt:      "websocket-test-salt",
+		MinLength: 10,
+		Alphabet:  "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890",
+	}); err != nil && !strings.Contains(err.Error(), "already initialized") {
 		t.Fatal(err)
 	}
 	hash, err := ids.User(7).MarshalText()

@@ -48,7 +48,7 @@ func New(cfg Config) (Logger, error) {
 		out = zerolog.ConsoleWriter{Out: os.Stderr, TimeFormat: time.RFC3339}
 	}
 
-	return zeroLogger{z: zerolog.New(out).Level(level).With().Timestamp().Caller().Logger()}, nil
+	return zeroLogger{z: zerolog.New(out).Level(level).With().Timestamp().CallerWithSkipFrameCount(zerolog.CallerSkipFrameCount + 1).Logger()}, nil
 }
 
 // Nop discards every event.

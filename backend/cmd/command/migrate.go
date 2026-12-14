@@ -68,7 +68,7 @@ func (cmd *Migrate) versionCommand(ctx context.Context, log logger.Logger, cfg *
 func (cmd *Migrate) main(ctx context.Context, cfg *config.Config, fn func(context.Context, *database.Migrator) error) error {
 
 	// create database connection
-	db, _, err := database.New(ctx, cfg.Database)
+	db, _, err := database.New(ctx, cfg.Database, cmd.logger)
 	if err != nil {
 		cmd.logger.WithLevel(logger.Error).Err(err).Msg("database init failed")
 		return err

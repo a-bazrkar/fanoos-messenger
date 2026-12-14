@@ -14,10 +14,12 @@ import (
 
 func testConfig(path string) Config {
 	return Config{
-		Path:         path,
-		MaxOpenConns: 1,
-		MaxIdleConns: 1,
-		BusyTimeout:  time.Second,
+		Path:          path,
+		MaxOpenConns:  1,
+		MaxIdleConns:  1,
+		BusyTimeout:   time.Second,
+		SlowThreshold: 200 * time.Millisecond,
+		LogLevel:      LogWarn,
 	}
 }
 
@@ -51,7 +53,7 @@ func TestBuildDSN(t *testing.T) {
 
 func TestNewAndNestedTransactor(t *testing.T) {
 	ctx := context.Background()
-	db, tx, err := New(ctx, testConfig(tempDBPath(t)))
+	db, tx, err := New(ctx, testConfig(tempDBPath(t)), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +106,7 @@ func TestImmediateTxLockSerializesReadThenWrite(t *testing.T) {
 	cfg.MaxOpenConns = 8
 	cfg.MaxIdleConns = 8
 	cfg.BusyTimeout = 5 * time.Second
-	db, tx, err := New(ctx, cfg)
+	db, tx, err := New(ctx, cfg, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,8 +165,19 @@ func TestNewMigratorFSFailsClosed(t *testing.T) {
 	}
 }
 
+func TestSlowThresholdRequired(t *testing.T) {
+	for _, d := range []time.Duration{0, -time.Millisecond} {
+		cfg := testConfig(MemoryPath)
+		cfg.SlowThreshold = d
+		_, _, err := New(context.Background(), cfg, nil)
+		if err == nil || !strings.Contains(err.Error(), "SlowThreshold must be positive") {
+			t.Fatalf("%s: %v", d, err)
+		}
+	}
+}
+
 func TestNewRequiresPath(t *testing.T) {
-	if _, _, err := New(context.Background(), testConfig("")); err == nil || !strings.Contains(err.Error(), "Path is required") {
+	if _, _, err := New(context.Background(), testConfig(""), nil); err == nil || !strings.Contains(err.Error(), "Path is required") {
 		t.Fatalf("empty path = %v", err)
 	}
 }
@@ -172,7 +185,7 @@ func TestNewRequiresPath(t *testing.T) {
 func TestMemoryPathRequiresIdleConn(t *testing.T) {
 	cfg := testConfig(MemoryPath)
 	cfg.MaxIdleConns = 0
-	if _, _, err := New(context.Background(), cfg); err == nil || !strings.Contains(err.Error(), "MaxIdleConns") {
+	if _, _, err := New(context.Background(), cfg, nil); err == nil || !strings.Contains(err.Error(), "MaxIdleConns") {
 		t.Fatalf("memory idle = %v", err)
 	}
 }
@@ -180,7 +193,7 @@ func TestMemoryPathRequiresIdleConn(t *testing.T) {
 func TestCancelledContextRejected(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, _, err := New(ctx, testConfig(tempDBPath(t))); err == nil {
+	if _, _, err := New(ctx, testConfig(tempDBPath(t)), nil); err == nil {
 		t.Fatal("cancelled context was accepted")
 	}
 }

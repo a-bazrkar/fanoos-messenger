@@ -11,7 +11,11 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	if err := ids.Init("token-test-salt", 10); err != nil {
+	if err := ids.Init(ids.Config{
+		Salt:      "token-test-salt",
+		MinLength: 10,
+		Alphabet:  "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890",
+	}); err != nil {
 		panic(err)
 	}
 	os.Exit(m.Run())

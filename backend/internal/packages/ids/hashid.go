@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"sync/atomic"
+	"unicode"
 
 	"github.com/speps/go-hashids/v2"
 )
@@ -12,29 +13,66 @@ const defaultMinLength = 10
 
 var hashID atomic.Pointer[hashids.HashID]
 
-// Init installs the process-wide codec. Salt is required. A min length of 0 means 10.
-// A second call returns an error. Encoding or decoding before Init panics.
-func Init(salt string, minLength int) error {
-	if salt == "" {
-		return errors.New("ids: empty salt")
-	}
-	if minLength < 0 {
-		return errors.New("ids: negative min length")
-	}
-	if minLength == 0 {
-		minLength = defaultMinLength
-	}
-	data := hashids.NewData()
-	data.Salt = salt
-	data.MinLength = minLength
-	h, err := hashids.NewWithData(data)
+// Init installs the process-wide codec. Salt and Alphabet are required.
+// A min length of 0 means 10. A second call returns an error.
+// Encoding or decoding before Init panics.
+func Init(cfg Config) error {
+	h, err := newHashID(cfg)
 	if err != nil {
-		return fmt.Errorf("ids: %w", err)
+		return err
 	}
 	if !hashID.CompareAndSwap(nil, h) {
 		return errors.New("ids: already initialized")
 	}
 	return nil
+}
+
+func newHashID(cfg Config) (*hashids.HashID, error) {
+	if cfg.Salt == "" {
+		return nil, errors.New("ids: empty salt")
+	}
+	if cfg.MinLength < 0 {
+		return nil, errors.New("ids: negative min length")
+	}
+	if cfg.Alphabet == "" {
+		return nil, errors.New("ids: empty alphabet")
+	}
+	for _, r := range cfg.Alphabet {
+		if !allowedHashIDAlphabetRune(r) {
+			return nil, fmt.Errorf("ids: invalid alphabet character %q", r)
+		}
+	}
+	minLength := cfg.MinLength
+	if minLength == 0 {
+		minLength = defaultMinLength
+	}
+	data := hashids.NewData()
+	data.Salt = cfg.Salt
+	data.MinLength = minLength
+	data.Alphabet = cfg.Alphabet
+	h, err := hashids.NewWithData(data)
+	if err != nil {
+		return nil, fmt.Errorf("ids: %w", err)
+	}
+	return h, nil
+}
+
+func allowedHashIDAlphabetRune(r rune) bool {
+	if r > unicode.MaxASCII {
+		return false
+	}
+	switch {
+	case r >= 'a' && r <= 'z':
+		return true
+	case r >= 'A' && r <= 'Z':
+		return true
+	case r >= '0' && r <= '9':
+		return true
+	case r == '-' || r == '_':
+		return true
+	default:
+		return false
+	}
 }
 
 func hash() *hashids.HashID {

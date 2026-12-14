@@ -16,16 +16,19 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/logger"
 )
 
 func TestSchemaRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	db, _, err := database.New(ctx, database.Config{
-		Path:         ":memory:",
-		MaxOpenConns: 1,
-		MaxIdleConns: 1,
-		BusyTimeout:  time.Second,
-	})
+		Path:          ":memory:",
+		MaxOpenConns:  1,
+		MaxIdleConns:  1,
+		BusyTimeout:   time.Second,
+		SlowThreshold: 200 * time.Millisecond,
+		LogLevel:      database.LogWarn,
+	}, logger.Nop())
 	if err != nil {
 		t.Fatal(err)
 	}

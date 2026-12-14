@@ -5,7 +5,7 @@ import (
 	"fmt"
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
-	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/hashid"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/logger"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/storage"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/token"
@@ -35,27 +35,32 @@ func Load() (*Config, error) {
 			Pretty: loadBool("LOG_PRETTY"),
 		},
 		Database: database.Config{
-			Path:         loadString("DATABASE_PATH"),
-			MaxOpenConns: loadInt("DATABASE_MAX_OPEN_CONNS"),
-			MaxIdleConns: loadInt("DATABASE_MAX_IDLE_CONNS"),
-			BusyTimeout:  loadDuration("DATABASE_BUSY_TIMEOUT"),
+			Path:          loadString("DATABASE_PATH"),
+			MaxOpenConns:  loadInt("DATABASE_MAX_OPEN_CONNS"),
+			MaxIdleConns:  loadInt("DATABASE_MAX_IDLE_CONNS"),
+			BusyTimeout:   loadDuration("DATABASE_BUSY_TIMEOUT"),
+			SlowThreshold: loadDuration("DATABASE_SLOW_THRESHOLD"),
+			LogLevel:      database.LogLevel(loadString("DATABASE_LOG_LEVEL")),
+			Debug:         loadBool("APP_DEBUG"),
 		},
 		Storage: storage.Config{
 			Root:     loadString("STORAGE_ROOT"),
 			MaxBytes: loadInt64("STORAGE_MAX_BYTES"),
 		},
 		HTTP: rest.Config{
-			Host: loadString("HTTP_HOST"),
-			Port: loadInt("HTTP_PORT"),
+			Host:           loadString("HTTP_HOST"),
+			Port:           loadInt("HTTP_PORT"),
+			TrustedProxies: loadSliceString("HTTP_TRUSTED_PROXIES"),
 		},
 		Token: token.Config{
 			Secret:    loadString("TOKEN_SECRET"),
 			Issuer:    loadString("TOKEN_ISSUER"),
 			AccessTTL: loadDuration("TOKEN_ACCESS_TTL"),
 		},
-		HashID: hashid.Config{
+		HashID: ids.Config{
 			Salt:      loadString("HASHID_SALT"),
 			MinLength: loadInt("HASHID_MIN_LENGTH"),
+			Alphabet:  loadString("HASHID_ALPHABET"),
 		},
 		WebSocket: websocket.Config{
 			WriteWait:        loadDuration("WEBSOCKET_WRITE_WAIT"),
@@ -66,6 +71,8 @@ func Load() (*Config, error) {
 			InboundBuffer:    loadInt("WEBSOCKET_INBOUND_BUFFER"),
 			MaxConnections:   loadInt("WEBSOCKET_MAX_CONNECTIONS"),
 			MaxConnsPerUser:  loadInt("WEBSOCKET_MAX_CONNS_PER_USER"),
+			FrameRate:        loadFloat64("WEBSOCKET_FRAME_RATE"),
+			FrameBurst:       loadInt("WEBSOCKET_FRAME_BURST"),
 			AllowedOrigins:   loadSliceString("WEBSOCKET_ALLOWED_ORIGINS"),
 			HandshakeTimeout: loadDuration("WEBSOCKET_HANDSHAKE_TIMEOUT"),
 		},

@@ -18,7 +18,11 @@ import (
 
 func TestMain(m *testing.M) {
 	gin.SetMode(gin.TestMode)
-	if err := ids.Init("handler-test-salt", 10); err != nil {
+	if err := ids.Init(ids.Config{
+		Salt:      "handler-test-salt",
+		MinLength: 10,
+		Alphabet:  "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890",
+	}); err != nil {
 		panic(err)
 	}
 	errcore.MustRegisterCategories(errs.Categories()...)

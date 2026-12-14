@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/logger"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/metrics"
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
@@ -29,23 +30,35 @@ type Transactor struct {
 // New opens one pool and returns two handles over it.
 // ctx cancels the startup ping.
 // The sqlite open call itself cannot be interrupted.
-func New(ctx context.Context, cfg Config) (*DB, *Transactor, error) {
+func New(ctx context.Context, cfg Config, log logger.Logger) (*DB, *Transactor, error) {
 	if cfg.Path == "" {
 		return nil, nil, errors.New("database: Path is required")
 	}
 	if cfg.Path == MemoryPath && cfg.MaxIdleConns < 1 {
 		return nil, nil, errors.New("database: MaxIdleConns must be at least 1 for MemoryPath")
 	}
+	if cfg.SlowThreshold <= 0 {
+		return nil, nil, errors.New("database: SlowThreshold must be positive")
+	}
 	if cfg.Path != MemoryPath {
 		if err := os.MkdirAll(filepath.Dir(cfg.Path), DirMode); err != nil {
 			return nil, nil, fmt.Errorf("database: create directory: %w", err)
 		}
+	}
+	if log == nil {
+		log = logger.Nop()
+	}
+
+	gormLogger, err := newGormLogger(cfg, log)
+	if err != nil {
+		return nil, nil, err
 	}
 
 	// Open GORM over the shared SQLite pool.
 	gormDB, err := gorm.Open(sqlite.Open(buildDSN(cfg)), &gorm.Config{
 		SkipDefaultTransaction: true,
 		DisableAutomaticPing:   true,
+		Logger:                 gormLogger,
 	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("database: open: %w", err)

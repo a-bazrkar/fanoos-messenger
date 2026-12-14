@@ -2,7 +2,7 @@ package config
 
 import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
-	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/hashid"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/logger"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/storage"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/token"
@@ -19,6 +19,6 @@ type Config struct {
 	Storage   storage.Config
 	HTTP      rest.Config
 	Token     token.Config
-	HashID    hashid.Config
+	HashID    ids.Config
 	WebSocket websocket.Config
 }

@@ -9,7 +9,6 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/errs"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore"
-	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/hashid"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/logger"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
@@ -42,13 +41,7 @@ func (cmd *Server) Command(ctx context.Context, log logger.Logger, cfg *config.C
 
 func (cmd *Server) main(ctx context.Context, cfg *config.Config) error {
 
-	// create hashid encoder
-	hashid, err := hashid.New(cfg.HashID)
-	if err != nil {
-		cmd.logger.WithLevel(logger.Error).Err(err).Msg("hashid init failed")
-		return err
-	}
-	if err := ids.Init(cfg.HashID.Salt, cfg.HashID.MinLength); err != nil {
+	if err := ids.Init(cfg.HashID); err != nil {
 		cmd.logger.WithLevel(logger.Error).Err(err).Msg("ids init failed")
 		return err
 	}
@@ -67,7 +60,7 @@ func (cmd *Server) main(ctx context.Context, cfg *config.Config) error {
 	}
 
 	// create database connection
-	db, transactor, err := database.New(ctx, cfg.Database)
+	db, transactor, err := database.New(ctx, cfg.Database, cmd.logger)
 	if err != nil {
 		cmd.logger.WithLevel(logger.Error).Err(err).Msg("database init failed")
 		return err
@@ -113,9 +106,8 @@ func (cmd *Server) main(ctx context.Context, cfg *config.Config) error {
 		},
 		File: repository.NewFile(db),
 	}, service.Utility{
-		HashID: hashid,
-		Clock:  clock,
-		Token:  signer,
+		Clock: clock,
+		Token: signer,
 	})
 
 	// create HTTP and WebSocket handlers

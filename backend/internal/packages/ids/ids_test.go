@@ -4,10 +4,19 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"strings"
 	"testing"
+	"unicode"
 
 	"github.com/speps/go-hashids/v2"
 )
+
+// hashidsDefaultAlphabet matches github.com/speps/go-hashids/v2 default.
+const hashidsDefaultAlphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890"
+
+func testConfig(salt string, minLength int) Config {
+	return Config{Salt: salt, MinLength: minLength, Alphabet: hashidsDefaultAlphabet}
+}
 
 func TestMain(m *testing.M) {
 	func() {
@@ -19,16 +28,19 @@ func TestMain(m *testing.M) {
 		_, _ = User(1).MarshalText()
 	}()
 
-	if err := Init("", 10); err == nil {
+	if err := Init(Config{Salt: "", MinLength: 10, Alphabet: hashidsDefaultAlphabet}); err == nil {
 		panic("ids: empty salt was accepted")
 	}
-	if err := Init("salt", -1); err == nil {
+	if err := Init(Config{Salt: "salt", MinLength: -1, Alphabet: hashidsDefaultAlphabet}); err == nil {
 		panic("ids: negative min length was accepted")
 	}
-	if err := Init("test-salt", 0); err != nil {
+	if err := Init(Config{Salt: "salt", MinLength: 10, Alphabet: ""}); err == nil {
+		panic("ids: empty alphabet was accepted")
+	}
+	if err := Init(testConfig("test-salt", 0)); err != nil {
 		panic(err)
 	}
-	if err := Init("test-salt", 10); err == nil {
+	if err := Init(testConfig("test-salt", 10)); err == nil {
 		panic("ids: second Init was accepted")
 	}
 	os.Exit(m.Run())
@@ -105,6 +117,10 @@ func TestRejectDecode(t *testing.T) {
 		}
 	}
 
+	if _, err := User(-1).MarshalText(); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("MarshalText(-1) = %v", err)
+	}
+
 	var id User = 7
 	if err := json.Unmarshal([]byte("1"), &id); !errors.Is(err, ErrInvalid) || id != 7 {
 		t.Fatalf("json number = %v, id = %d", err, id)
@@ -114,6 +130,79 @@ func TestRejectDecode(t *testing.T) {
 	}
 	if err := json.Unmarshal([]byte(`""`), &id); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("json empty = %v", err)
+	}
+}
+
+func TestAlphabetMatchesHashidsDefault(t *testing.T) {
+	ours, err := newHashID(testConfig("alphabet-salt", 10))
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := hashids.NewData()
+	data.Salt = "alphabet-salt"
+	data.MinLength = 10
+	def, err := hashids.NewWithData(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []int64{1, 42, 1 << 20} {
+		got, err := ours.EncodeInt64([]int64{n})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := def.EncodeInt64([]int64{n})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Fatalf("n=%d: got %q want %q", n, got, want)
+		}
+	}
+}
+
+func TestCustomAlphabetRoundTrip(t *testing.T) {
+	alphabet := "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-_"
+	h, err := newHashID(Config{Salt: "custom-salt", MinLength: 10, Alphabet: alphabet})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []int64{1, 99, 1 << 30} {
+		text, err := h.EncodeInt64([]int64{n})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range text {
+			if !strings.ContainsRune(alphabet, r) {
+				t.Fatalf("encoded %q uses %q outside alphabet", text, r)
+			}
+		}
+		nums, err := h.DecodeInt64WithError(text)
+		if err != nil || len(nums) != 1 || nums[0] != n {
+			t.Fatalf("round trip %d via %q: %v %v", n, text, nums, err)
+		}
+	}
+}
+
+func TestAlphabetRejected(t *testing.T) {
+	base := Config{Salt: "salt", MinLength: 10}
+	cases := []struct {
+		name     string
+		alphabet string
+	}{
+		{name: "empty", alphabet: ""},
+		{name: "fewer than 16", alphabet: "abcdefghijklmno"},
+		{name: "duplicates", alphabet: "aaaaaaaaaaaaaaaa"},
+		{name: "space", alphabet: hashidsDefaultAlphabet + " "},
+		{name: "slash", alphabet: hashidsDefaultAlphabet + "/"},
+	}
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := base
+			cfg.Alphabet = tt.alphabet
+			if _, err := newHashID(cfg); err == nil {
+				t.Fatal("accepted")
+			}
+		})
 	}
 }
 
@@ -175,6 +264,7 @@ func shortHash(t *testing.T, n int64) string {
 	data := hashids.NewData()
 	data.Salt = "test-salt"
 	data.MinLength = 0
+	data.Alphabet = hashidsDefaultAlphabet
 	h, err := hashids.NewWithData(data)
 	if err != nil {
 		t.Fatal(err)
@@ -185,6 +275,11 @@ func shortHash(t *testing.T, n int64) string {
 	}
 	if text == "" {
 		t.Fatal("empty short hash")
+	}
+	for _, r := range text {
+		if r > unicode.MaxASCII {
+			t.Fatalf("non-ascii in short hash %q", text)
+		}
 	}
 	return text
 }
