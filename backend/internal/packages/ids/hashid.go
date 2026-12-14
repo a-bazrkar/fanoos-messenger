@@ -10,7 +10,7 @@ import (
 
 const defaultMinLength = 10
 
-var codec atomic.Pointer[hashids.HashID]
+var hashID atomic.Pointer[hashids.HashID]
 
 // Init installs the process-wide codec. Salt is required. A min length of 0 means 10.
 // A second call returns an error. Encoding or decoding before Init panics.
@@ -31,14 +31,14 @@ func Init(salt string, minLength int) error {
 	if err != nil {
 		return fmt.Errorf("ids: %w", err)
 	}
-	if !codec.CompareAndSwap(nil, h) {
+	if !hashID.CompareAndSwap(nil, h) {
 		return errors.New("ids: already initialized")
 	}
 	return nil
 }
 
 func hash() *hashids.HashID {
-	h := codec.Load()
+	h := hashID.Load()
 	if h == nil {
 		panic("ids: Init not called")
 	}

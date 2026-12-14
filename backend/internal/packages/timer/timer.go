@@ -1,9 +1,6 @@
 package timer
 
 import (
-	"database/sql/driver"
-	"errors"
-	"fmt"
 	"time"
 )
 
@@ -16,8 +13,9 @@ func (m Millis) Add(d time.Duration) Millis {
 }
 
 // Sub returns the duration from o to m.
+// Very large differences saturate at the time.Duration limits via time.Time.Sub.
 func (m Millis) Sub(o Millis) time.Duration {
-	return time.Duration(m-o) * time.Millisecond
+	return m.Time().Sub(o.Time())
 }
 
 // Time returns the instant for m.
@@ -25,42 +23,19 @@ func (m Millis) Time() time.Time {
 	return time.UnixMilli(int64(m))
 }
 
-// Value stores the raw millisecond count in SQLite.
-func (m Millis) Value() (driver.Value, error) {
-	return int64(m), nil
-}
-
-// Scan reads an integer column into the timestamp.
-func (m *Millis) Scan(src any) error {
-	if m == nil {
-		return errors.New("timer: scan into nil")
-	}
-	if src == nil {
-		*m = 0
-		return nil
-	}
-	switch v := src.(type) {
-	case int64:
-		*m = Millis(v)
-	case int32:
-		*m = Millis(v)
-	case int:
-		*m = Millis(v)
-	case uint64:
-		*m = Millis(v)
-	default:
-		return fmt.Errorf("timer: cannot scan %T", src)
-	}
-	return nil
-}
-
-// Timer stamps SQLite INTEGER columns. Now returns UTC unix milliseconds.
+// Timer is the application clock. It returns and converts Millis timestamps.
 type Timer struct{}
 
 func New() *Timer {
 	return &Timer{}
 }
 
+// FromTime converts t to Millis, truncating below a millisecond.
+// The zero time.Time does not become 0, so convert only times that are set.
+func (*Timer) FromTime(t time.Time) Millis {
+	return Millis(t.UnixMilli())
+}
+
 func (t *Timer) Now() Millis {
-	return Millis(time.Now().UTC().UnixMilli())
+	return t.FromTime(time.Now())
 }
