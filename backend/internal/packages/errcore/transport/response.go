@@ -12,13 +12,13 @@ import (
 // Stack is present only when debug is on and a stack was captured.
 // Metadata is client-safe field detail (e.g. validation field→message).
 type PublicError struct {
-	Code         int               `json:"code"`
-	Key          string            `json:"key"`
-	Message      string            `json:"message"`
-	Metadata     map[string]any    `json:"metadata,omitempty"`
-	Stack        []string          `json:"stack,omitempty"`
-	Retryable    bool              `json:"retryable,omitempty"`
-	RetryAfterMs int               `json:"retry_after_ms,omitempty"`
+	Code         int            `json:"code"`
+	Key          string         `json:"key"`
+	Message      string         `json:"message"`
+	Metadata     map[string]any `json:"metadata,omitempty"`
+	Stack        []string       `json:"stack,omitempty"`
+	Retryable    bool           `json:"retryable,omitempty"`
+	RetryAfterMs int            `json:"retry_after_ms,omitempty"`
 }
 
 // HTTPBody is the JSON body for an HTTP error response.

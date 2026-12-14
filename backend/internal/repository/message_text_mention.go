@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
@@ -24,7 +25,7 @@ func (r *MessageTextMention) CreateMany(ctx context.Context, rows []model.Messag
 }
 
 // ListByTextMessage lists mentions for a text message.
-func (r *MessageTextMention) ListByTextMessage(ctx context.Context, textMessageID int64) ([]model.MessageTextMention, error) {
+func (r *MessageTextMention) ListByTextMessage(ctx context.Context, textMessageID ids.Message) ([]model.MessageTextMention, error) {
 	var mentions []model.MessageTextMention
 	err := r.db.GORM(ctx).Where("message_text_id = ?", textMessageID).Find(&mentions).Error
 	if err != nil {
@@ -35,7 +36,7 @@ func (r *MessageTextMention) ListByTextMessage(ctx context.Context, textMessageI
 }
 
 // ListByTextMessageIDs lists mentions for the given text message ids.
-func (r *MessageTextMention) ListByTextMessageIDs(ctx context.Context, textMessageIDs []int64) ([]model.MessageTextMention, error) {
+func (r *MessageTextMention) ListByTextMessageIDs(ctx context.Context, textMessageIDs []ids.Message) ([]model.MessageTextMention, error) {
 	var mentions []model.MessageTextMention
 	err := r.db.GORM(ctx).Where("message_text_id IN ?", textMessageIDs).Find(&mentions).Error
 	if err != nil {
@@ -46,7 +47,7 @@ func (r *MessageTextMention) ListByTextMessageIDs(ctx context.Context, textMessa
 }
 
 // ListByUser lists the newest mentions for a user.
-func (r *MessageTextMention) ListByUser(ctx context.Context, userID int64, limit int) ([]model.MessageTextMention, error) {
+func (r *MessageTextMention) ListByUser(ctx context.Context, userID ids.User, limit int) ([]model.MessageTextMention, error) {
 	var mentions []model.MessageTextMention
 	err := r.db.GORM(ctx).
 		Where("user_id = ?", userID).
@@ -61,7 +62,7 @@ func (r *MessageTextMention) ListByUser(ctx context.Context, userID int64, limit
 }
 
 // ListByUserBefore lists mentions for a user with message_text_id less than beforeTextMessageID.
-func (r *MessageTextMention) ListByUserBefore(ctx context.Context, userID, beforeTextMessageID int64, limit int) ([]model.MessageTextMention, error) {
+func (r *MessageTextMention) ListByUserBefore(ctx context.Context, userID ids.User, beforeTextMessageID ids.Message, limit int) ([]model.MessageTextMention, error) {
 	var mentions []model.MessageTextMention
 	err := r.db.GORM(ctx).
 		Where("user_id = ? AND message_text_id < ?", userID, beforeTextMessageID).
@@ -76,7 +77,7 @@ func (r *MessageTextMention) ListByUserBefore(ctx context.Context, userID, befor
 }
 
 // DeleteByMessage deletes every mention for a text message.
-func (r *MessageTextMention) DeleteByMessage(ctx context.Context, textMessageID int64) error {
+func (r *MessageTextMention) DeleteByMessage(ctx context.Context, textMessageID ids.Message) error {
 	err := r.db.GORM(ctx).Where("message_text_id = ?", textMessageID).Delete(&model.MessageTextMention{}).Error
 	if err != nil {
 		return dbutil.ClassifyError(ctx, err)

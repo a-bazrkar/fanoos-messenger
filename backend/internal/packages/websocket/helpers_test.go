@@ -16,6 +16,7 @@ import (
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/errs"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/logger"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/websocket"
 	mwws "github.com/a-bazrkar/fanoos-messenger/backend/internal/transport/ws/middleware"
@@ -60,7 +61,7 @@ func startServer(t *testing.T, cfg websocket.Config, auth websocket.Authenticato
 				}
 				id = n
 			}
-			return websocket.Identity{UserID: websocket.UserIDFromInt64(id)}, nil
+			return websocket.Identity{UserID: ids.User(id)}, nil
 		}
 	}
 	hub, err := websocket.NewHub(cfg, logger.Nop(), testKeys())

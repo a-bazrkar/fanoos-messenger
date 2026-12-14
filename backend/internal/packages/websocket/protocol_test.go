@@ -13,6 +13,7 @@ import (
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/errs"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/websocket"
 	gorillaws "github.com/gorilla/websocket"
 )
@@ -328,6 +329,45 @@ func TestPublishDuringDisconnect(t *testing.T) {
 	waitUntil(t, func() bool { return hub.Len() == 0 })
 	if hub.IsOnline(7) {
 		t.Fatal("user still online after disconnect race")
+	}
+}
+
+func TestBindInvalidIDKeepsSocketOpen(t *testing.T) {
+	if err := ids.Init("websocket-test-salt", 10); err != nil && !strings.Contains(err.Error(), "already initialized") {
+		t.Fatal(err)
+	}
+	hash, err := ids.User(7).MarshalText()
+	if err != nil {
+		t.Fatal(err)
+	}
+	httpSrv, _, srv := startServer(t, websocket.DefaultConfig(), nil)
+	srv.Router().Handle("who", func(c *websocket.Context) (any, error) {
+		var in struct {
+			UserID ids.User `json:"user_id"`
+		}
+		if err := c.Bind(&in); err != nil {
+			return nil, err
+		}
+		return in, nil
+	})
+	conn := dial(t, httpSrv.URL, "")
+	writeFrame(t, conn, `{"type":"who","id":"ok","data":{"user_id":"`+string(hash)+`"}}`)
+	got := readFrame(t, conn)
+	raw := mustJSON(t, got)
+	if got["type"] != "who" || !strings.Contains(raw, string(hash)) || strings.Contains(raw, `"user_id":7`) {
+		t.Fatalf("event = %s", raw)
+	}
+	writeFrame(t, conn, `{"type":"who","id":"bad","data":{"user_id":"nope"}}`)
+	assertCode(t, conn, "validation.invalid_input")
+	writeFrame(t, conn, `{"type":"ping","id":"still-open"}`)
+	ping := readFrame(t, conn)
+	if ping["type"] != "ping" || ping["id"] != "still-open" {
+		t.Fatalf("ping after invalid id = %#v", ping)
+	}
+	data, _ := ping["data"].(map[string]any)
+	serverTime, _ := data["server_time"].(float64)
+	if serverTime < 1_000_000_000_000 {
+		t.Fatalf("server_time = %v", data["server_time"])
 	}
 }
 

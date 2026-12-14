@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"errors"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/errs"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
@@ -32,7 +33,7 @@ func (r *ConversationDirect) Create(ctx context.Context, row *model.Conversation
 }
 
 // Get loads direct metadata by conversation id.
-func (r *ConversationDirect) Get(ctx context.Context, conversationID int64) (model.ConversationDirect, error) {
+func (r *ConversationDirect) Get(ctx context.Context, conversationID ids.Conversation) (model.ConversationDirect, error) {
 	var direct model.ConversationDirect
 	err := r.db.GORM(ctx).Where("conversation_id = ?", conversationID).First(&direct).Error
 	if err != nil {
@@ -46,7 +47,7 @@ func (r *ConversationDirect) Get(ctx context.Context, conversationID int64) (mod
 }
 
 // GetByUsers loads direct metadata for an ordered user pair.
-func (r *ConversationDirect) GetByUsers(ctx context.Context, userAID, userBID int64) (model.ConversationDirect, error) {
+func (r *ConversationDirect) GetByUsers(ctx context.Context, userAID, userBID ids.User) (model.ConversationDirect, error) {
 	if userAID > userBID {
 		userAID, userBID = userBID, userAID
 	}
@@ -66,7 +67,7 @@ func (r *ConversationDirect) GetByUsers(ctx context.Context, userAID, userBID in
 }
 
 // ListByUser lists direct chats where the user is either participant.
-func (r *ConversationDirect) ListByUser(ctx context.Context, userID int64) ([]model.ConversationDirect, error) {
+func (r *ConversationDirect) ListByUser(ctx context.Context, userID ids.User) ([]model.ConversationDirect, error) {
 	var directs []model.ConversationDirect
 	err := r.db.GORM(ctx).
 		Where("user_a_id = ? OR user_b_id = ?", userID, userID).

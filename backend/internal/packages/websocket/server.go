@@ -157,7 +157,7 @@ func (s *Server) failConn(conn *Conn, err error) {
 }
 
 func ping(c *Context) (any, error) {
-	return map[string]int64{"server_time": time.Now().Unix()}, nil
+	return map[string]int64{"server_time": time.Now().UnixMilli()}, nil
 }
 
 func allowOrigin(cfg Config, r *http.Request) bool {

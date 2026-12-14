@@ -3,6 +3,8 @@ package repository
 import (
 	"context"
 	"errors"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/errs"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
@@ -28,7 +30,7 @@ func (r *User) Create(ctx context.Context, row *model.User) (model.User, error) 
 }
 
 // GetByID loads a user by primary key.
-func (r *User) GetByID(ctx context.Context, id int64) (model.User, error) {
+func (r *User) GetByID(ctx context.Context, id ids.User) (model.User, error) {
 	var user model.User
 	err := r.db.GORM(ctx).Where("id = ?", id).First(&user).Error
 	if err != nil {
@@ -70,7 +72,7 @@ func (r *User) GetByEmail(ctx context.Context, email string) (model.User, error)
 }
 
 // GetByIDs loads users for the given ids, ordered by id.
-func (r *User) GetByIDs(ctx context.Context, ids []int64) ([]model.User, error) {
+func (r *User) GetByIDs(ctx context.Context, ids []ids.User) ([]model.User, error) {
 	var users []model.User
 	err := r.db.GORM(ctx).Where("id IN ?", ids).Order("id").Find(&users).Error
 	if err != nil {
@@ -98,7 +100,7 @@ func (r *User) Search(ctx context.Context, query string, limit int) ([]model.Use
 }
 
 // UpdateUsername updates a user's username and returns the reloaded row.
-func (r *User) UpdateUsername(ctx context.Context, id int64, username string, updatedAt int64) (model.User, error) {
+func (r *User) UpdateUsername(ctx context.Context, id ids.User, username string, updatedAt timer.Millis) (model.User, error) {
 	if err := r.update(ctx, id, map[string]any{
 		"username":   username,
 		"updated_at": updatedAt,
@@ -109,7 +111,7 @@ func (r *User) UpdateUsername(ctx context.Context, id int64, username string, up
 }
 
 // UpdateEmail updates a user's email and returns the reloaded row.
-func (r *User) UpdateEmail(ctx context.Context, id int64, email string, updatedAt int64) (model.User, error) {
+func (r *User) UpdateEmail(ctx context.Context, id ids.User, email string, updatedAt timer.Millis) (model.User, error) {
 	if err := r.update(ctx, id, map[string]any{
 		"email":      email,
 		"updated_at": updatedAt,
@@ -120,7 +122,7 @@ func (r *User) UpdateEmail(ctx context.Context, id int64, email string, updatedA
 }
 
 // UpdatePassword updates a user's password hash and returns the reloaded row.
-func (r *User) UpdatePassword(ctx context.Context, id int64, passwordHash string, updatedAt int64) (model.User, error) {
+func (r *User) UpdatePassword(ctx context.Context, id ids.User, passwordHash string, updatedAt timer.Millis) (model.User, error) {
 	if err := r.update(ctx, id, map[string]any{
 		"password_hash": passwordHash,
 		"updated_at":    updatedAt,
@@ -131,7 +133,7 @@ func (r *User) UpdatePassword(ctx context.Context, id int64, passwordHash string
 }
 
 // UpdateDisplayName updates a user's display name and returns the reloaded row.
-func (r *User) UpdateDisplayName(ctx context.Context, id int64, displayName string, updatedAt int64) (model.User, error) {
+func (r *User) UpdateDisplayName(ctx context.Context, id ids.User, displayName string, updatedAt timer.Millis) (model.User, error) {
 	if err := r.update(ctx, id, map[string]any{
 		"display_name": displayName,
 		"updated_at":   updatedAt,
@@ -142,7 +144,7 @@ func (r *User) UpdateDisplayName(ctx context.Context, id int64, displayName stri
 }
 
 // UpdateAvatar updates a user's avatar file id and returns the reloaded row.
-func (r *User) UpdateAvatar(ctx context.Context, id int64, avatarFileID *int64, updatedAt int64) (model.User, error) {
+func (r *User) UpdateAvatar(ctx context.Context, id ids.User, avatarFileID *ids.File, updatedAt timer.Millis) (model.User, error) {
 	if err := r.update(ctx, id, map[string]any{
 		"avatar_file_id": avatarFileID,
 		"updated_at":     updatedAt,
@@ -153,7 +155,7 @@ func (r *User) UpdateAvatar(ctx context.Context, id int64, avatarFileID *int64, 
 }
 
 // UpdateStatus updates a user's status and returns the reloaded row.
-func (r *User) UpdateStatus(ctx context.Context, id int64, status string, updatedAt int64) (model.User, error) {
+func (r *User) UpdateStatus(ctx context.Context, id ids.User, status string, updatedAt timer.Millis) (model.User, error) {
 	if err := r.update(ctx, id, map[string]any{
 		"status":     status,
 		"updated_at": updatedAt,
@@ -164,7 +166,7 @@ func (r *User) UpdateStatus(ctx context.Context, id int64, status string, update
 }
 
 // UpdateLastSeen updates a user's last-seen timestamp and returns the reloaded row.
-func (r *User) UpdateLastSeen(ctx context.Context, id int64, lastSeenAt int64) (model.User, error) {
+func (r *User) UpdateLastSeen(ctx context.Context, id ids.User, lastSeenAt timer.Millis) (model.User, error) {
 	err := r.db.GORM(ctx).Model(&model.User{}).Where("id = ?", id).Update("last_seen_at", lastSeenAt).Error
 	if err != nil {
 		return model.User{}, dbutil.ClassifyError(ctx, err)
@@ -173,7 +175,7 @@ func (r *User) UpdateLastSeen(ctx context.Context, id int64, lastSeenAt int64) (
 }
 
 // SoftDelete soft-deletes a user and returns the reloaded row.
-func (r *User) SoftDelete(ctx context.Context, id, deletedAt, updatedAt int64) (model.User, error) {
+func (r *User) SoftDelete(ctx context.Context, id ids.User, deletedAt, updatedAt timer.Millis) (model.User, error) {
 	if err := r.update(ctx, id, map[string]any{
 		"deleted_at": deletedAt,
 		"updated_at": updatedAt,
@@ -184,7 +186,7 @@ func (r *User) SoftDelete(ctx context.Context, id, deletedAt, updatedAt int64) (
 }
 
 // Restore clears soft-delete on a user and returns the reloaded row.
-func (r *User) Restore(ctx context.Context, id, updatedAt int64) (model.User, error) {
+func (r *User) Restore(ctx context.Context, id ids.User, updatedAt timer.Millis) (model.User, error) {
 	if err := r.update(ctx, id, map[string]any{
 		"deleted_at": nil,
 		"updated_at": updatedAt,
@@ -194,7 +196,7 @@ func (r *User) Restore(ctx context.Context, id, updatedAt int64) (model.User, er
 	return r.GetByID(ctx, id)
 }
 
-func (r *User) update(ctx context.Context, id int64, values map[string]any) error {
+func (r *User) update(ctx context.Context, id ids.User, values map[string]any) error {
 	err := r.db.GORM(ctx).Model(&model.User{}).Where("id = ?", id).Updates(values).Error
 	if err != nil {
 		return dbutil.ClassifyError(ctx, err)

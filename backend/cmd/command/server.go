@@ -10,6 +10,7 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/hashid"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/logger"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/token"
@@ -45,6 +46,10 @@ func (cmd *Server) main(ctx context.Context, cfg *config.Config) error {
 	hashid, err := hashid.New(cfg.HashID)
 	if err != nil {
 		cmd.logger.WithLevel(logger.Error).Err(err).Msg("hashid init failed")
+		return err
+	}
+	if err := ids.Init(cfg.HashID.Salt, cfg.HashID.MinLength); err != nil {
+		cmd.logger.WithLevel(logger.Error).Err(err).Msg("ids init failed")
 		return err
 	}
 

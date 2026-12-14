@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
@@ -24,7 +25,7 @@ func (r *MessageTextMemberDelete) Create(ctx context.Context, row *model.Message
 }
 
 // Get loads a per-member delete marker for a text message and member.
-func (r *MessageTextMemberDelete) Get(ctx context.Context, messageTextID, memberID int64) (model.MessageTextMemberDelete, error) {
+func (r *MessageTextMemberDelete) Get(ctx context.Context, messageTextID ids.Message, memberID ids.Member) (model.MessageTextMemberDelete, error) {
 	var deletion model.MessageTextMemberDelete
 	err := r.db.GORM(ctx).
 		Where("message_text_id = ? AND member_id = ?", messageTextID, memberID).
@@ -37,7 +38,7 @@ func (r *MessageTextMemberDelete) Get(ctx context.Context, messageTextID, member
 }
 
 // ListByMember lists delete markers for a member ordered by text message id.
-func (r *MessageTextMemberDelete) ListByMember(ctx context.Context, memberID int64) ([]model.MessageTextMemberDelete, error) {
+func (r *MessageTextMemberDelete) ListByMember(ctx context.Context, memberID ids.Member) ([]model.MessageTextMemberDelete, error) {
 	var deletions []model.MessageTextMemberDelete
 	err := r.db.GORM(ctx).
 		Where("member_id = ?", memberID).
@@ -51,7 +52,7 @@ func (r *MessageTextMemberDelete) ListByMember(ctx context.Context, memberID int
 }
 
 // ListByMemberAndMessageTextIDs lists delete markers for a member among given text message ids.
-func (r *MessageTextMemberDelete) ListByMemberAndMessageTextIDs(ctx context.Context, memberID int64, messageTextIDs []int64) ([]model.MessageTextMemberDelete, error) {
+func (r *MessageTextMemberDelete) ListByMemberAndMessageTextIDs(ctx context.Context, memberID ids.Member, messageTextIDs []ids.Message) ([]model.MessageTextMemberDelete, error) {
 	var deletions []model.MessageTextMemberDelete
 	err := r.db.GORM(ctx).
 		Where("member_id = ? AND message_text_id IN ?", memberID, messageTextIDs).
@@ -64,7 +65,7 @@ func (r *MessageTextMemberDelete) ListByMemberAndMessageTextIDs(ctx context.Cont
 }
 
 // Delete hard-deletes a per-member delete marker for a pair.
-func (r *MessageTextMemberDelete) Delete(ctx context.Context, messageTextID, memberID int64) error {
+func (r *MessageTextMemberDelete) Delete(ctx context.Context, messageTextID ids.Message, memberID ids.Member) error {
 	err := r.db.GORM(ctx).
 		Where("message_text_id = ? AND member_id = ?", messageTextID, memberID).
 		Delete(&model.MessageTextMemberDelete{}).Error
@@ -76,7 +77,7 @@ func (r *MessageTextMemberDelete) Delete(ctx context.Context, messageTextID, mem
 }
 
 // DeleteByMessage hard-deletes every per-member delete marker for a text message.
-func (r *MessageTextMemberDelete) DeleteByMessage(ctx context.Context, messageTextID int64) error {
+func (r *MessageTextMemberDelete) DeleteByMessage(ctx context.Context, messageTextID ids.Message) error {
 	err := r.db.GORM(ctx).
 		Where("message_text_id = ?", messageTextID).
 		Delete(&model.MessageTextMemberDelete{}).Error

@@ -13,6 +13,7 @@ import (
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/errs"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/websocket"
 	mwws "github.com/a-bazrkar/fanoos-messenger/backend/internal/transport/ws/middleware"
 	gorillaws "github.com/gorilla/websocket"
@@ -292,7 +293,7 @@ func TestConnectionLimitAndTokenExpiry(t *testing.T) {
 		if id == 0 {
 			id = 4
 		}
-		identity := websocket.Identity{UserID: websocket.UserIDFromInt64(id)}
+		identity := websocket.Identity{UserID: ids.User(id)}
 		if r.URL.Query().Get("exp") == "1" {
 			identity.ExpiresAt = time.Now().Add(30 * time.Millisecond)
 		}

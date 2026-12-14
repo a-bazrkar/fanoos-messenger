@@ -1,12 +1,17 @@
 package model
 
+import (
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
+)
+
 type Conversation struct {
-	ID        int64
+	ID        ids.Conversation
 	Type      string
-	CreatedBy int64
-	CreatedAt int64
-	UpdatedAt int64
-	DeletedAt *int64
+	CreatedBy ids.User
+	CreatedAt timer.Millis `gorm:"autoCreateTime:false"`
+	UpdatedAt timer.Millis `gorm:"autoUpdateTime:false"`
+	DeletedAt *timer.Millis
 
 	// relations
 	Creator *User               `gorm:"foreignKey:CreatedBy"`
@@ -20,9 +25,9 @@ func (Conversation) TableName() string {
 }
 
 type ConversationDirect struct {
-	ConversationID int64 `gorm:"primaryKey"`
-	UserAID        int64
-	UserBID        int64
+	ConversationID ids.Conversation `gorm:"primaryKey"`
+	UserAID        ids.User
+	UserBID        ids.User
 
 	// relations
 	Conversation *Conversation `gorm:"foreignKey:ConversationID"`
@@ -35,10 +40,10 @@ func (ConversationDirect) TableName() string {
 }
 
 type ConversationGroup struct {
-	ConversationID   int64 `gorm:"primaryKey"`
+	ConversationID   ids.Conversation `gorm:"primaryKey"`
 	Name             string
 	Description      *string
-	AvatarFileID     *int64
+	AvatarFileID     *ids.File
 	IsHistoryVisible bool
 
 	// relations
@@ -52,13 +57,13 @@ func (ConversationGroup) TableName() string {
 
 type ConversationGroupInvite struct {
 	Code                string `gorm:"primaryKey"`
-	ConversationGroupID int64
-	CreatedBy           int64
+	ConversationGroupID ids.Conversation
+	CreatedBy           ids.User
 	MaxUses             *int64
 	UseCount            int64
-	ExpiresAt           *int64
-	RevokedAt           *int64
-	CreatedAt           int64
+	ExpiresAt           *timer.Millis
+	RevokedAt           *timer.Millis
+	CreatedAt           timer.Millis `gorm:"autoCreateTime:false"`
 
 	// relations
 	Group   *ConversationGroup `gorm:"foreignKey:ConversationGroupID"`
@@ -70,12 +75,12 @@ func (ConversationGroupInvite) TableName() string {
 }
 
 type ConversationGroupMembershipRequest struct {
-	ID                  int64
-	ConversationGroupID int64
-	UserID              int64
+	ID                  ids.JoinRequest
+	ConversationGroupID ids.Conversation
+	UserID              ids.User
 	Status              string
-	CreatedAt           int64
-	UpdatedAt           int64
+	CreatedAt           timer.Millis `gorm:"autoCreateTime:false"`
+	UpdatedAt           timer.Millis `gorm:"autoUpdateTime:false"`
 
 	// relations
 	Group *ConversationGroup `gorm:"foreignKey:ConversationGroupID"`

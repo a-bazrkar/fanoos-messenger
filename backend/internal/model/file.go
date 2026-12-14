@@ -1,8 +1,13 @@
 package model
 
+import (
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
+)
+
 type File struct {
-	ID         int64
-	UploaderID int64
+	ID         ids.File
+	UploaderID ids.User
 	StorageKey string
 	FileName   string
 	MimeType   string
@@ -12,8 +17,8 @@ type File struct {
 	Height     *int64
 	DurationMs *int64
 	Status     string
-	CreatedAt  int64
-	UpdatedAt  int64
+	CreatedAt  timer.Millis `gorm:"autoCreateTime:false"`
+	UpdatedAt  timer.Millis `gorm:"autoUpdateTime:false"`
 
 	// relations
 	Uploader *User

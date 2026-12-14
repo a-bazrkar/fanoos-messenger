@@ -1,13 +1,18 @@
 package model
 
+import (
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
+)
+
 type Member struct {
-	ID                     int64
-	ConversationID         int64
-	UserID                 int64
-	LastReadAt             int64
-	LastReadMessageID      *int64
-	ClearedBeforeMessageID *int64
-	UpdatedAt              int64
+	ID                     ids.Member
+	ConversationID         ids.Conversation
+	UserID                 ids.User
+	LastReadAt             timer.Millis
+	LastReadMessageID      *ids.Message
+	ClearedBeforeMessageID *ids.Message
+	UpdatedAt              timer.Millis `gorm:"autoUpdateTime:false"`
 
 	// relations
 	Conversation         *Conversation `gorm:"foreignKey:ConversationID"`
@@ -23,7 +28,7 @@ func (Member) TableName() string {
 }
 
 type MemberDirect struct {
-	MemberID int64 `gorm:"primaryKey"`
+	MemberID ids.Member `gorm:"primaryKey"`
 	IsClosed bool
 	IsMuted  bool
 
@@ -36,15 +41,15 @@ func (MemberDirect) TableName() string {
 }
 
 type MemberGroup struct {
-	MemberID                int64 `gorm:"primaryKey"`
+	MemberID                ids.Member `gorm:"primaryKey"`
 	Role                    string
 	NotificationLevel       string
-	NotificationsMutedUntil *int64
-	JoinedAt                int64
-	LeftAt                  *int64
+	NotificationsMutedUntil *timer.Millis
+	JoinedAt                timer.Millis
+	LeftAt                  *timer.Millis
 	LeftReason              *string
 	IsSilenced              bool
-	SilencedUntil           *int64
+	SilencedUntil           *timer.Millis
 
 	// relations
 	Member *Member `gorm:"foreignKey:MemberID"`

@@ -1,14 +1,19 @@
 package model
 
+import (
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
+)
+
 type Message struct {
-	ID             int64
-	ConversationID int64
-	SenderID       int64
+	ID             ids.Message
+	ConversationID ids.Conversation
+	SenderID       ids.User
 	IdempotencyKey *string
 	Kind           string
-	CreatedAt      int64
-	UpdatedAt      int64
-	DeletedAt      *int64
+	CreatedAt      timer.Millis `gorm:"autoCreateTime:false"`
+	UpdatedAt      timer.Millis `gorm:"autoUpdateTime:false"`
+	DeletedAt      *timer.Millis
 
 	// relations
 	Conversation *Conversation  `gorm:"foreignKey:ConversationID"`
@@ -23,11 +28,11 @@ func (Message) TableName() string {
 }
 
 type MessageText struct {
-	MessageID            int64 `gorm:"primaryKey"`
+	MessageID            ids.Message `gorm:"primaryKey"`
 	Content              *string
-	ReplyToMessageTextID *int64
-	ForwardedFromUserID  *int64
-	EditedAt             *int64
+	ReplyToMessageTextID *ids.Message
+	ForwardedFromUserID  *ids.User
+	EditedAt             *timer.Millis
 
 	// relations
 	Message            *Message     `gorm:"foreignKey:MessageID"`
@@ -41,8 +46,8 @@ func (MessageText) TableName() string {
 }
 
 type MessageTextAttachment struct {
-	MessageTextID int64 `gorm:"primaryKey"`
-	FileID        int64 `gorm:"primaryKey"`
+	MessageTextID ids.Message `gorm:"primaryKey"`
+	FileID        ids.File    `gorm:"primaryKey"`
 	Position      int64
 
 	// relations
@@ -54,8 +59,8 @@ func (MessageTextAttachment) TableName() string {
 }
 
 type MessageTextMention struct {
-	MessageTextID int64 `gorm:"primaryKey"`
-	UserID        int64 `gorm:"primaryKey"`
+	MessageTextID ids.Message `gorm:"primaryKey"`
+	UserID        ids.User    `gorm:"primaryKey"`
 
 	// relations
 	MessageText *MessageText `gorm:"foreignKey:MessageTextID"`
@@ -67,10 +72,10 @@ func (MessageTextMention) TableName() string {
 }
 
 type MessageTextPin struct {
-	ConversationID int64 `gorm:"primaryKey"`
-	MessageTextID  int64 `gorm:"primaryKey"`
-	PinnedBy       int64
-	PinnedAt       int64
+	ConversationID ids.Conversation `gorm:"primaryKey"`
+	MessageTextID  ids.Message      `gorm:"primaryKey"`
+	PinnedBy       ids.User
+	PinnedAt       timer.Millis
 
 	// relations
 	Conversation *Conversation `gorm:"foreignKey:ConversationID"`
@@ -83,9 +88,9 @@ func (MessageTextPin) TableName() string {
 }
 
 type MessageTextMemberDelete struct {
-	MessageTextID int64 `gorm:"primaryKey"`
-	MemberID      int64 `gorm:"primaryKey"`
-	DeletedAt     int64
+	MessageTextID ids.Message `gorm:"primaryKey"`
+	MemberID      ids.Member  `gorm:"primaryKey"`
+	DeletedAt     timer.Millis
 
 	// relations
 	MessageText *MessageText `gorm:"foreignKey:MessageTextID"`
@@ -97,7 +102,7 @@ func (MessageTextMemberDelete) TableName() string {
 }
 
 type MessageSystem struct {
-	MessageID int64 `gorm:"primaryKey"`
+	MessageID ids.Message `gorm:"primaryKey"`
 	Event     string
 	Data      *string
 
@@ -110,10 +115,10 @@ func (MessageSystem) TableName() string {
 }
 
 type MessageReaction struct {
-	MessageID int64  `gorm:"primaryKey"`
-	UserID    int64  `gorm:"primaryKey"`
-	Emoji     string `gorm:"primaryKey"`
-	CreatedAt int64
+	MessageID ids.Message  `gorm:"primaryKey"`
+	UserID    ids.User     `gorm:"primaryKey"`
+	Emoji     string       `gorm:"primaryKey"`
+	CreatedAt timer.Millis `gorm:"autoCreateTime:false"`
 
 	// relations
 	Message *Message `gorm:"foreignKey:MessageID"`

@@ -4,6 +4,8 @@ package repository
 import (
 	"context"
 	"errors"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
 	"path/filepath"
 	"testing"
 	"time"
@@ -36,7 +38,7 @@ func TestSchemaRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	now := int64(1_700_000_000)
+	now := timer.Millis(1_700_000_000_000)
 	users := NewUser(db)
 	user := &model.User{
 		Username:     "ali",
@@ -342,7 +344,7 @@ func TestSchemaRoundTrip(t *testing.T) {
 	if err != nil || len(listedDeletes) != 1 || listedDeletes[0].MessageTextID != msg.ID {
 		t.Fatalf("list member deletes = %+v, %v", listedDeletes, err)
 	}
-	batchedDeletes, err := memberDeletes.ListByMemberAndMessageTextIDs(ctx, member.ID, []int64{msg.ID})
+	batchedDeletes, err := memberDeletes.ListByMemberAndMessageTextIDs(ctx, member.ID, []ids.Message{msg.ID})
 	if err != nil || len(batchedDeletes) != 1 {
 		t.Fatalf("batch member deletes = %+v, %v", batchedDeletes, err)
 	}

@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
@@ -24,7 +25,7 @@ func (r *MessageTextPin) Create(ctx context.Context, row *model.MessageTextPin) 
 }
 
 // Get loads a pin for a conversation and text message.
-func (r *MessageTextPin) Get(ctx context.Context, conversationID, textMessageID int64) (model.MessageTextPin, error) {
+func (r *MessageTextPin) Get(ctx context.Context, conversationID ids.Conversation, textMessageID ids.Message) (model.MessageTextPin, error) {
 	var pin model.MessageTextPin
 	err := r.db.GORM(ctx).
 		Where("conversation_id = ? AND message_text_id = ?", conversationID, textMessageID).
@@ -37,7 +38,7 @@ func (r *MessageTextPin) Get(ctx context.Context, conversationID, textMessageID 
 }
 
 // ListByConversation lists pins in a conversation ordered by pin time.
-func (r *MessageTextPin) ListByConversation(ctx context.Context, conversationID int64) ([]model.MessageTextPin, error) {
+func (r *MessageTextPin) ListByConversation(ctx context.Context, conversationID ids.Conversation) ([]model.MessageTextPin, error) {
 	var pins []model.MessageTextPin
 	err := r.db.GORM(ctx).
 		Where("conversation_id = ?", conversationID).
@@ -51,7 +52,7 @@ func (r *MessageTextPin) ListByConversation(ctx context.Context, conversationID 
 }
 
 // Delete hard-deletes a pin for a conversation and text message.
-func (r *MessageTextPin) Delete(ctx context.Context, conversationID, textMessageID int64) error {
+func (r *MessageTextPin) Delete(ctx context.Context, conversationID ids.Conversation, textMessageID ids.Message) error {
 	err := r.db.GORM(ctx).
 		Where("conversation_id = ? AND message_text_id = ?", conversationID, textMessageID).
 		Delete(&model.MessageTextPin{}).Error

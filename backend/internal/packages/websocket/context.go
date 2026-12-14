@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
 )
 
 // Context is one inbound frame plus the connection it arrived on.
@@ -42,7 +43,13 @@ func (c *Context) Bind(dst any) error {
 		return nil
 	}
 	if err := json.Unmarshal(c.in.Data, dst); err != nil {
+		if ids.IsInvalid(err) {
+			return errcore.New(c.Context, keys.InvalidInput)
+		}
 		return errcore.Wrap(c.Context, keys.InvalidMessage, err)
+	}
+	if err := ids.RejectZero(dst); err != nil {
+		return errcore.New(c.Context, keys.InvalidInput)
 	}
 	return nil
 }

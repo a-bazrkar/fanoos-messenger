@@ -12,10 +12,14 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/errs"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore/classify"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/metrics"
 )
 
 func TestMain(m *testing.M) {
+	if err := ids.Init("websocket-test-salt", 10); err != nil {
+		panic(err)
+	}
 	errcore.MustRegisterCategories(errs.Categories()...)
 	errcore.MustLoad(errs.Catalogs()...)
 	os.Exit(m.Run())

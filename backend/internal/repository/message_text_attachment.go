@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
@@ -29,7 +30,7 @@ func (r *MessageTextAttachment) CreateMany(ctx context.Context, rows []model.Mes
 }
 
 // ListByTextMessage lists attachments for a text message ordered by position.
-func (r *MessageTextAttachment) ListByTextMessage(ctx context.Context, textMessageID int64) ([]model.MessageTextAttachment, error) {
+func (r *MessageTextAttachment) ListByTextMessage(ctx context.Context, textMessageID ids.Message) ([]model.MessageTextAttachment, error) {
 	var attachments []model.MessageTextAttachment
 	err := r.db.GORM(ctx).Where("message_text_id = ?", textMessageID).Order("position").Find(&attachments).Error
 	if err != nil {
@@ -40,7 +41,7 @@ func (r *MessageTextAttachment) ListByTextMessage(ctx context.Context, textMessa
 }
 
 // ListByTextMessageIDs lists attachments for the given text message ids.
-func (r *MessageTextAttachment) ListByTextMessageIDs(ctx context.Context, textMessageIDs []int64) ([]model.MessageTextAttachment, error) {
+func (r *MessageTextAttachment) ListByTextMessageIDs(ctx context.Context, textMessageIDs []ids.Message) ([]model.MessageTextAttachment, error) {
 	var attachments []model.MessageTextAttachment
 	err := r.db.GORM(ctx).Where("message_text_id IN ?", textMessageIDs).Find(&attachments).Error
 	if err != nil {
@@ -51,7 +52,7 @@ func (r *MessageTextAttachment) ListByTextMessageIDs(ctx context.Context, textMe
 }
 
 // ListByFile lists attachment rows that reference a file.
-func (r *MessageTextAttachment) ListByFile(ctx context.Context, fileID int64) ([]model.MessageTextAttachment, error) {
+func (r *MessageTextAttachment) ListByFile(ctx context.Context, fileID ids.File) ([]model.MessageTextAttachment, error) {
 	var attachments []model.MessageTextAttachment
 	err := r.db.GORM(ctx).Where("file_id = ?", fileID).Find(&attachments).Error
 	if err != nil {
@@ -62,7 +63,7 @@ func (r *MessageTextAttachment) ListByFile(ctx context.Context, fileID int64) ([
 }
 
 // Delete hard-deletes the attachment linking a text message and file.
-func (r *MessageTextAttachment) Delete(ctx context.Context, textMessageID, fileID int64) error {
+func (r *MessageTextAttachment) Delete(ctx context.Context, textMessageID ids.Message, fileID ids.File) error {
 	err := r.db.GORM(ctx).
 		Where("message_text_id = ? AND file_id = ?", textMessageID, fileID).
 		Delete(&model.MessageTextAttachment{}).Error
@@ -74,7 +75,7 @@ func (r *MessageTextAttachment) Delete(ctx context.Context, textMessageID, fileI
 }
 
 // DeleteByMessage hard-deletes every attachment for a text message.
-func (r *MessageTextAttachment) DeleteByMessage(ctx context.Context, textMessageID int64) error {
+func (r *MessageTextAttachment) DeleteByMessage(ctx context.Context, textMessageID ids.Message) error {
 	err := r.db.GORM(ctx).Where("message_text_id = ?", textMessageID).Delete(&model.MessageTextAttachment{}).Error
 	if err != nil {
 		return dbutil.ClassifyError(ctx, err)

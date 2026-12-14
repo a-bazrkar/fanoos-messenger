@@ -1,17 +1,22 @@
 package model
 
+import (
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
+)
+
 type User struct {
-	ID           int64
+	ID           ids.User
 	Username     string
 	Email        string
 	PasswordHash string
 	DisplayName  string
-	AvatarFileID *int64
+	AvatarFileID *ids.File
 	Status       string
-	LastSeenAt   *int64
-	CreatedAt    int64
-	UpdatedAt    int64
-	DeletedAt    *int64
+	LastSeenAt   *timer.Millis
+	CreatedAt    timer.Millis `gorm:"autoCreateTime:false"`
+	UpdatedAt    timer.Millis `gorm:"autoUpdateTime:false"`
+	DeletedAt    *timer.Millis
 
 	// relations
 	AvatarFile *File
@@ -22,13 +27,13 @@ func (User) TableName() string {
 }
 
 type UserRefreshToken struct {
-	ID         int64
-	UserID     int64
+	ID         ids.RefreshToken
+	UserID     ids.User
 	TokenHash  string
 	DeviceName *string
-	CreatedAt  int64
-	ExpiresAt  int64
-	RevokedAt  *int64
+	CreatedAt  timer.Millis `gorm:"autoCreateTime:false"`
+	ExpiresAt  timer.Millis
+	RevokedAt  *timer.Millis
 
 	// relations
 	User *User
@@ -39,12 +44,12 @@ func (UserRefreshToken) TableName() string {
 }
 
 type UserFriendship struct {
-	ID          int64
-	RequesterID int64
-	AddresseeID int64
+	ID          ids.Friendship
+	RequesterID ids.User
+	AddresseeID ids.User
 	Status      string
-	CreatedAt   int64
-	UpdatedAt   int64
+	CreatedAt   timer.Millis `gorm:"autoCreateTime:false"`
+	UpdatedAt   timer.Millis `gorm:"autoUpdateTime:false"`
 
 	// relations
 	Requester *User `gorm:"foreignKey:RequesterID"`
@@ -56,9 +61,9 @@ func (UserFriendship) TableName() string {
 }
 
 type UserBlock struct {
-	BlockerID int64 `gorm:"primaryKey"`
-	BlockedID int64 `gorm:"primaryKey"`
-	BlockedAt int64
+	BlockerID ids.User `gorm:"primaryKey"`
+	BlockedID ids.User `gorm:"primaryKey"`
+	BlockedAt timer.Millis
 
 	// relations
 	Blocker *User `gorm:"foreignKey:BlockerID"`

@@ -5,9 +5,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"strconv"
 	"time"
 
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
 	"github.com/golang-jwt/jwt/v5"
 )
 
@@ -27,23 +27,28 @@ func New(cfg Config) *Signer {
 }
 
 // Sign returns an access token for userID and the time it expires.
-func (s *Signer) Sign(userID int64) (string, time.Time, error) {
-	expiresAt := time.Now().Add(s.accessTTL)
+func (s *Signer) Sign(userID ids.User) (string, time.Time, error) {
+	sub, err := userID.MarshalText()
+	if err != nil {
+		return "", time.Time{}, fmt.Errorf("token: subject: %w", err)
+	}
+	now := time.Now()
+	expiresAt := now.Add(s.accessTTL)
 	claims := jwt.RegisteredClaims{
-		Subject:   strconv.FormatInt(userID, 10),
+		Subject:   string(sub),
 		Issuer:    s.issuer,
-		IssuedAt:  jwt.NewNumericDate(time.Now()),
+		IssuedAt:  jwt.NewNumericDate(now),
 		ExpiresAt: jwt.NewNumericDate(expiresAt),
 	}
 	signed, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(s.secret)
 	if err != nil {
 		return "", time.Time{}, fmt.Errorf("token: sign: %w", err)
 	}
-	return signed, expiresAt, nil 
+	return signed, expiresAt, nil
 }
 
 // Parse checks the signature, issuer, and expiry, and returns the user id.
-func (s *Signer) Parse(raw string) (int64, error) {
+func (s *Signer) Parse(raw string) (ids.User, error) {
 	parsed, err := jwt.ParseWithClaims(raw, &jwt.RegisteredClaims{}, func(t *jwt.Token) (any, error) {
 		if t.Method != jwt.SigningMethodHS256 {
 			return nil, fmt.Errorf("token: unexpected signing method")
@@ -57,8 +62,8 @@ func (s *Signer) Parse(raw string) (int64, error) {
 	if !ok || !parsed.Valid {
 		return 0, fmt.Errorf("token: invalid claims")
 	}
-	userID, err := strconv.ParseInt(claims.Subject, 10, 64)
-	if err != nil {
+	var userID ids.User
+	if err := userID.UnmarshalParam(claims.Subject); err != nil {
 		return 0, fmt.Errorf("token: subject: %w", err)
 	}
 	return userID, nil

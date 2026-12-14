@@ -27,7 +27,7 @@ func Load() (*Config, error) {
 		}
 	}
 
-	return &Config{
+	cfg := &Config{
 		Debug:   loadBool("APP_DEBUG"),
 		Metrics: loadBool("METRICS_ENABLED"),
 		Logger: logger.Config{
@@ -69,5 +69,9 @@ func Load() (*Config, error) {
 			AllowedOrigins:   loadSliceString("WEBSOCKET_ALLOWED_ORIGINS"),
 			HandshakeTimeout: loadDuration("WEBSOCKET_HANDSHAKE_TIMEOUT"),
 		},
-	}, nil
+	}
+	if err := cfg.Token.Validate(); err != nil {
+		return nil, err
+	}
+	return cfg, nil
 }

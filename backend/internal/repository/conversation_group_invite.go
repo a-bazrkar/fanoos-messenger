@@ -3,6 +3,8 @@ package repository
 import (
 	"context"
 	"errors"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/errs"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
@@ -42,7 +44,7 @@ func (r *ConversationGroupInvite) GetByCode(ctx context.Context, code string) (m
 }
 
 // ListByGroup lists invites for a group conversation.
-func (r *ConversationGroupInvite) ListByGroup(ctx context.Context, groupConversationID int64) ([]model.ConversationGroupInvite, error) {
+func (r *ConversationGroupInvite) ListByGroup(ctx context.Context, groupConversationID ids.Conversation) ([]model.ConversationGroupInvite, error) {
 	var invites []model.ConversationGroupInvite
 	err := r.db.GORM(ctx).Where("conversation_group_id = ?", groupConversationID).Find(&invites).Error
 	if err != nil {
@@ -64,7 +66,7 @@ func (r *ConversationGroupInvite) IncrementUse(ctx context.Context, code string)
 }
 
 // Revoke sets revoked_at and returns the reloaded invite.
-func (r *ConversationGroupInvite) Revoke(ctx context.Context, code string, revokedAt int64) (model.ConversationGroupInvite, error) {
+func (r *ConversationGroupInvite) Revoke(ctx context.Context, code string, revokedAt timer.Millis) (model.ConversationGroupInvite, error) {
 	err := r.db.GORM(ctx).Model(&model.ConversationGroupInvite{}).
 		Where("code = ?", code).
 		Update("revoked_at", revokedAt).Error
@@ -75,7 +77,7 @@ func (r *ConversationGroupInvite) Revoke(ctx context.Context, code string, revok
 }
 
 // UpdateExpiresAt updates expires_at and returns the reloaded invite.
-func (r *ConversationGroupInvite) UpdateExpiresAt(ctx context.Context, code string, expiresAt *int64) (model.ConversationGroupInvite, error) {
+func (r *ConversationGroupInvite) UpdateExpiresAt(ctx context.Context, code string, expiresAt *timer.Millis) (model.ConversationGroupInvite, error) {
 	err := r.db.GORM(ctx).Model(&model.ConversationGroupInvite{}).
 		Where("code = ?", code).
 		Update("expires_at", expiresAt).Error
@@ -107,7 +109,7 @@ func (r *ConversationGroupInvite) Delete(ctx context.Context, code string) error
 }
 
 // DeleteExpired hard-deletes invites whose expires_at is at or before now.
-func (r *ConversationGroupInvite) DeleteExpired(ctx context.Context, now int64) error {
+func (r *ConversationGroupInvite) DeleteExpired(ctx context.Context, now timer.Millis) error {
 	err := r.db.GORM(ctx).
 		Where("expires_at IS NOT NULL AND expires_at <= ?", now).
 		Delete(&model.ConversationGroupInvite{}).Error

@@ -3,6 +3,8 @@ package repository
 import (
 	"context"
 	"errors"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/constant"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/errs"
@@ -29,7 +31,7 @@ func (r *File) Create(ctx context.Context, row *model.File) (model.File, error) 
 }
 
 // GetByID loads a file by primary key.
-func (r *File) GetByID(ctx context.Context, id int64) (model.File, error) {
+func (r *File) GetByID(ctx context.Context, id ids.File) (model.File, error) {
 	var file model.File
 	err := r.db.GORM(ctx).Where("id = ?", id).First(&file).Error
 	if err != nil {
@@ -57,7 +59,7 @@ func (r *File) GetByStorageKey(ctx context.Context, storageKey string) (model.Fi
 }
 
 // GetByIDs loads files for the given ids.
-func (r *File) GetByIDs(ctx context.Context, ids []int64) ([]model.File, error) {
+func (r *File) GetByIDs(ctx context.Context, ids []ids.File) ([]model.File, error) {
 	var files []model.File
 	err := r.db.GORM(ctx).Where("id IN ?", ids).Find(&files).Error
 	if err != nil {
@@ -68,7 +70,7 @@ func (r *File) GetByIDs(ctx context.Context, ids []int64) ([]model.File, error) 
 }
 
 // ListByUploader lists recent files uploaded by a user.
-func (r *File) ListByUploader(ctx context.Context, uploaderID int64, limit int) ([]model.File, error) {
+func (r *File) ListByUploader(ctx context.Context, uploaderID ids.User, limit int) ([]model.File, error) {
 	var files []model.File
 	err := r.db.GORM(ctx).
 		Where("uploader_id = ?", uploaderID).
@@ -109,7 +111,7 @@ func (r *File) ListPending(ctx context.Context, limit int) ([]model.File, error)
 }
 
 // UpdateStatus updates a file's status and returns the reloaded row.
-func (r *File) UpdateStatus(ctx context.Context, id int64, status string, updatedAt int64) (model.File, error) {
+func (r *File) UpdateStatus(ctx context.Context, id ids.File, status string, updatedAt timer.Millis) (model.File, error) {
 	err := r.db.GORM(ctx).Model(&model.File{}).Where("id = ?", id).Updates(map[string]any{
 		"status":     status,
 		"updated_at": updatedAt,
@@ -121,7 +123,7 @@ func (r *File) UpdateStatus(ctx context.Context, id int64, status string, update
 }
 
 // UpdateMedia updates media dimensions/duration and returns the reloaded row.
-func (r *File) UpdateMedia(ctx context.Context, id int64, width, height, durationMs *int64, updatedAt int64) (model.File, error) {
+func (r *File) UpdateMedia(ctx context.Context, id ids.File, width, height, durationMs *int64, updatedAt timer.Millis) (model.File, error) {
 	err := r.db.GORM(ctx).Model(&model.File{}).Where("id = ?", id).Updates(map[string]any{
 		"width":       width,
 		"height":      height,
