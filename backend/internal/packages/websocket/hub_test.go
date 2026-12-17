@@ -16,7 +16,7 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/metrics"
 )
 
-func TestHubPublishUserAndDrop(t *testing.T) {
+func TestHubSendToUserAndDrop(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.SendBuffer = 1
 	hub, err := NewHub(cfg, logger.Nop(), testKeys())
@@ -32,7 +32,7 @@ func TestHubPublishUserAndDrop(t *testing.T) {
 		}
 	}
 
-	hub.PublishUser(7, Event{Type: "typing.start"})
+	hub.SendToUser(7, Event{Type: "typing.start"})
 	if takePayload(t, first) == nil || takePayload(t, second) == nil {
 		t.Fatal("user fanout missed a connection")
 	}
@@ -46,7 +46,7 @@ func TestHubPublishUserAndDrop(t *testing.T) {
 	before := metrics.DroppedSends()
 	done := make(chan struct{})
 	go func() {
-		hub.PublishUser(7, Event{Type: "typing.start"})
+		hub.SendToUser(7, Event{Type: "typing.start"})
 		close(done)
 	}()
 	select {
@@ -156,7 +156,7 @@ func TestHubCrossUserSameConnID(t *testing.T) {
 	if hub.Len() != 2 || !hub.IsOnline(1) || !hub.IsOnline(2) {
 		t.Fatalf("cross-user same id len=%d online1=%v online2=%v", hub.Len(), hub.IsOnline(1), hub.IsOnline(2))
 	}
-	if !hub.Kick(1, "same") {
+	if !hub.KickConn(1, "same") {
 		t.Fatal("kick user 1 failed")
 	}
 	first.force()
@@ -177,16 +177,16 @@ func TestHubUsersDedup(t *testing.T) {
 	if err := hub.Add(conn); err != nil {
 		t.Fatal(err)
 	}
-	hub.PublishUsers([]UserID{7, 7}, Event{Type: "typing.start"})
+	hub.SendToUsers([]UserID{7, 7}, Event{Type: "typing.start"})
 	if takePayload(t, conn) == nil {
 		t.Fatal("duplicate user id was not delivered")
 	}
 	if got := takePayload(t, conn); got != nil {
 		t.Fatalf("duplicate user id delivered twice: %s", got)
 	}
-	hub.PublishUsers(nil, Event{Type: "typing.start"})
-	hub.PublishUsers([]UserID{}, Event{Type: "typing.start"})
-	hub.PublishUser(99, Event{Type: "typing.start"})
+	hub.SendToUsers(nil, Event{Type: "typing.start"})
+	hub.SendToUsers([]UserID{}, Event{Type: "typing.start"})
+	hub.SendToUser(99, Event{Type: "typing.start"})
 	if got := takePayload(t, conn); got != nil {
 		t.Fatalf("offline publish delivered %s", got)
 	}
@@ -263,7 +263,7 @@ func TestHubKickPresence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if hub.Kick(7, "missing") {
+	if hub.KickConn(7, "missing") {
 		t.Fatal("kick of missing id succeeded")
 	}
 	if hub.KickUser(99) != 0 {
@@ -279,7 +279,7 @@ func TestHubKickPresence(t *testing.T) {
 		}
 	}
 
-	if !hub.Kick(7, "a") {
+	if !hub.KickConn(7, "a") {
 		t.Fatal("kick missed connection a")
 	}
 	if !hub.IsOnline(7) || hub.UserConnCount(7) != 2 {
@@ -304,12 +304,12 @@ func TestHubKickPresence(t *testing.T) {
 	}
 }
 
-func TestHubConnIDs(t *testing.T) {
+func TestHubUserConnIDs(t *testing.T) {
 	hub, err := NewHub(DefaultConfig(), logger.Nop(), testKeys())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if hub.ConnIDs(7) != nil {
+	if hub.UserConnIDs(7) != nil {
 		t.Fatal("empty hub returned ids")
 	}
 	first := newConn(nil, hub, "a", Identity{UserID: 7}, context.Background(), nil)
@@ -320,7 +320,7 @@ func TestHubConnIDs(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	ids := hub.ConnIDs(7)
+	ids := hub.UserConnIDs(7)
 	if len(ids) != 2 {
 		t.Fatalf("conn ids = %v", ids)
 	}
@@ -331,7 +331,7 @@ func TestHubConnIDs(t *testing.T) {
 	if !seen["a"] || !seen["b"] || seen["c"] {
 		t.Fatalf("conn ids = %v", ids)
 	}
-	if got := hub.ConnIDs(8); len(got) != 1 || got[0] != "c" {
+	if got := hub.UserConnIDs(8); len(got) != 1 || got[0] != "c" {
 		t.Fatalf("user 8 ids = %v", got)
 	}
 	if hub.Len() != hub.UserConnCount(7)+hub.UserConnCount(8) {
@@ -377,10 +377,10 @@ func TestHubPublishRacesDisconnect(t *testing.T) {
 			if err := hub.Add(conn); err != nil {
 				return
 			}
-			hub.PublishUsers([]UserID{userID, userID}, Event{Type: "typing.start", Data: map[string]int{"n": i}})
-			hub.PublishUser(userID, Event{Type: "typing.start"})
+			hub.SendToUsers([]UserID{userID, userID}, Event{Type: "typing.start", Data: map[string]int{"n": i}})
+			hub.SendToUser(userID, Event{Type: "typing.start"})
 			if i%2 == 0 {
-				hub.Kick(userID, conn.id)
+				hub.KickConn(userID, conn.id)
 			}
 			hub.remove(conn)
 		}(i)
@@ -426,7 +426,7 @@ func TestHubConnCountConsistentUnderChurn(t *testing.T) {
 				mismatch.Store(true)
 			}
 			if i%3 == 0 {
-				hub.Kick(userID, id)
+				hub.KickConn(userID, id)
 			}
 			hub.remove(conn)
 		}(i)
@@ -501,7 +501,7 @@ func TestAllowUnlimitedRate(t *testing.T) {
 	}
 }
 
-func TestPublishUsersDedupesByUserID(t *testing.T) {
+func TestSendToUsersDedupesByUserID(t *testing.T) {
 	hub, err := NewHub(DefaultConfig(), logger.Nop(), testKeys())
 	if err != nil {
 		t.Fatal(err)
@@ -514,11 +514,11 @@ func TestPublishUsersDedupesByUserID(t *testing.T) {
 	if err := hub.Add(second); err != nil {
 		t.Fatal(err)
 	}
-	hub.PublishUsers([]UserID{1, 2}, Event{Type: "typing.start"})
+	hub.SendToUsers([]UserID{1, 2}, Event{Type: "typing.start"})
 	if takePayload(t, first) == nil || takePayload(t, second) == nil {
 		t.Fatal("shared conn id skipped a user")
 	}
-	hub.PublishUsers([]UserID{1, 1}, Event{Type: "typing.start"})
+	hub.SendToUsers([]UserID{1, 1}, Event{Type: "typing.start"})
 	if takePayload(t, first) == nil {
 		t.Fatal("deduped user was not delivered")
 	}
@@ -557,7 +557,7 @@ func TestKickReasonAndUnwrittenForce(t *testing.T) {
 	if err := hub.Add(conn); err != nil {
 		t.Fatal(err)
 	}
-	if !hub.Kick(7, "a") {
+	if !hub.KickConn(7, "a") {
 		t.Fatal("kick failed")
 	}
 	select {
@@ -589,7 +589,7 @@ func TestKickSkipsQueuedDispatch(t *testing.T) {
 		handled = true
 		return nil, nil
 	})
-	if !hub.Kick(7, "a") {
+	if !hub.KickConn(7, "a") {
 		t.Fatal("kick failed")
 	}
 	conn.inbound <- inbound{Type: "ping", ID: "1"}

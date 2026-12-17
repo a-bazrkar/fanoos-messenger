@@ -2,7 +2,7 @@
 
 Keep open sockets. Route a method. Push an event to a user’s devices.
 
-This package does not decide who may see a conversation. After a database write, a higher layer calls `PublishUser`. Error keys match HTTP. See [error-handling.md](error-handling.md).
+This package does not decide who may see a conversation. After a database write, a higher layer calls `SendToUser`. Error keys match HTTP. See [error-handling.md](error-handling.md). Exported signatures: [websocket-public-apis.md](websocket-public-apis.md).
 
 ---
 
@@ -119,7 +119,7 @@ A full inbound queue (dispatch slower than the client) sends `rate_limit.exceede
 One user (every open device):
 
 ```go
-hub.PublishUser(recipientID, websocket.Event{
+hub.SendToUser(recipientID, websocket.Event{
     Type: "message.created",
     Data: message,
 })
@@ -128,7 +128,7 @@ hub.PublishUser(recipientID, websocket.Event{
 Several users (duplicate ids send once):
 
 ```go
-hub.PublishUsers([]websocket.UserID{senderID, recipientID}, websocket.Event{
+hub.SendToUsers([]websocket.UserID{senderID, recipientID}, websocket.Event{
     Type: "message.created",
     Data: message,
 })
@@ -161,7 +161,7 @@ Local to this hub only. `UserID(0)` is always offline.
 One socket:
 
 ```go
-hub.Kick(userID, connID) // close reason: "connection closed"
+hub.KickConn(userID, connID) // close reason: "connection closed"
 ```
 
 Every socket for a user:
@@ -170,7 +170,7 @@ Every socket for a user:
 n := hub.KickUser(userID)
 ```
 
-List ids for a user: `hub.ConnIDs(userID)`.
+List ids for a user: `hub.UserConnIDs(userID)`.
 
 ---
 
@@ -208,7 +208,7 @@ return nil, errcore.New(c, errs.UserNotFoundKey)
 | Token expires after connect | close **4401**, reason `Token has expired`, **no** error event (`CloseWithoutEvent`) |
 | Frame rate exceeded | `rate_limit.exceeded`, then close |
 | Full send buffer on publish/reply | drop metric, force close |
-| `Kick` / `KickUser` | normal close, reason `connection closed` |
+| `KickConn` / `KickUser` | normal close, reason `connection closed` |
 | Process shutdown | `connection.closing`, then normal close |
 | Auth errors that use `CloseWithoutEvent` | close only (e.g. unauthorized → **4401**) |
 

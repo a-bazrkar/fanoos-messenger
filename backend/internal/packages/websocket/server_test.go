@@ -98,14 +98,14 @@ func TestServerFramesUsersAndShutdown(t *testing.T) {
 		t.Fatalf("rate limit = %#v", got)
 	}
 
-	hub.PublishUser(7, websocket.Event{Type: "message.created", Data: map[string]int{"n": 9}})
+	hub.SendToUser(7, websocket.Event{Type: "message.created", Data: map[string]int{"n": 9}})
 	got = readFrame(t, owner)
 	if got["type"] != "message.created" {
 		t.Fatalf("owner push = %#v", got)
 	}
 	expectQuiet(t, member)
 
-	hub.PublishUser(7, websocket.Event{Type: "typing.start"})
+	hub.SendToUser(7, websocket.Event{Type: "typing.start"})
 	if readFrame(t, owner)["type"] != "typing.start" {
 		t.Fatal("typing missed the user")
 	}
@@ -149,9 +149,9 @@ func TestCloseWaitsWhenOnConnectIsForced(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("onConnect did not start")
 	}
-	hub.PublishUser(7, websocket.Event{Type: "typing.start"})
-	ids := hub.ConnIDs(7)
-	if len(ids) != 1 || !hub.Kick(7, ids[0]) {
+	hub.SendToUser(7, websocket.Event{Type: "typing.start"})
+	ids := hub.UserConnIDs(7)
+	if len(ids) != 1 || !hub.KickConn(7, ids[0]) {
 		t.Fatalf("kick ids=%v", ids)
 	}
 	done := make(chan error, 1)

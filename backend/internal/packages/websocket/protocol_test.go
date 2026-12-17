@@ -178,7 +178,7 @@ func TestKickClosesTargetedSockets(t *testing.T) {
 	waitUntil(t, func() bool { return hub.Len() == 1 })
 	ready(t, other)
 	id := loneID(t, hub, 8)
-	if !hub.Kick(8, id) {
+	if !hub.KickConn(8, id) {
 		t.Fatal("kick missed the remaining socket")
 	}
 	if code := readClose(t, other); code != gorillaws.CloseNormalClosure {
@@ -315,8 +315,8 @@ func TestPublishDuringDisconnect(t *testing.T) {
 			case <-stop:
 				return
 			default:
-				hub.PublishUser(7, websocket.Event{Type: "message.created", Data: map[string]int{"n": 1}})
-				hub.PublishUsers([]websocket.UserID{7, 8}, websocket.Event{Type: "typing.start"})
+				hub.SendToUser(7, websocket.Event{Type: "message.created", Data: map[string]int{"n": 1}})
+				hub.SendToUsers([]websocket.UserID{7, 8}, websocket.Event{Type: "typing.start"})
 			}
 		}
 	}()
@@ -410,7 +410,7 @@ func mustJSON(t *testing.T, frame map[string]any) string {
 
 func loneID(t *testing.T, hub *websocket.Hub, userID websocket.UserID) string {
 	t.Helper()
-	ids := hub.ConnIDs(userID)
+	ids := hub.UserConnIDs(userID)
 	if len(ids) != 1 {
 		t.Fatalf("connections = %d", len(ids))
 	}

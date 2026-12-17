@@ -323,10 +323,10 @@ Returning the service error is the whole failure path. If the definition is `use
 
 A successful result is written only when the inbound frame had an `id`. An empty `id` means the client did not ask for a reply. The handler still runs.
 
-After a write that other sockets must see, publish from the caller that owns the hub. The handler does not, unless it was given the hub. `PublishUser` and `PublishUsers` marshal once and do not wait for a slow socket. A full send buffer force-closes that socket.
+After a write that other sockets must see, publish from the caller that owns the hub. The handler does not, unless it was given the hub. `SendToUser` and `SendToUsers` marshal once and do not wait for a slow socket. A full send buffer force-closes that socket.
 
 ```go
-hub.PublishUsers([]websocket.UserID{senderID, recipientID}, websocket.Event{
+hub.SendToUsers([]websocket.UserID{senderID, recipientID}, websocket.Event{
     Type: "message.created",
     Data: payload,
 })

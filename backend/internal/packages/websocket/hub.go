@@ -10,7 +10,7 @@ import (
 )
 
 // Hub tracks open connections by user.
-// Publish methods marshal once and do not wait for a slow socket.
+// SendToUser / SendToUsers marshal once and do not wait for a slow socket.
 type Hub struct {
 	cfg       Config
 	log       logger.Logger
@@ -124,13 +124,13 @@ func (h *Hub) remove(c *Conn) {
 		Msg("websocket disconnected")
 }
 
-// PublishUser sends ev to every open socket for userID.
-func (h *Hub) PublishUser(userID UserID, ev Event) {
-	h.PublishUsers([]UserID{userID}, ev)
+// SendToUser sends ev to every open socket for userID.
+func (h *Hub) SendToUser(userID UserID, ev Event) {
+	h.SendToUsers([]UserID{userID}, ev)
 }
 
-// PublishUsers sends ev once to each open socket owned by the given users.
-func (h *Hub) PublishUsers(userIDs []UserID, ev Event) {
+// SendToUsers sends ev once to each open socket owned by the given users.
+func (h *Hub) SendToUsers(userIDs []UserID, ev Event) {
 	h.mu.RLock()
 	seen := map[UserID]struct{}{}
 	targets := make([]*Conn, 0)
@@ -167,8 +167,8 @@ func (h *Hub) publish(targets []*Conn, ev Event) {
 	}
 }
 
-// Kick closes one connection for userID. The close is immediate when the send buffer is full.
-func (h *Hub) Kick(userID UserID, connID string) bool {
+// KickConn closes one connection for userID. The close is immediate when the send buffer is full.
+func (h *Hub) KickConn(userID UserID, connID string) bool {
 	c := h.lookup(userID, connID)
 	if c == nil {
 		return false
@@ -206,8 +206,8 @@ func (h *Hub) UserConnCount(userID UserID) int {
 	return len(h.conns[userID])
 }
 
-// ConnIDs returns the connection ids currently held for userID.
-func (h *Hub) ConnIDs(userID UserID) []string {
+// UserConnIDs returns the connection ids currently held for userID.
+func (h *Hub) UserConnIDs(userID UserID) []string {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	set := h.conns[userID]
