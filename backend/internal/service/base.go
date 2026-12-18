@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/domain"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/constant"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
@@ -63,7 +64,7 @@ type UserBlockRepository interface {
 	DeleteAllByUser(ctx context.Context, userID id.User) error
 }
 
-type ConversationCoreRepository interface {
+type ConversationRepository interface {
 	Create(ctx context.Context, row *model.Conversation) (model.Conversation, error)
 	GetByID(ctx context.Context, id id.Conversation) (model.Conversation, error)
 	GetByIDs(ctx context.Context, conversationIDs []id.Conversation) ([]model.Conversation, error)
@@ -112,7 +113,7 @@ type ConversationGroupMembershipRequestRepository interface {
 	UpdateStatus(ctx context.Context, id id.JoinRequest, status constant.JoinRequestStatus, updatedAt timer.Millis) (model.ConversationGroupMembershipRequest, error)
 }
 
-type MemberCoreRepository interface {
+type MemberRepository interface {
 	Create(ctx context.Context, row *model.Member) (model.Member, error)
 	CreateMany(ctx context.Context, rows []model.Member) ([]model.Member, error)
 	Get(ctx context.Context, conversationID id.Conversation, userID id.User) (model.Member, error)
@@ -146,7 +147,7 @@ type MemberGroupRepository interface {
 	SetMemberMuted(ctx context.Context, memberID id.Member, muted bool, until *timer.Millis) (model.MemberGroup, error)
 }
 
-type MessageCoreRepository interface {
+type MessageRepository interface {
 	Create(ctx context.Context, row *model.Message) (model.Message, error)
 	GetByID(ctx context.Context, id id.Message) (model.Message, error)
 	GetByIDs(ctx context.Context, messageIDs []id.Message) ([]model.Message, error)
@@ -163,6 +164,8 @@ type MessageCoreRepository interface {
 	UpdateTimestamp(ctx context.Context, id id.Message, updatedAt timer.Millis) (model.Message, error)
 	SoftDelete(ctx context.Context, id id.Message, deletedAt, updatedAt timer.Millis) (model.Message, error)
 	Restore(ctx context.Context, id id.Message, updatedAt timer.Millis) (model.Message, error)
+	Get(ctx context.Context, conv id.Conversation, member id.Member, clearedBefore *id.Message, messageID id.Message) (model.Message, error)
+	List(ctx context.Context, conv id.Conversation, member id.Member, clearedBefore *id.Message, limit int, before, after *id.Message) (domain.Page[model.Message], error)
 }
 
 type MessageTextRepository interface {
@@ -262,9 +265,9 @@ type UserRepos struct {
 }
 
 type ConversationRepos struct {
-	ConversationCoreRepository // repo.Conversation.GetByID
-	Direct                     ConversationDirectRepository
-	Group                      GroupRepos
+	ConversationRepository // repo.Conversation.GetByID
+	Direct                 ConversationDirectRepository
+	Group                  GroupRepos
 }
 
 type GroupRepos struct {
@@ -274,21 +277,21 @@ type GroupRepos struct {
 }
 
 type MemberRepos struct {
-	MemberCoreRepository // repo.Member.Get
-	Direct               MemberDirectRepository
-	Group                MemberGroupRepository
-	MessageDelete        MemberMessageDeleteRepository
-	MessageTextPin       MemberMessageTextPinRepository
-	UnreadMention        MemberUnreadMentionRepository
-	UnreadReaction       MemberUnreadReactionRepository
+	MemberRepository // repo.Member.Get
+	Direct           MemberDirectRepository
+	Group            MemberGroupRepository
+	MessageDelete    MemberMessageDeleteRepository
+	MessageTextPin   MemberMessageTextPinRepository
+	UnreadMention    MemberUnreadMentionRepository
+	UnreadReaction   MemberUnreadReactionRepository
 }
 
 type MessageRepos struct {
-	MessageCoreRepository // repo.Message.GetByID
-	Text                  TextRepos
-	System                MessageSystemRepository
-	Attachment            MessageAttachmentRepository
-	Reaction              MessageReactionRepository
+	MessageRepository // repo.Message.GetByID
+	Text              TextRepos
+	System            MessageSystemRepository
+	Attachment        MessageAttachmentRepository
+	Reaction          MessageReactionRepository
 }
 
 type TextRepos struct {

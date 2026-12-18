@@ -7,6 +7,7 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
 
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/domain"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/errs"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
@@ -241,4 +242,44 @@ func (r *Message) Restore(ctx context.Context, id id.Message, updatedAt timer.Mi
 		return model.Message{}, dbutil.ClassifyError(ctx, err)
 	}
 	return r.GetByID(ctx, id)
+}
+
+// TODO: needs to be refactored
+func (r *Message) visible(ctx context.Context, conv id.Conversation, member id.Member, clearedBefore *id.Message) *gorm.DB {
+	q := r.db.GORM(ctx).Model(&model.Message{}).Where("messages.conversation_id = ?", conv)
+	if clearedBefore != nil {
+		q = q.Where("messages.id > ?", *clearedBefore)
+	}
+	return q.Where(
+		"NOT EXISTS (SELECT 1 FROM member_message_deletes d WHERE d.message_id = messages.id AND d.member_id = ?)",
+		member,
+	)
+}
+
+// TODO: needs to be refactored
+// Get loads one message visible to the member in the conversation.
+func (r *Message) Get(ctx context.Context, conv id.Conversation, member id.Member, clearedBefore *id.Message, messageID id.Message) (model.Message, error) {
+	var message model.Message
+	err := r.visible(ctx, conv, member, clearedBefore).Where("messages.id = ?", messageID).First(&message).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return model.Message{}, errcore.New(ctx, errs.MessageNotFoundKey)
+		}
+		return model.Message{}, dbutil.ClassifyError(ctx, err)
+	}
+	return message, nil
+}
+
+// TODO: needs to be refactored
+// List pages messages visible to the member in the conversation, newest first.
+func (r *Message) List(ctx context.Context, conv id.Conversation, member id.Member, clearedBefore *id.Message, limit int, before, after *id.Message) (domain.Page[model.Message], error) {
+	return dbutil.ListByID[model.Message](ctx, r.visible(ctx, conv, member, clearedBefore), "messages.id", limit, idPtr(before), idPtr(after))
+}
+
+func idPtr(m *id.Message) *int64 {
+	if m == nil {
+		return nil
+	}
+	v := m.Int64()
+	return &v
 }

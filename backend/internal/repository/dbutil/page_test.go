@@ -6,6 +6,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/domain"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/errs"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
@@ -130,7 +131,7 @@ func TestListByCursorDoesNotMutateQuery(t *testing.T) {
 	ctx := context.Background()
 	db := openPageDB(t)
 	q := db.Model(&pageItem{}).Where("ts >= ?", 0)
-	before := Cursor{TS: 30, ID: 3}
+	before := domain.Cursor{TS: 30, ID: 3}
 	if _, err := ListByCursor[pageItem](ctx, q, "ts", "id", 10, &before, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +182,7 @@ func TestListByCursorEqualTimestamps(t *testing.T) {
 		t.Fatal("cursor first page should have more")
 	}
 
-	before := Cursor{TS: 20, ID: 3}
+	before := domain.Cursor{TS: 20, ID: 3}
 	older, err := ListByCursor[pageItem](ctx, db.Model(&pageItem{}), "ts", "id", 2, &before, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -191,7 +192,7 @@ func TestListByCursorEqualTimestamps(t *testing.T) {
 		t.Fatal("cursor older page should be last")
 	}
 
-	after := Cursor{TS: 20, ID: 2}
+	after := domain.Cursor{TS: 20, ID: 2}
 	newer, err := ListByCursor[pageItem](ctx, db.Model(&pageItem{}), "ts", "id", 2, nil, &after)
 	if err != nil {
 		t.Fatal(err)

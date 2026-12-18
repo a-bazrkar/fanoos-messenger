@@ -4,46 +4,34 @@ import (
 	"context"
 	"slices"
 
-	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/domain"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/constant"
 	"gorm.io/gorm"
 )
 
-const (
-	defaultPageLimit = 50
-	maxPageLimit     = 100
-)
-
-// Page is one repository list page. Items are newest-first.
-// HasMore means more rows exist in the direction that was asked.
-type Page[T any] struct {
-	Items   []T
-	HasMore bool
-}
-
-// Cursor is a (timestamp, id) keyset position. Timestamp must be NOT NULL.
-type Cursor struct {
-	TS timer.Millis
-	ID int64
-}
+// Column is a column name written in code. Pass a string literal or a
+// constant, never request input.
+type Column string
 
 // ListByID pages q by idCol. Default order is newest id first.
 // before keeps rows with a smaller id. after keeps rows with a larger id,
 // then reverses so Items stay newest-first.
 // If both before and after are set, after wins. Callers validate this at the request.
 // q must already include the caller's scope.
-// idCol must be a constant written in the repository, never request input.
+// idCol is a Column written in the repository, never request input.
 // A qualified name such as messages.id is allowed for joined queries.
-func ListByID[T any](ctx context.Context, q *gorm.DB, idCol string, limit int, before, after *int64) (Page[T], error) {
+func ListByID[T any](ctx context.Context, q *gorm.DB, idCol Column, limit int, before, after *int64) (domain.Page[T], error) {
 	q = q.WithContext(ctx)
 	limit = clampLimit(limit)
 
+	col := string(idCol)
 	switch {
 	case after != nil:
-		q = q.Where(idCol+" > ?", *after).Order(idCol + " ASC")
+		q = q.Where(col+" > ?", *after).Order(col + " ASC")
 	case before != nil:
-		q = q.Where(idCol+" < ?", *before).Order(idCol + " DESC")
+		q = q.Where(col+" < ?", *before).Order(col + " DESC")
 	default:
-		q = q.Order(idCol + " DESC")
+		q = q.Order(col + " DESC")
 	}
 
 	return findPage[T](ctx, q, limit, after != nil)
@@ -54,29 +42,31 @@ func ListByID[T any](ctx context.Context, q *gorm.DB, idCol string, limit int, b
 // after is strictly newer, then reversed so Items stay newest-first.
 // If both before and after are set, after wins. Callers validate this at the request.
 // q must already include the caller's scope.
-// tsCol and idCol must be constants written in the repository, never request input.
+// tsCol and idCol are Column values written in the repository, never request input.
 // Qualified names such as messages.updated_at are allowed for joined queries.
-func ListByCursor[T any](ctx context.Context, q *gorm.DB, tsCol, idCol string, limit int, before, after *Cursor) (Page[T], error) {
+func ListByCursor[T any](ctx context.Context, q *gorm.DB, tsCol, idCol Column, limit int, before, after *domain.Cursor) (domain.Page[T], error) {
 	q = q.WithContext(ctx)
 	limit = clampLimit(limit)
 
-	key := "(" + tsCol + ", " + idCol + ")"
+	ts := string(tsCol)
+	id := string(idCol)
+	key := "(" + ts + ", " + id + ")"
 	switch {
 	case after != nil:
-		q = q.Where(key+" > (?, ?)", int64(after.TS), after.ID).Order(tsCol + " ASC, " + idCol + " ASC")
+		q = q.Where(key+" > (?, ?)", int64(after.TS), after.ID).Order(ts + " ASC, " + id + " ASC")
 	case before != nil:
-		q = q.Where(key+" < (?, ?)", int64(before.TS), before.ID).Order(tsCol + " DESC, " + idCol + " DESC")
+		q = q.Where(key+" < (?, ?)", int64(before.TS), before.ID).Order(ts + " DESC, " + id + " DESC")
 	default:
-		q = q.Order(tsCol + " DESC, " + idCol + " DESC")
+		q = q.Order(ts + " DESC, " + id + " DESC")
 	}
 
 	return findPage[T](ctx, q, limit, after != nil)
 }
 
-func findPage[T any](ctx context.Context, q *gorm.DB, limit int, reverse bool) (Page[T], error) {
+func findPage[T any](ctx context.Context, q *gorm.DB, limit int, reverse bool) (domain.Page[T], error) {
 	var items []T
 	if err := q.Limit(limit + 1).Find(&items).Error; err != nil {
-		return Page[T]{}, ClassifyError(ctx, err)
+		return domain.Page[T]{}, ClassifyError(ctx, err)
 	}
 	hasMore := len(items) > limit
 	if hasMore {
@@ -88,15 +78,15 @@ func findPage[T any](ctx context.Context, q *gorm.DB, limit int, reverse bool) (
 	if items == nil {
 		items = []T{}
 	}
-	return Page[T]{Items: items, HasMore: hasMore}, nil
+	return domain.Page[T]{Items: items, HasMore: hasMore}, nil
 }
 
 func clampLimit(limit int) int {
 	if limit <= 0 {
-		limit = defaultPageLimit
+		limit = constant.PageDefaultLimit
 	}
-	if limit > maxPageLimit {
-		return maxPageLimit
+	if limit > constant.PageMaxLimit {
+		return constant.PageMaxLimit
 	}
 	return limit
 }

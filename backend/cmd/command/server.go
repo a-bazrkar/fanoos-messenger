@@ -80,8 +80,8 @@ func (cmd *Server) main(ctx context.Context, cfg *config.Config) error {
 			Block:          repository.NewUserBlock(db),
 		},
 		Conversation: service.ConversationRepos{
-			ConversationCoreRepository: repository.NewConversation(db),
-			Direct:                     repository.NewConversationDirect(db),
+			ConversationRepository: repository.NewConversation(db),
+			Direct:                 repository.NewConversationDirect(db),
 			Group: service.GroupRepos{
 				ConversationGroupRepository: repository.NewConversationGroup(db),
 				Invite:                      repository.NewConversationGroupInvite(db),
@@ -89,16 +89,16 @@ func (cmd *Server) main(ctx context.Context, cfg *config.Config) error {
 			},
 		},
 		Member: service.MemberRepos{
-			MemberCoreRepository: repository.NewMember(db),
-			Direct:               repository.NewMemberDirect(db),
-			Group:                repository.NewMemberGroup(db),
-			MessageDelete:        repository.NewMemberMessageDelete(db),
-			MessageTextPin:       repository.NewMemberMessageTextPin(db),
-			UnreadMention:        repository.NewMemberUnreadMention(db),
-			UnreadReaction:       repository.NewMemberUnreadReaction(db),
+			MemberRepository: repository.NewMember(db),
+			Direct:           repository.NewMemberDirect(db),
+			Group:            repository.NewMemberGroup(db),
+			MessageDelete:    repository.NewMemberMessageDelete(db),
+			MessageTextPin:   repository.NewMemberMessageTextPin(db),
+			UnreadMention:    repository.NewMemberUnreadMention(db),
+			UnreadReaction:   repository.NewMemberUnreadReaction(db),
 		},
 		Message: service.MessageRepos{
-			MessageCoreRepository: repository.NewMessage(db),
+			MessageRepository: repository.NewMessage(db),
 			Text: service.TextRepos{
 				MessageTextRepository: repository.NewMessageText(db),
 				Pin:                   repository.NewMessageTextPin(db),
