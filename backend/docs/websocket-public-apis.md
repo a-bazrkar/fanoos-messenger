@@ -9,7 +9,7 @@ Exported surface of `internal/packages/websocket`. How to wire it: [websocket.md
 ## Types
 
 ```go
-type UserID = ids.User
+type UserID int64
 ```
 Typed user id on a socket. Cast with `UserID(n)`; use `.Int64()` for logs/SQL.
 

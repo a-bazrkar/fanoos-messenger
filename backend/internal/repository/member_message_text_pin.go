@@ -3,7 +3,7 @@ package repository
 import (
 	"context"
 
-	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
@@ -26,7 +26,7 @@ func (r *MemberMessageTextPin) Create(ctx context.Context, row *model.MemberMess
 }
 
 // Get loads a per-member pin for a text message and member.
-func (r *MemberMessageTextPin) Get(ctx context.Context, messageTextID ids.Message, memberID ids.Member) (model.MemberMessageTextPin, error) {
+func (r *MemberMessageTextPin) Get(ctx context.Context, messageTextID id.Message, memberID id.Member) (model.MemberMessageTextPin, error) {
 	var pin model.MemberMessageTextPin
 	err := r.db.GORM(ctx).
 		Where("message_text_id = ? AND member_id = ?", messageTextID, memberID).
@@ -39,7 +39,7 @@ func (r *MemberMessageTextPin) Get(ctx context.Context, messageTextID ids.Messag
 }
 
 // ListByMember lists pins for a member ordered by pin time.
-func (r *MemberMessageTextPin) ListByMember(ctx context.Context, memberID ids.Member) ([]model.MemberMessageTextPin, error) {
+func (r *MemberMessageTextPin) ListByMember(ctx context.Context, memberID id.Member) ([]model.MemberMessageTextPin, error) {
 	var pins []model.MemberMessageTextPin
 	err := r.db.GORM(ctx).
 		Where("member_id = ?", memberID).
@@ -52,8 +52,8 @@ func (r *MemberMessageTextPin) ListByMember(ctx context.Context, memberID ids.Me
 	return pins, nil
 }
 
-// ListByMemberAndMessageTextIDs lists pins for a member among given text message ids.
-func (r *MemberMessageTextPin) ListByMemberAndMessageTextIDs(ctx context.Context, memberID ids.Member, messageTextIDs []ids.Message) ([]model.MemberMessageTextPin, error) {
+// ListByMemberAndMessageTextIDs lists pins for a member among given text message id.
+func (r *MemberMessageTextPin) ListByMemberAndMessageTextIDs(ctx context.Context, memberID id.Member, messageTextIDs []id.Message) ([]model.MemberMessageTextPin, error) {
 	var pins []model.MemberMessageTextPin
 	err := r.db.GORM(ctx).
 		Where("member_id = ? AND message_text_id IN ?", memberID, messageTextIDs).
@@ -66,7 +66,7 @@ func (r *MemberMessageTextPin) ListByMemberAndMessageTextIDs(ctx context.Context
 }
 
 // Delete hard-deletes a per-member pin for a pair.
-func (r *MemberMessageTextPin) Delete(ctx context.Context, messageTextID ids.Message, memberID ids.Member) error {
+func (r *MemberMessageTextPin) Delete(ctx context.Context, messageTextID id.Message, memberID id.Member) error {
 	err := r.db.GORM(ctx).
 		Where("message_text_id = ? AND member_id = ?", messageTextID, memberID).
 		Delete(&model.MemberMessageTextPin{}).Error
@@ -78,7 +78,7 @@ func (r *MemberMessageTextPin) Delete(ctx context.Context, messageTextID ids.Mes
 }
 
 // DeleteByMessage hard-deletes every per-member pin for a text message.
-func (r *MemberMessageTextPin) DeleteByMessage(ctx context.Context, messageTextID ids.Message) error {
+func (r *MemberMessageTextPin) DeleteByMessage(ctx context.Context, messageTextID id.Message) error {
 	err := r.db.GORM(ctx).
 		Where("message_text_id = ?", messageTextID).
 		Delete(&model.MemberMessageTextPin{}).Error

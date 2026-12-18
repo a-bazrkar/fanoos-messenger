@@ -8,17 +8,18 @@ import (
 	"testing"
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/errs"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore/classify"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore/transport"
-	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/hashid"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/logger"
 	"github.com/gin-gonic/gin"
 )
 
 func TestMain(m *testing.M) {
 	gin.SetMode(gin.TestMode)
-	if err := ids.Init(ids.Config{
+	if err := hashid.Init(hashid.Config{
 		Salt:      "handler-test-salt",
 		MinLength: 10,
 		Alphabet:  "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890",
@@ -31,12 +32,12 @@ func TestMain(m *testing.M) {
 }
 
 type idRequest struct {
-	ID   ids.User          `json:"id" form:"id" uri:"id"`
-	Note *ids.Conversation `json:"note" form:"note" uri:"note"`
+	ID   id.User          `json:"id" form:"id" uri:"id"`
+	Note *id.Conversation `json:"note" form:"note" uri:"note"`
 }
 
 func TestGinIDBinding(t *testing.T) {
-	hash, err := ids.User(7).MarshalText()
+	hash, err := id.User(7).MarshalText()
 	if err != nil {
 		t.Fatal(err)
 	}

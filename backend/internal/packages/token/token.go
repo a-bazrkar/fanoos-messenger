@@ -7,9 +7,12 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/hashid"
 	"github.com/golang-jwt/jwt/v5"
 )
+
+type subjectKind struct{}
+type subjectID = hashid.ID[subjectKind]
 
 // Signer issues and checks HMAC access tokens.
 type Signer struct {
@@ -27,8 +30,8 @@ func New(cfg Config) *Signer {
 }
 
 // Sign returns an access token for userID and the time it expires.
-func (s *Signer) Sign(userID ids.User) (string, time.Time, error) {
-	sub, err := userID.MarshalText()
+func (s *Signer) Sign(userID int64) (string, time.Time, error) {
+	sub, err := subjectID(userID).MarshalText()
 	if err != nil {
 		return "", time.Time{}, fmt.Errorf("token: subject: %w", err)
 	}
@@ -48,7 +51,7 @@ func (s *Signer) Sign(userID ids.User) (string, time.Time, error) {
 }
 
 // Parse checks the signature, issuer, and expiry, and returns the user id.
-func (s *Signer) Parse(raw string) (ids.User, error) {
+func (s *Signer) Parse(raw string) (int64, error) {
 	parsed, err := jwt.ParseWithClaims(raw, &jwt.RegisteredClaims{}, func(t *jwt.Token) (any, error) {
 		if t.Method != jwt.SigningMethodHS256 {
 			return nil, fmt.Errorf("token: unexpected signing method")
@@ -62,11 +65,11 @@ func (s *Signer) Parse(raw string) (ids.User, error) {
 	if !ok || !parsed.Valid {
 		return 0, fmt.Errorf("token: invalid claims")
 	}
-	var userID ids.User
+	var userID subjectID
 	if err := userID.UnmarshalParam(claims.Subject); err != nil {
 		return 0, fmt.Errorf("token: subject: %w", err)
 	}
-	return userID, nil
+	return userID.Int64(), nil
 }
 
 // NewRefresh returns a random refresh token and the SHA-256 hex stored in tokens.token_hash.

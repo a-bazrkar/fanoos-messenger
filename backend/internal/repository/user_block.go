@@ -3,7 +3,7 @@ package repository
 import (
 	"context"
 	"errors"
-	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/errs"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
@@ -29,7 +29,7 @@ func (r *UserBlock) Create(ctx context.Context, row *model.UserBlock) (model.Use
 }
 
 // Get loads a block for a blocker/blocked pair.
-func (r *UserBlock) Get(ctx context.Context, blockerID, blockedID ids.User) (model.UserBlock, error) {
+func (r *UserBlock) Get(ctx context.Context, blockerID, blockedID id.User) (model.UserBlock, error) {
 	var block model.UserBlock
 	err := r.db.GORM(ctx).
 		Where("blocker_id = ? AND blocked_id = ?", blockerID, blockedID).
@@ -45,7 +45,7 @@ func (r *UserBlock) Get(ctx context.Context, blockerID, blockedID ids.User) (mod
 }
 
 // ListByBlocker lists blocks created by a user, newest first.
-func (r *UserBlock) ListByBlocker(ctx context.Context, blockerID ids.User) ([]model.UserBlock, error) {
+func (r *UserBlock) ListByBlocker(ctx context.Context, blockerID id.User) ([]model.UserBlock, error) {
 	var blocks []model.UserBlock
 	err := r.db.GORM(ctx).Where("blocker_id = ?", blockerID).Order("blocked_at DESC").Find(&blocks).Error
 	if err != nil {
@@ -56,7 +56,7 @@ func (r *UserBlock) ListByBlocker(ctx context.Context, blockerID ids.User) ([]mo
 }
 
 // ListByBlocked lists blocks targeting a user.
-func (r *UserBlock) ListByBlocked(ctx context.Context, blockedID ids.User) ([]model.UserBlock, error) {
+func (r *UserBlock) ListByBlocked(ctx context.Context, blockedID id.User) ([]model.UserBlock, error) {
 	var blocks []model.UserBlock
 	err := r.db.GORM(ctx).Where("blocked_id = ?", blockedID).Find(&blocks).Error
 	if err != nil {
@@ -67,7 +67,7 @@ func (r *UserBlock) ListByBlocked(ctx context.Context, blockedID ids.User) ([]mo
 }
 
 // ListBetween lists blocks in either direction between two users.
-func (r *UserBlock) ListBetween(ctx context.Context, userID, otherID ids.User) ([]model.UserBlock, error) {
+func (r *UserBlock) ListBetween(ctx context.Context, userID, otherID id.User) ([]model.UserBlock, error) {
 	var blocks []model.UserBlock
 	err := r.db.GORM(ctx).
 		Where(
@@ -83,7 +83,7 @@ func (r *UserBlock) ListBetween(ctx context.Context, userID, otherID ids.User) (
 }
 
 // Delete hard-deletes a block for a blocker/blocked pair.
-func (r *UserBlock) Delete(ctx context.Context, blockerID, blockedID ids.User) error {
+func (r *UserBlock) Delete(ctx context.Context, blockerID, blockedID id.User) error {
 	err := r.db.GORM(ctx).
 		Where("blocker_id = ? AND blocked_id = ?", blockerID, blockedID).
 		Delete(&model.UserBlock{}).Error
@@ -95,7 +95,7 @@ func (r *UserBlock) Delete(ctx context.Context, blockerID, blockedID ids.User) e
 }
 
 // DeleteAllByUser hard-deletes every block involving a user as either side.
-func (r *UserBlock) DeleteAllByUser(ctx context.Context, userID ids.User) error {
+func (r *UserBlock) DeleteAllByUser(ctx context.Context, userID id.User) error {
 	err := r.db.GORM(ctx).
 		Where("blocker_id = ? OR blocked_id = ?", userID, userID).
 		Delete(&model.UserBlock{}).Error

@@ -1,15 +1,15 @@
 package model
 
 import (
-	"github.com/a-bazrkar/fanoos-messenger/backend/internal/constant"
-	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/constant"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
 )
 
 type Conversation struct {
-	ID             ids.Conversation
+	ID             id.Conversation
 	Type           constant.ConversationType
-	CreatedBy      ids.User
+	CreatedBy      id.User
 	IdempotencyKey *string
 	CreatedAt      timer.Millis `gorm:"autoCreateTime:false"`
 	UpdatedAt      timer.Millis `gorm:"autoUpdateTime:false"`
@@ -27,9 +27,9 @@ func (Conversation) TableName() string {
 }
 
 type ConversationDirect struct {
-	ConversationID ids.Conversation `gorm:"primaryKey"`
-	UserAID        ids.User
-	UserBID        ids.User
+	ConversationID id.Conversation `gorm:"primaryKey"`
+	UserAID        id.User
+	UserBID        id.User
 
 	// relations
 	Conversation *Conversation `gorm:"foreignKey:ConversationID"`
@@ -42,10 +42,10 @@ func (ConversationDirect) TableName() string {
 }
 
 type ConversationGroup struct {
-	ConversationID   ids.Conversation `gorm:"primaryKey"`
+	ConversationID   id.Conversation `gorm:"primaryKey"`
 	Name             string
 	Description      *string
-	AvatarFileID     *ids.File
+	AvatarFileID     *id.File
 	IsHistoryVisible bool
 
 	// relations
@@ -59,8 +59,8 @@ func (ConversationGroup) TableName() string {
 
 type ConversationGroupInvite struct {
 	Code                string `gorm:"primaryKey"`
-	ConversationGroupID ids.Conversation
-	CreatedBy           ids.User
+	ConversationGroupID id.Conversation
+	CreatedBy           id.User
 	MaxUses             *int64
 	UseCount            int64
 	ExpiresAt           *timer.Millis
@@ -77,9 +77,9 @@ func (ConversationGroupInvite) TableName() string {
 }
 
 type ConversationGroupMembershipRequest struct {
-	ID                  ids.JoinRequest
-	ConversationGroupID ids.Conversation
-	UserID              ids.User
+	ID                  id.JoinRequest
+	ConversationGroupID id.Conversation
+	UserID              id.User
 	Status              constant.JoinRequestStatus
 	CreatedAt           timer.Millis `gorm:"autoCreateTime:false"`
 	UpdatedAt           timer.Millis `gorm:"autoUpdateTime:false"`

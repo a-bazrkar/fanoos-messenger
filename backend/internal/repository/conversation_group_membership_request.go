@@ -3,10 +3,10 @@ package repository
 import (
 	"context"
 
-	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
 
-	"github.com/a-bazrkar/fanoos-messenger/backend/internal/constant"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/constant"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/repository/dbutil"
@@ -28,7 +28,7 @@ func (r *ConversationGroupMembershipRequest) Create(ctx context.Context, row *mo
 }
 
 // GetByID loads a membership request by primary key.
-func (r *ConversationGroupMembershipRequest) GetByID(ctx context.Context, id ids.JoinRequest) (model.ConversationGroupMembershipRequest, error) {
+func (r *ConversationGroupMembershipRequest) GetByID(ctx context.Context, id id.JoinRequest) (model.ConversationGroupMembershipRequest, error) {
 	var request model.ConversationGroupMembershipRequest
 	err := r.db.GORM(ctx).Where("id = ?", id).First(&request).Error
 	if err != nil {
@@ -39,7 +39,7 @@ func (r *ConversationGroupMembershipRequest) GetByID(ctx context.Context, id ids
 }
 
 // GetPending loads the pending request for a user in a group.
-func (r *ConversationGroupMembershipRequest) GetPending(ctx context.Context, groupConversationID ids.Conversation, userID ids.User) (model.ConversationGroupMembershipRequest, error) {
+func (r *ConversationGroupMembershipRequest) GetPending(ctx context.Context, groupConversationID id.Conversation, userID id.User) (model.ConversationGroupMembershipRequest, error) {
 	var request model.ConversationGroupMembershipRequest
 	err := r.db.GORM(ctx).
 		Where(
@@ -55,7 +55,7 @@ func (r *ConversationGroupMembershipRequest) GetPending(ctx context.Context, gro
 }
 
 // ListPendingByGroup lists pending requests for a group in creation order.
-func (r *ConversationGroupMembershipRequest) ListPendingByGroup(ctx context.Context, groupConversationID ids.Conversation) ([]model.ConversationGroupMembershipRequest, error) {
+func (r *ConversationGroupMembershipRequest) ListPendingByGroup(ctx context.Context, groupConversationID id.Conversation) ([]model.ConversationGroupMembershipRequest, error) {
 	var requests []model.ConversationGroupMembershipRequest
 	err := r.db.GORM(ctx).
 		Where("conversation_group_id = ? AND status = ?", groupConversationID, constant.ConversationGroupMembershipRequestStatusPending).
@@ -69,7 +69,7 @@ func (r *ConversationGroupMembershipRequest) ListPendingByGroup(ctx context.Cont
 }
 
 // ListByUser lists membership requests for a user, newest first.
-func (r *ConversationGroupMembershipRequest) ListByUser(ctx context.Context, userID ids.User) ([]model.ConversationGroupMembershipRequest, error) {
+func (r *ConversationGroupMembershipRequest) ListByUser(ctx context.Context, userID id.User) ([]model.ConversationGroupMembershipRequest, error) {
 	var requests []model.ConversationGroupMembershipRequest
 	err := r.db.GORM(ctx).
 		Where("user_id = ?", userID).
@@ -83,7 +83,7 @@ func (r *ConversationGroupMembershipRequest) ListByUser(ctx context.Context, use
 }
 
 // UpdateStatus updates status and returns the reloaded request.
-func (r *ConversationGroupMembershipRequest) UpdateStatus(ctx context.Context, id ids.JoinRequest, status constant.JoinRequestStatus, updatedAt timer.Millis) (model.ConversationGroupMembershipRequest, error) {
+func (r *ConversationGroupMembershipRequest) UpdateStatus(ctx context.Context, id id.JoinRequest, status constant.JoinRequestStatus, updatedAt timer.Millis) (model.ConversationGroupMembershipRequest, error) {
 	err := r.db.GORM(ctx).Model(&model.ConversationGroupMembershipRequest{}).Where("id = ?", id).Updates(map[string]any{
 		"status":     status,
 		"updated_at": updatedAt,

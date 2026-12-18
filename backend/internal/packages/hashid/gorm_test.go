@@ -1,4 +1,4 @@
-package ids
+package hashid
 
 import (
 	"testing"
@@ -9,7 +9,7 @@ import (
 )
 
 type storedRow struct {
-	ID        User         `gorm:"primaryKey"`
+	ID        testID       `gorm:"primaryKey"`
 	CreatedAt timer.Millis `gorm:"autoCreateTime:false"`
 	UpdatedAt timer.Millis `gorm:"autoUpdateTime:false"`
 }
@@ -24,7 +24,7 @@ func TestGORMSaveAndLoad(t *testing.T) {
 	}
 
 	var loaded storedRow
-	if err := db.First(&loaded, "id = ?", User(42)).Error; err != nil {
+	if err := db.First(&loaded, "id = ?", testID(42)).Error; err != nil {
 		t.Fatal(err)
 	}
 	if loaded.ID != 42 || loaded.CreatedAt != created || loaded.UpdatedAt != updated {
@@ -37,7 +37,7 @@ func TestGORMSaveAndLoad(t *testing.T) {
 		t.Fatal(err)
 	}
 	var afterSave storedRow
-	if err := db.First(&afterSave, "id = ?", User(42)).Error; err != nil {
+	if err := db.First(&afterSave, "id = ?", testID(42)).Error; err != nil {
 		t.Fatal(err)
 	}
 	if afterSave.UpdatedAt != exact || afterSave.CreatedAt != created {
@@ -45,13 +45,13 @@ func TestGORMSaveAndLoad(t *testing.T) {
 	}
 
 	replaced := timer.Millis(1_700_000_222_222)
-	if err := db.Model(&storedRow{}).Where("id = ?", User(42)).Updates(map[string]any{
+	if err := db.Model(&storedRow{}).Where("id = ?", testID(42)).Updates(map[string]any{
 		"updated_at": replaced,
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
 	var afterUpdate storedRow
-	if err := db.First(&afterUpdate, "id = ?", User(42)).Error; err != nil {
+	if err := db.First(&afterUpdate, "id = ?", testID(42)).Error; err != nil {
 		t.Fatal(err)
 	}
 	if afterUpdate.UpdatedAt != replaced {

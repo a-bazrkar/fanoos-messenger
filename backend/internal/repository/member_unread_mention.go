@@ -3,7 +3,7 @@ package repository
 import (
 	"context"
 
-	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
@@ -31,7 +31,7 @@ func (r *MemberUnreadMention) CreateMany(ctx context.Context, rows []model.Membe
 }
 
 // Get loads an unread mention for a member and message.
-func (r *MemberUnreadMention) Get(ctx context.Context, memberID ids.Member, messageID ids.Message) (model.MemberUnreadMention, error) {
+func (r *MemberUnreadMention) Get(ctx context.Context, memberID id.Member, messageID id.Message) (model.MemberUnreadMention, error) {
 	var mention model.MemberUnreadMention
 	err := r.db.GORM(ctx).
 		Where("member_id = ? AND message_id = ?", memberID, messageID).
@@ -44,7 +44,7 @@ func (r *MemberUnreadMention) Get(ctx context.Context, memberID ids.Member, mess
 }
 
 // ListByMember lists unread mentions for a member ordered by message id.
-func (r *MemberUnreadMention) ListByMember(ctx context.Context, memberID ids.Member) ([]model.MemberUnreadMention, error) {
+func (r *MemberUnreadMention) ListByMember(ctx context.Context, memberID id.Member) ([]model.MemberUnreadMention, error) {
 	var mentions []model.MemberUnreadMention
 	err := r.db.GORM(ctx).
 		Where("member_id = ?", memberID).
@@ -57,8 +57,8 @@ func (r *MemberUnreadMention) ListByMember(ctx context.Context, memberID ids.Mem
 	return mentions, nil
 }
 
-// ListByMemberAndMessageIDs lists unread mentions for a member among given message ids.
-func (r *MemberUnreadMention) ListByMemberAndMessageIDs(ctx context.Context, memberID ids.Member, messageIDs []ids.Message) ([]model.MemberUnreadMention, error) {
+// ListByMemberAndMessageIDs lists unread mentions for a member among given message id.
+func (r *MemberUnreadMention) ListByMemberAndMessageIDs(ctx context.Context, memberID id.Member, messageIDs []id.Message) ([]model.MemberUnreadMention, error) {
 	var mentions []model.MemberUnreadMention
 	err := r.db.GORM(ctx).
 		Where("member_id = ? AND message_id IN ?", memberID, messageIDs).
@@ -71,7 +71,7 @@ func (r *MemberUnreadMention) ListByMemberAndMessageIDs(ctx context.Context, mem
 }
 
 // Delete hard-deletes an unread mention for a member and message.
-func (r *MemberUnreadMention) Delete(ctx context.Context, memberID ids.Member, messageID ids.Message) error {
+func (r *MemberUnreadMention) Delete(ctx context.Context, memberID id.Member, messageID id.Message) error {
 	err := r.db.GORM(ctx).
 		Where("member_id = ? AND message_id = ?", memberID, messageID).
 		Delete(&model.MemberUnreadMention{}).Error
@@ -83,7 +83,7 @@ func (r *MemberUnreadMention) Delete(ctx context.Context, memberID ids.Member, m
 }
 
 // DeleteByMember hard-deletes every unread mention for a member.
-func (r *MemberUnreadMention) DeleteByMember(ctx context.Context, memberID ids.Member) error {
+func (r *MemberUnreadMention) DeleteByMember(ctx context.Context, memberID id.Member) error {
 	err := r.db.GORM(ctx).
 		Where("member_id = ?", memberID).
 		Delete(&model.MemberUnreadMention{}).Error
@@ -95,7 +95,7 @@ func (r *MemberUnreadMention) DeleteByMember(ctx context.Context, memberID ids.M
 }
 
 // DeleteByMessage hard-deletes every unread mention for a message.
-func (r *MemberUnreadMention) DeleteByMessage(ctx context.Context, messageID ids.Message) error {
+func (r *MemberUnreadMention) DeleteByMessage(ctx context.Context, messageID id.Message) error {
 	err := r.db.GORM(ctx).
 		Where("message_id = ?", messageID).
 		Delete(&model.MemberUnreadMention{}).Error

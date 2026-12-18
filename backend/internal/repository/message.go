@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/errs"
@@ -31,7 +31,7 @@ func (r *Message) Create(ctx context.Context, row *model.Message) (model.Message
 }
 
 // GetByID loads a message by primary key.
-func (r *Message) GetByID(ctx context.Context, id ids.Message) (model.Message, error) {
+func (r *Message) GetByID(ctx context.Context, id id.Message) (model.Message, error) {
 	var message model.Message
 	err := r.db.GORM(ctx).Where("id = ?", id).First(&message).Error
 	if err != nil {
@@ -45,9 +45,9 @@ func (r *Message) GetByID(ctx context.Context, id ids.Message) (model.Message, e
 }
 
 // GetByIDs loads messages for the given ids.
-func (r *Message) GetByIDs(ctx context.Context, ids []ids.Message) ([]model.Message, error) {
+func (r *Message) GetByIDs(ctx context.Context, messageIDs []id.Message) ([]model.Message, error) {
 	var messages []model.Message
-	err := r.db.GORM(ctx).Where("id IN ?", ids).Find(&messages).Error
+	err := r.db.GORM(ctx).Where("id IN ?", messageIDs).Find(&messages).Error
 	if err != nil {
 		return nil, dbutil.ClassifyError(ctx, err)
 	}
@@ -56,7 +56,7 @@ func (r *Message) GetByIDs(ctx context.Context, ids []ids.Message) ([]model.Mess
 }
 
 // GetByIdempotencyKey loads a message by sender and idempotency key.
-func (r *Message) GetByIdempotencyKey(ctx context.Context, senderID ids.User, key string) (model.Message, error) {
+func (r *Message) GetByIdempotencyKey(ctx context.Context, senderID id.User, key string) (model.Message, error) {
 	var message model.Message
 	err := r.db.GORM(ctx).
 		Where("sender_id = ? AND idempotency_key = ?", senderID, key).
@@ -72,7 +72,7 @@ func (r *Message) GetByIdempotencyKey(ctx context.Context, senderID ids.User, ke
 }
 
 // ListNewest lists the newest messages in a conversation.
-func (r *Message) ListNewest(ctx context.Context, conversationID ids.Conversation, limit int) ([]model.Message, error) {
+func (r *Message) ListNewest(ctx context.Context, conversationID id.Conversation, limit int) ([]model.Message, error) {
 	var messages []model.Message
 	err := r.db.GORM(ctx).
 		Where("conversation_id = ?", conversationID).
@@ -87,7 +87,7 @@ func (r *Message) ListNewest(ctx context.Context, conversationID ids.Conversatio
 }
 
 // ListBefore lists messages in a conversation with id less than beforeID, newest first.
-func (r *Message) ListBefore(ctx context.Context, conversationID ids.Conversation, beforeID ids.Message, limit int) ([]model.Message, error) {
+func (r *Message) ListBefore(ctx context.Context, conversationID id.Conversation, beforeID id.Message, limit int) ([]model.Message, error) {
 	var messages []model.Message
 	err := r.db.GORM(ctx).
 		Where("conversation_id = ? AND id < ?", conversationID, beforeID).
@@ -102,7 +102,7 @@ func (r *Message) ListBefore(ctx context.Context, conversationID ids.Conversatio
 }
 
 // ListBeforeAfter lists messages in a conversation between afterID and beforeID, newest first.
-func (r *Message) ListBeforeAfter(ctx context.Context, conversationID ids.Conversation, beforeID, afterID ids.Message, limit int) ([]model.Message, error) {
+func (r *Message) ListBeforeAfter(ctx context.Context, conversationID id.Conversation, beforeID, afterID id.Message, limit int) ([]model.Message, error) {
 	var messages []model.Message
 	err := r.db.GORM(ctx).
 		Where("conversation_id = ? AND id < ? AND id > ?", conversationID, beforeID, afterID).
@@ -117,7 +117,7 @@ func (r *Message) ListBeforeAfter(ctx context.Context, conversationID ids.Conver
 }
 
 // ListAfter lists messages in a conversation after the given id, oldest first.
-func (r *Message) ListAfter(ctx context.Context, conversationID ids.Conversation, afterID ids.Message, limit int) ([]model.Message, error) {
+func (r *Message) ListAfter(ctx context.Context, conversationID id.Conversation, afterID id.Message, limit int) ([]model.Message, error) {
 	var messages []model.Message
 	err := r.db.GORM(ctx).
 		Where("conversation_id = ? AND id > ?", conversationID, afterID).
@@ -132,7 +132,7 @@ func (r *Message) ListAfter(ctx context.Context, conversationID ids.Conversation
 }
 
 // ListUpdatedSince lists messages updated after the (updated_at, id) cursor.
-func (r *Message) ListUpdatedSince(ctx context.Context, conversationID ids.Conversation, updatedAt timer.Millis, id ids.Message, limit int) ([]model.Message, error) {
+func (r *Message) ListUpdatedSince(ctx context.Context, conversationID id.Conversation, updatedAt timer.Millis, id id.Message, limit int) ([]model.Message, error) {
 	var messages []model.Message
 	err := r.db.GORM(ctx).
 		Where(
@@ -150,7 +150,7 @@ func (r *Message) ListUpdatedSince(ctx context.Context, conversationID ids.Conve
 }
 
 // Latest loads the newest non-deleted message in a conversation.
-func (r *Message) Latest(ctx context.Context, conversationID ids.Conversation) (model.Message, error) {
+func (r *Message) Latest(ctx context.Context, conversationID id.Conversation) (model.Message, error) {
 	var message model.Message
 	err := r.db.GORM(ctx).
 		Where("conversation_id = ? AND deleted_at IS NULL", conversationID).
@@ -168,7 +168,7 @@ func (r *Message) Latest(ctx context.Context, conversationID ids.Conversation) (
 }
 
 // CountAfter counts non-deleted messages after the given id in a conversation.
-func (r *Message) CountAfter(ctx context.Context, conversationID ids.Conversation, afterID ids.Message) (int64, error) {
+func (r *Message) CountAfter(ctx context.Context, conversationID id.Conversation, afterID id.Message) (int64, error) {
 	var count int64
 	err := r.db.GORM(ctx).Model(&model.Message{}).
 		Where("conversation_id = ? AND deleted_at IS NULL AND id > ?", conversationID, afterID).
@@ -181,7 +181,7 @@ func (r *Message) CountAfter(ctx context.Context, conversationID ids.Conversatio
 }
 
 // ListBySender lists the newest messages sent by a user.
-func (r *Message) ListBySender(ctx context.Context, senderID ids.User, limit int) ([]model.Message, error) {
+func (r *Message) ListBySender(ctx context.Context, senderID id.User, limit int) ([]model.Message, error) {
 	var messages []model.Message
 	err := r.db.GORM(ctx).
 		Where("sender_id = ?", senderID).
@@ -196,7 +196,7 @@ func (r *Message) ListBySender(ctx context.Context, senderID ids.User, limit int
 }
 
 // ListBySenderBefore lists messages sent by a user with id less than beforeID, newest first.
-func (r *Message) ListBySenderBefore(ctx context.Context, senderID ids.User, beforeID ids.Message, limit int) ([]model.Message, error) {
+func (r *Message) ListBySenderBefore(ctx context.Context, senderID id.User, beforeID id.Message, limit int) ([]model.Message, error) {
 	var messages []model.Message
 	err := r.db.GORM(ctx).
 		Where("sender_id = ? AND id < ?", senderID, beforeID).
@@ -211,7 +211,7 @@ func (r *Message) ListBySenderBefore(ctx context.Context, senderID ids.User, bef
 }
 
 // UpdateTimestamp updates a message's updated_at and returns the reloaded row.
-func (r *Message) UpdateTimestamp(ctx context.Context, id ids.Message, updatedAt timer.Millis) (model.Message, error) {
+func (r *Message) UpdateTimestamp(ctx context.Context, id id.Message, updatedAt timer.Millis) (model.Message, error) {
 	err := r.db.GORM(ctx).Model(&model.Message{}).Where("id = ?", id).Update("updated_at", updatedAt).Error
 	if err != nil {
 		return model.Message{}, dbutil.ClassifyError(ctx, err)
@@ -220,7 +220,7 @@ func (r *Message) UpdateTimestamp(ctx context.Context, id ids.Message, updatedAt
 }
 
 // SoftDelete soft-deletes a message and returns the reloaded row.
-func (r *Message) SoftDelete(ctx context.Context, id ids.Message, deletedAt, updatedAt timer.Millis) (model.Message, error) {
+func (r *Message) SoftDelete(ctx context.Context, id id.Message, deletedAt, updatedAt timer.Millis) (model.Message, error) {
 	err := r.db.GORM(ctx).Model(&model.Message{}).Where("id = ?", id).Updates(map[string]any{
 		"deleted_at": deletedAt,
 		"updated_at": updatedAt,
@@ -232,7 +232,7 @@ func (r *Message) SoftDelete(ctx context.Context, id ids.Message, deletedAt, upd
 }
 
 // Restore clears soft-delete on a message and returns the reloaded row.
-func (r *Message) Restore(ctx context.Context, id ids.Message, updatedAt timer.Millis) (model.Message, error) {
+func (r *Message) Restore(ctx context.Context, id id.Message, updatedAt timer.Millis) (model.Message, error) {
 	err := r.db.GORM(ctx).Model(&model.Message{}).Where("id = ?", id).Updates(map[string]any{
 		"deleted_at": nil,
 		"updated_at": updatedAt,

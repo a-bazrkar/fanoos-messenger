@@ -3,7 +3,7 @@ package repository
 import (
 	"context"
 
-	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
@@ -26,7 +26,7 @@ func (r *MemberUnreadReaction) Create(ctx context.Context, row *model.MemberUnre
 }
 
 // Get loads an unread reaction by reaction id.
-func (r *MemberUnreadReaction) Get(ctx context.Context, reactionID ids.Reaction) (model.MemberUnreadReaction, error) {
+func (r *MemberUnreadReaction) Get(ctx context.Context, reactionID id.Reaction) (model.MemberUnreadReaction, error) {
 	var reaction model.MemberUnreadReaction
 	err := r.db.GORM(ctx).Where("reaction_id = ?", reactionID).First(&reaction).Error
 	if err != nil {
@@ -37,7 +37,7 @@ func (r *MemberUnreadReaction) Get(ctx context.Context, reactionID ids.Reaction)
 }
 
 // ListByMember lists unread reactions for a member ordered by message id.
-func (r *MemberUnreadReaction) ListByMember(ctx context.Context, memberID ids.Member) ([]model.MemberUnreadReaction, error) {
+func (r *MemberUnreadReaction) ListByMember(ctx context.Context, memberID id.Member) ([]model.MemberUnreadReaction, error) {
 	var reactions []model.MemberUnreadReaction
 	err := r.db.GORM(ctx).
 		Where("member_id = ?", memberID).
@@ -50,8 +50,8 @@ func (r *MemberUnreadReaction) ListByMember(ctx context.Context, memberID ids.Me
 	return reactions, nil
 }
 
-// ListByMemberAndMessageIDs lists unread reactions for a member among given message ids.
-func (r *MemberUnreadReaction) ListByMemberAndMessageIDs(ctx context.Context, memberID ids.Member, messageIDs []ids.Message) ([]model.MemberUnreadReaction, error) {
+// ListByMemberAndMessageIDs lists unread reactions for a member among given message id.
+func (r *MemberUnreadReaction) ListByMemberAndMessageIDs(ctx context.Context, memberID id.Member, messageIDs []id.Message) ([]model.MemberUnreadReaction, error) {
 	var reactions []model.MemberUnreadReaction
 	err := r.db.GORM(ctx).
 		Where("member_id = ? AND message_id IN ?", memberID, messageIDs).
@@ -64,7 +64,7 @@ func (r *MemberUnreadReaction) ListByMemberAndMessageIDs(ctx context.Context, me
 }
 
 // Delete hard-deletes an unread reaction by reaction id.
-func (r *MemberUnreadReaction) Delete(ctx context.Context, reactionID ids.Reaction) error {
+func (r *MemberUnreadReaction) Delete(ctx context.Context, reactionID id.Reaction) error {
 	err := r.db.GORM(ctx).
 		Where("reaction_id = ?", reactionID).
 		Delete(&model.MemberUnreadReaction{}).Error
@@ -76,7 +76,7 @@ func (r *MemberUnreadReaction) Delete(ctx context.Context, reactionID ids.Reacti
 }
 
 // DeleteByMember hard-deletes every unread reaction for a member.
-func (r *MemberUnreadReaction) DeleteByMember(ctx context.Context, memberID ids.Member) error {
+func (r *MemberUnreadReaction) DeleteByMember(ctx context.Context, memberID id.Member) error {
 	err := r.db.GORM(ctx).
 		Where("member_id = ?", memberID).
 		Delete(&model.MemberUnreadReaction{}).Error
@@ -88,7 +88,7 @@ func (r *MemberUnreadReaction) DeleteByMember(ctx context.Context, memberID ids.
 }
 
 // DeleteByMessage hard-deletes every unread reaction for a message.
-func (r *MemberUnreadReaction) DeleteByMessage(ctx context.Context, messageID ids.Message) error {
+func (r *MemberUnreadReaction) DeleteByMessage(ctx context.Context, messageID id.Message) error {
 	err := r.db.GORM(ctx).
 		Where("message_id = ?", messageID).
 		Delete(&model.MemberUnreadReaction{}).Error

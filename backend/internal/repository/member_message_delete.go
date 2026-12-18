@@ -3,7 +3,7 @@ package repository
 import (
 	"context"
 
-	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
@@ -26,7 +26,7 @@ func (r *MemberMessageDelete) Create(ctx context.Context, row *model.MemberMessa
 }
 
 // Get loads a per-member delete marker for a message and member.
-func (r *MemberMessageDelete) Get(ctx context.Context, messageID ids.Message, memberID ids.Member) (model.MemberMessageDelete, error) {
+func (r *MemberMessageDelete) Get(ctx context.Context, messageID id.Message, memberID id.Member) (model.MemberMessageDelete, error) {
 	var deletion model.MemberMessageDelete
 	err := r.db.GORM(ctx).
 		Where("message_id = ? AND member_id = ?", messageID, memberID).
@@ -39,7 +39,7 @@ func (r *MemberMessageDelete) Get(ctx context.Context, messageID ids.Message, me
 }
 
 // ListByMember lists delete markers for a member ordered by message id.
-func (r *MemberMessageDelete) ListByMember(ctx context.Context, memberID ids.Member) ([]model.MemberMessageDelete, error) {
+func (r *MemberMessageDelete) ListByMember(ctx context.Context, memberID id.Member) ([]model.MemberMessageDelete, error) {
 	var deletions []model.MemberMessageDelete
 	err := r.db.GORM(ctx).
 		Where("member_id = ?", memberID).
@@ -52,8 +52,8 @@ func (r *MemberMessageDelete) ListByMember(ctx context.Context, memberID ids.Mem
 	return deletions, nil
 }
 
-// ListByMemberAndMessageIDs lists delete markers for a member among given message ids.
-func (r *MemberMessageDelete) ListByMemberAndMessageIDs(ctx context.Context, memberID ids.Member, messageIDs []ids.Message) ([]model.MemberMessageDelete, error) {
+// ListByMemberAndMessageIDs lists delete markers for a member among given message id.
+func (r *MemberMessageDelete) ListByMemberAndMessageIDs(ctx context.Context, memberID id.Member, messageIDs []id.Message) ([]model.MemberMessageDelete, error) {
 	var deletions []model.MemberMessageDelete
 	err := r.db.GORM(ctx).
 		Where("member_id = ? AND message_id IN ?", memberID, messageIDs).
@@ -66,7 +66,7 @@ func (r *MemberMessageDelete) ListByMemberAndMessageIDs(ctx context.Context, mem
 }
 
 // Delete hard-deletes a per-member delete marker for a pair.
-func (r *MemberMessageDelete) Delete(ctx context.Context, messageID ids.Message, memberID ids.Member) error {
+func (r *MemberMessageDelete) Delete(ctx context.Context, messageID id.Message, memberID id.Member) error {
 	err := r.db.GORM(ctx).
 		Where("message_id = ? AND member_id = ?", messageID, memberID).
 		Delete(&model.MemberMessageDelete{}).Error
@@ -78,7 +78,7 @@ func (r *MemberMessageDelete) Delete(ctx context.Context, messageID ids.Message,
 }
 
 // DeleteByMessage hard-deletes every per-member delete marker for a message.
-func (r *MemberMessageDelete) DeleteByMessage(ctx context.Context, messageID ids.Message) error {
+func (r *MemberMessageDelete) DeleteByMessage(ctx context.Context, messageID id.Message) error {
 	err := r.db.GORM(ctx).
 		Where("message_id = ?", messageID).
 		Delete(&model.MemberMessageDelete{}).Error

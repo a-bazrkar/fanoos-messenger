@@ -8,11 +8,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
 
-	"github.com/a-bazrkar/fanoos-messenger/backend/internal/constant"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/errs"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/constant"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore"
@@ -375,7 +375,7 @@ func TestSchemaRoundTrip(t *testing.T) {
 	if err != nil || len(listedUnreadMentions) != 1 || listedUnreadMentions[0].MessageID != msg.ID {
 		t.Fatalf("list unread mentions = %+v, %v", listedUnreadMentions, err)
 	}
-	batchedUnreadMentions, err := unreadMentions.ListByMemberAndMessageIDs(ctx, groupMember.ID, []ids.Message{sys.ID})
+	batchedUnreadMentions, err := unreadMentions.ListByMemberAndMessageIDs(ctx, groupMember.ID, []id.Message{sys.ID})
 	if err != nil || len(batchedUnreadMentions) != 1 {
 		t.Fatalf("batch unread mentions = %+v, %v", batchedUnreadMentions, err)
 	}
@@ -451,7 +451,7 @@ func TestSchemaRoundTrip(t *testing.T) {
 	if err != nil || len(listedDeletes) != 1 || listedDeletes[0].MessageID != msg.ID {
 		t.Fatalf("list member deletes = %+v, %v", listedDeletes, err)
 	}
-	batchedDeletes, err := memberDeletes.ListByMemberAndMessageIDs(ctx, member.ID, []ids.Message{msg.ID})
+	batchedDeletes, err := memberDeletes.ListByMemberAndMessageIDs(ctx, member.ID, []id.Message{msg.ID})
 	if err != nil || len(batchedDeletes) != 1 {
 		t.Fatalf("batch member deletes = %+v, %v", batchedDeletes, err)
 	}

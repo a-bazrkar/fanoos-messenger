@@ -1,4 +1,4 @@
-package ids
+package hashid
 
 import (
 	"encoding/json"
@@ -6,34 +6,10 @@ import (
 )
 
 // ErrInvalid is a public id that is empty, malformed, non-canonical, or not a positive row id.
-var ErrInvalid = errors.New("ids: invalid id")
+var ErrInvalid = errors.New("hashid: invalid id")
 
 // ID is a database row id. Clients see a hashid string. Go and SQLite keep the int64.
 type ID[K any] int64
-
-type (
-	userKind         struct{}
-	refreshTokenKind struct{}
-	friendshipKind   struct{}
-	fileKind         struct{}
-	conversationKind struct{}
-	joinRequestKind  struct{}
-	memberKind       struct{}
-	messageKind      struct{}
-	reactionKind     struct{}
-)
-
-type (
-	User         = ID[userKind]
-	RefreshToken = ID[refreshTokenKind]
-	Friendship   = ID[friendshipKind]
-	File         = ID[fileKind]
-	Conversation = ID[conversationKind]
-	JoinRequest  = ID[joinRequestKind]
-	Member       = ID[memberKind]
-	Message      = ID[messageKind]
-	Reaction     = ID[reactionKind]
-)
 
 // Int64 returns the raw row id for logs, metrics, and SQL that cannot use the type itself.
 func (id ID[K]) Int64() int64 {

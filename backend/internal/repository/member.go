@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/errs"
@@ -36,7 +36,7 @@ func (r *Member) CreateMany(ctx context.Context, rows []model.Member) ([]model.M
 }
 
 // Get loads a membership by conversation and user.
-func (r *Member) Get(ctx context.Context, conversationID ids.Conversation, userID ids.User) (model.Member, error) {
+func (r *Member) Get(ctx context.Context, conversationID id.Conversation, userID id.User) (model.Member, error) {
 	var member model.Member
 	err := r.db.GORM(ctx).
 		Where("conversation_id = ? AND user_id = ?", conversationID, userID).
@@ -52,7 +52,7 @@ func (r *Member) Get(ctx context.Context, conversationID ids.Conversation, userI
 }
 
 // GetByID loads a membership by primary key.
-func (r *Member) GetByID(ctx context.Context, id ids.Member) (model.Member, error) {
+func (r *Member) GetByID(ctx context.Context, id id.Member) (model.Member, error) {
 	var member model.Member
 	err := r.db.GORM(ctx).Where("id = ?", id).First(&member).Error
 	if err != nil {
@@ -66,7 +66,7 @@ func (r *Member) GetByID(ctx context.Context, id ids.Member) (model.Member, erro
 }
 
 // ListByConversation lists memberships in a conversation.
-func (r *Member) ListByConversation(ctx context.Context, conversationID ids.Conversation) ([]model.Member, error) {
+func (r *Member) ListByConversation(ctx context.Context, conversationID id.Conversation) ([]model.Member, error) {
 	var members []model.Member
 	err := r.db.GORM(ctx).Where("conversation_id = ?", conversationID).Find(&members).Error
 	if err != nil {
@@ -77,7 +77,7 @@ func (r *Member) ListByConversation(ctx context.Context, conversationID ids.Conv
 }
 
 // ListByUser lists memberships for a user across conversations.
-func (r *Member) ListByUser(ctx context.Context, userID ids.User) ([]model.Member, error) {
+func (r *Member) ListByUser(ctx context.Context, userID id.User) ([]model.Member, error) {
 	var members []model.Member
 	err := r.db.GORM(ctx).Where("user_id = ?", userID).Find(&members).Error
 	if err != nil {
@@ -88,8 +88,8 @@ func (r *Member) ListByUser(ctx context.Context, userID ids.User) ([]model.Membe
 }
 
 // ListUserIDs lists user ids of every member in a conversation.
-func (r *Member) ListUserIDs(ctx context.Context, conversationID ids.Conversation) ([]ids.User, error) {
-	var userIDs []ids.User
+func (r *Member) ListUserIDs(ctx context.Context, conversationID id.Conversation) ([]id.User, error) {
+	var userIDs []id.User
 	err := r.db.GORM(ctx).Model(&model.Member{}).
 		Where("conversation_id = ?", conversationID).
 		Pluck("user_id", &userIDs).Error
@@ -101,7 +101,7 @@ func (r *Member) ListUserIDs(ctx context.Context, conversationID ids.Conversatio
 }
 
 // CountByConversation counts memberships in a conversation.
-func (r *Member) CountByConversation(ctx context.Context, conversationID ids.Conversation) (int64, error) {
+func (r *Member) CountByConversation(ctx context.Context, conversationID id.Conversation) (int64, error) {
 	var count int64
 	err := r.db.GORM(ctx).Model(&model.Member{}).Where("conversation_id = ?", conversationID).Count(&count).Error
 	if err != nil {
@@ -112,7 +112,7 @@ func (r *Member) CountByConversation(ctx context.Context, conversationID ids.Con
 }
 
 // SetLastRead updates the last-read cursor and returns the reloaded membership.
-func (r *Member) SetLastRead(ctx context.Context, conversationID ids.Conversation, userID ids.User, readAt timer.Millis, messageID *ids.Message, updatedAt timer.Millis) (model.Member, error) {
+func (r *Member) SetLastRead(ctx context.Context, conversationID id.Conversation, userID id.User, readAt timer.Millis, messageID *id.Message, updatedAt timer.Millis) (model.Member, error) {
 	if err := r.update(ctx, conversationID, userID, map[string]any{
 		"last_read_at":         readAt,
 		"last_read_message_id": messageID,
@@ -124,7 +124,7 @@ func (r *Member) SetLastRead(ctx context.Context, conversationID ids.Conversatio
 }
 
 // SetClearedBefore updates the cleared-before cursor and returns the reloaded membership.
-func (r *Member) SetClearedBefore(ctx context.Context, conversationID ids.Conversation, userID ids.User, messageID *ids.Message, updatedAt timer.Millis) (model.Member, error) {
+func (r *Member) SetClearedBefore(ctx context.Context, conversationID id.Conversation, userID id.User, messageID *id.Message, updatedAt timer.Millis) (model.Member, error) {
 	if err := r.update(ctx, conversationID, userID, map[string]any{
 		"cleared_before_message_id": messageID,
 		"updated_at":                updatedAt,
@@ -135,8 +135,8 @@ func (r *Member) SetClearedBefore(ctx context.Context, conversationID ids.Conver
 }
 
 // ListMutualGroupIDs lists active group conversations both users still belong to.
-func (r *Member) ListMutualGroupIDs(ctx context.Context, userID, otherID ids.User) ([]ids.Conversation, error) {
-	var conversationIDs []ids.Conversation
+func (r *Member) ListMutualGroupIDs(ctx context.Context, userID, otherID id.User) ([]id.Conversation, error) {
+	var conversationIDs []id.Conversation
 	err := r.db.GORM(ctx).Raw(`
 		SELECT m1.conversation_id
 		FROM members AS m1
@@ -158,7 +158,7 @@ func (r *Member) ListMutualGroupIDs(ctx context.Context, userID, otherID ids.Use
 	return conversationIDs, nil
 }
 
-func (r *Member) update(ctx context.Context, conversationID ids.Conversation, userID ids.User, values map[string]any) error {
+func (r *Member) update(ctx context.Context, conversationID id.Conversation, userID id.User, values map[string]any) error {
 	err := r.db.GORM(ctx).Model(&model.Member{}).
 		Where("conversation_id = ? AND user_id = ?", conversationID, userID).
 		Updates(values).Error

@@ -1,4 +1,4 @@
-package ids
+package hashid
 
 import (
 	"errors"
@@ -22,24 +22,24 @@ func Init(cfg Config) error {
 		return err
 	}
 	if !hashID.CompareAndSwap(nil, h) {
-		return errors.New("ids: already initialized")
+		return errors.New("hashid: already initialized")
 	}
 	return nil
 }
 
 func newHashID(cfg Config) (*hashids.HashID, error) {
 	if cfg.Salt == "" {
-		return nil, errors.New("ids: empty salt")
+		return nil, errors.New("hashid: empty salt")
 	}
 	if cfg.MinLength < 0 {
-		return nil, errors.New("ids: negative min length")
+		return nil, errors.New("hashid: negative min length")
 	}
 	if cfg.Alphabet == "" {
-		return nil, errors.New("ids: empty alphabet")
+		return nil, errors.New("hashid: empty alphabet")
 	}
 	for _, r := range cfg.Alphabet {
 		if !allowedHashIDAlphabetRune(r) {
-			return nil, fmt.Errorf("ids: invalid alphabet character %q", r)
+			return nil, fmt.Errorf("hashid: invalid alphabet character %q", r)
 		}
 	}
 	minLength := cfg.MinLength
@@ -52,7 +52,7 @@ func newHashID(cfg Config) (*hashids.HashID, error) {
 	data.Alphabet = cfg.Alphabet
 	h, err := hashids.NewWithData(data)
 	if err != nil {
-		return nil, fmt.Errorf("ids: %w", err)
+		return nil, fmt.Errorf("hashid: %w", err)
 	}
 	return h, nil
 }
@@ -78,7 +78,7 @@ func allowedHashIDAlphabetRune(r rune) bool {
 func hash() *hashids.HashID {
 	h := hashID.Load()
 	if h == nil {
-		panic("ids: Init not called")
+		panic("hashid: Init not called")
 	}
 	return h
 }

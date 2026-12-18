@@ -3,7 +3,7 @@ package handler
 import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/errs"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore"
-	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/hashid"
 	"github.com/gin-gonic/gin"
 )
 
@@ -25,12 +25,12 @@ func (h *Handler) BindURI(c *gin.Context, dst any) error {
 func bindInput(c *gin.Context, dst any, bind func(any) error) error {
 	ctx := c.Request.Context()
 	if err := bind(dst); err != nil {
-		if ids.IsInvalid(err) {
+		if hashid.IsInvalid(err) {
 			return errcore.New(ctx, errs.ValidationInvalidInputKey)
 		}
 		return err
 	}
-	if err := ids.RejectZero(dst); err != nil {
+	if err := hashid.RejectZero(dst); err != nil {
 		return errcore.New(ctx, errs.ValidationInvalidInputKey)
 	}
 	return nil

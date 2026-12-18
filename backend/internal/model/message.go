@@ -1,15 +1,15 @@
 package model
 
 import (
-	"github.com/a-bazrkar/fanoos-messenger/backend/internal/constant"
-	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/constant"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
 )
 
 type Message struct {
-	ID             ids.Message
-	ConversationID ids.Conversation
-	SenderID       ids.User
+	ID             id.Message
+	ConversationID id.Conversation
+	SenderID       id.User
 	IdempotencyKey *string
 	Kind           constant.MessageKind
 	CreatedAt      timer.Millis `gorm:"autoCreateTime:false"`
@@ -30,10 +30,10 @@ func (Message) TableName() string {
 }
 
 type MessageText struct {
-	MessageID           ids.Message `gorm:"primaryKey"`
+	MessageID           id.Message `gorm:"primaryKey"`
 	Content             *string
-	ReplyToMessageID    *ids.Message
-	ForwardedFromUserID *ids.User
+	ReplyToMessageID    *id.Message
+	ForwardedFromUserID *id.User
 	EditedAt            *timer.Millis
 
 	// relations
@@ -47,8 +47,8 @@ func (MessageText) TableName() string {
 }
 
 type MessageAttachment struct {
-	MessageID ids.Message `gorm:"primaryKey"`
-	FileID    ids.File    `gorm:"primaryKey"`
+	MessageID id.Message `gorm:"primaryKey"`
+	FileID    id.File    `gorm:"primaryKey"`
 	Position  int64
 
 	// relations
@@ -61,9 +61,9 @@ func (MessageAttachment) TableName() string {
 }
 
 type MessageTextPin struct {
-	ConversationID ids.Conversation `gorm:"primaryKey"`
-	MessageTextID  ids.Message      `gorm:"primaryKey"`
-	PinnedBy       ids.User
+	ConversationID id.Conversation `gorm:"primaryKey"`
+	MessageTextID  id.Message      `gorm:"primaryKey"`
+	PinnedBy       id.User
 	PinnedAt       timer.Millis
 
 	// relations
@@ -77,7 +77,7 @@ func (MessageTextPin) TableName() string {
 }
 
 type MessageSystem struct {
-	MessageID ids.Message `gorm:"primaryKey"`
+	MessageID id.Message `gorm:"primaryKey"`
 	Event     string
 	Data      *string
 
@@ -90,9 +90,9 @@ func (MessageSystem) TableName() string {
 }
 
 type MessageReaction struct {
-	ID        ids.Reaction
-	MessageID ids.Message
-	UserID    ids.User
+	ID        id.Reaction
+	MessageID id.Message
+	UserID    id.User
 	Emoji     string
 	CreatedAt timer.Millis `gorm:"autoCreateTime:false"`
 

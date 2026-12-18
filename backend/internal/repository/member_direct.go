@@ -3,7 +3,7 @@ package repository
 import (
 	"context"
 	"errors"
-	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/errs"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
@@ -29,7 +29,7 @@ func (r *MemberDirect) Create(ctx context.Context, row *model.MemberDirect) (mod
 }
 
 // Get loads direct membership metadata by member id.
-func (r *MemberDirect) Get(ctx context.Context, memberID ids.Member) (model.MemberDirect, error) {
+func (r *MemberDirect) Get(ctx context.Context, memberID id.Member) (model.MemberDirect, error) {
 	var memberDirect model.MemberDirect
 	err := r.db.GORM(ctx).Where("member_id = ?", memberID).First(&memberDirect).Error
 	if err != nil {
@@ -42,8 +42,8 @@ func (r *MemberDirect) Get(ctx context.Context, memberID ids.Member) (model.Memb
 	return memberDirect, nil
 }
 
-// ListByMemberIDs lists direct membership rows for the given member ids.
-func (r *MemberDirect) ListByMemberIDs(ctx context.Context, memberIDs []ids.Member) ([]model.MemberDirect, error) {
+// ListByMemberIDs lists direct membership rows for the given member id.
+func (r *MemberDirect) ListByMemberIDs(ctx context.Context, memberIDs []id.Member) ([]model.MemberDirect, error) {
 	var memberDirects []model.MemberDirect
 	err := r.db.GORM(ctx).Where("member_id IN ?", memberIDs).Find(&memberDirects).Error
 	if err != nil {
@@ -54,7 +54,7 @@ func (r *MemberDirect) ListByMemberIDs(ctx context.Context, memberIDs []ids.Memb
 }
 
 // SetClosed updates closed state and returns the reloaded row.
-func (r *MemberDirect) SetClosed(ctx context.Context, memberID ids.Member, closed bool) (model.MemberDirect, error) {
+func (r *MemberDirect) SetClosed(ctx context.Context, memberID id.Member, closed bool) (model.MemberDirect, error) {
 	err := r.db.GORM(ctx).Model(&model.MemberDirect{}).Where("member_id = ?", memberID).
 		Update("is_closed", closed).Error
 	if err != nil {
@@ -64,7 +64,7 @@ func (r *MemberDirect) SetClosed(ctx context.Context, memberID ids.Member, close
 }
 
 // SetMuted updates muted state and returns the reloaded row.
-func (r *MemberDirect) SetMuted(ctx context.Context, memberID ids.Member, muted bool) (model.MemberDirect, error) {
+func (r *MemberDirect) SetMuted(ctx context.Context, memberID id.Member, muted bool) (model.MemberDirect, error) {
 	err := r.db.GORM(ctx).Model(&model.MemberDirect{}).Where("member_id = ?", memberID).
 		Update("is_muted", muted).Error
 	if err != nil {

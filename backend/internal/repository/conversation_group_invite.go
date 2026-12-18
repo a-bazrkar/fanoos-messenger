@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/errs"
@@ -45,7 +45,7 @@ func (r *ConversationGroupInvite) GetByCode(ctx context.Context, code string) (m
 }
 
 // ListByGroup lists invites for a group conversation.
-func (r *ConversationGroupInvite) ListByGroup(ctx context.Context, groupConversationID ids.Conversation) ([]model.ConversationGroupInvite, error) {
+func (r *ConversationGroupInvite) ListByGroup(ctx context.Context, groupConversationID id.Conversation) ([]model.ConversationGroupInvite, error) {
 	var invites []model.ConversationGroupInvite
 	err := r.db.GORM(ctx).Where("conversation_group_id = ?", groupConversationID).Find(&invites).Error
 	if err != nil {

@@ -1,4 +1,4 @@
-package ids
+package hashid
 
 import (
 	"encoding/json"
@@ -11,6 +11,12 @@ import (
 	"github.com/speps/go-hashids/v2"
 )
 
+type testKind struct{}
+type testID = ID[testKind]
+
+type otherKind struct{}
+type otherID = ID[otherKind]
+
 // hashidsDefaultAlphabet matches github.com/speps/go-hashids/v2 default.
 const hashidsDefaultAlphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890"
 
@@ -22,37 +28,37 @@ func TestMain(m *testing.M) {
 	func() {
 		defer func() {
 			if recover() == nil {
-				panic("ids: expected panic before Init")
+				panic("hashid: expected panic before Init")
 			}
 		}()
-		_, _ = User(1).MarshalText()
+		_, _ = testID(1).MarshalText()
 	}()
 
 	if err := Init(Config{Salt: "", MinLength: 10, Alphabet: hashidsDefaultAlphabet}); err == nil {
-		panic("ids: empty salt was accepted")
+		panic("hashid: empty salt was accepted")
 	}
 	if err := Init(Config{Salt: "salt", MinLength: -1, Alphabet: hashidsDefaultAlphabet}); err == nil {
-		panic("ids: negative min length was accepted")
+		panic("hashid: negative min length was accepted")
 	}
 	if err := Init(Config{Salt: "salt", MinLength: 10, Alphabet: ""}); err == nil {
-		panic("ids: empty alphabet was accepted")
+		panic("hashid: empty alphabet was accepted")
 	}
 	if err := Init(testConfig("test-salt", 0)); err != nil {
 		panic(err)
 	}
 	if err := Init(testConfig("test-salt", 10)); err == nil {
-		panic("ids: second Init was accepted")
+		panic("hashid: second Init was accepted")
 	}
 	os.Exit(m.Run())
 }
 
 func TestRoundTrip(t *testing.T) {
-	for _, n := range []User{1, 42, 1 << 40} {
+	for _, n := range []testID{1, 42, 1 << 40} {
 		text, err := n.MarshalText()
 		if err != nil || len(text) < 10 {
 			t.Fatalf("MarshalText(%d) = %q, %v", n, text, err)
 		}
-		var back User
+		var back testID
 		if err := back.UnmarshalParam(string(text)); err != nil {
 			t.Fatal(err)
 		}
@@ -63,7 +69,7 @@ func TestRoundTrip(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var decoded User
+		var decoded testID
 		if err := json.Unmarshal(raw, &decoded); err != nil {
 			t.Fatal(err)
 		}
@@ -74,21 +80,21 @@ func TestRoundTrip(t *testing.T) {
 }
 
 func TestZeroMarshalsNull(t *testing.T) {
-	raw, err := json.Marshal(User(0))
+	raw, err := json.Marshal(testID(0))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if string(raw) != "null" {
 		t.Fatalf("zero json = %s", raw)
 	}
-	text, err := User(0).MarshalText()
+	text, err := testID(0).MarshalText()
 	if err != nil || len(text) != 0 {
 		t.Fatalf("zero text = %q, %v", text, err)
 	}
 }
 
 func TestRejectDecode(t *testing.T) {
-	valid, err := User(7).MarshalText()
+	valid, err := testID(7).MarshalText()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,17 +117,17 @@ func TestRejectDecode(t *testing.T) {
 		string(valid) + "x",
 	}
 	for _, text := range cases {
-		var id User
+		var id testID
 		if err := id.UnmarshalParam(text); !errors.Is(err, ErrInvalid) {
 			t.Fatalf("UnmarshalParam(%q) = %v", text, err)
 		}
 	}
 
-	if _, err := User(-1).MarshalText(); !errors.Is(err, ErrInvalid) {
+	if _, err := testID(-1).MarshalText(); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("MarshalText(-1) = %v", err)
 	}
 
-	var id User = 7
+	var id testID = 7
 	if err := json.Unmarshal([]byte("1"), &id); !errors.Is(err, ErrInvalid) || id != 7 {
 		t.Fatalf("json number = %v, id = %d", err, id)
 	}
@@ -207,12 +213,12 @@ func TestAlphabetRejected(t *testing.T) {
 }
 
 func TestMapKeyRoundTrip(t *testing.T) {
-	original := map[User]int{7: 1}
+	original := map[testID]int{7: 1}
 	raw, err := json.Marshal(original)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var decoded map[User]int
+	var decoded map[testID]int
 	if err := json.Unmarshal(raw, &decoded); err != nil {
 		t.Fatalf("round trip %s: %v", raw, err)
 	}
@@ -226,9 +232,9 @@ func TestMapKeyRoundTrip(t *testing.T) {
 
 func TestRejectZeroRequired(t *testing.T) {
 	type req struct {
-		UserID     User
-		ParentID   *Conversation
-		MessageIDs []Message
+		UserID     testID
+		ParentID   *otherID
+		MessageIDs []otherID
 	}
 	missing := req{}
 	if err := RejectZero(&missing); !errors.Is(err, ErrInvalid) {
@@ -238,7 +244,7 @@ func TestRejectZeroRequired(t *testing.T) {
 	if err := RejectZero(&ok); err != nil {
 		t.Fatal(err)
 	}
-	zeroElem := req{UserID: 1, MessageIDs: []Message{0}}
+	zeroElem := req{UserID: 1, MessageIDs: []otherID{0}}
 	if err := RejectZero(&zeroElem); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("zero slice element = %v", err)
 	}
@@ -246,7 +252,7 @@ func TestRejectZeroRequired(t *testing.T) {
 
 func TestRejectZeroEmbeddedUnexported(t *testing.T) {
 	type inner struct {
-		User User
+		User testID
 	}
 	type outer struct {
 		inner

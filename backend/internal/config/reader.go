@@ -5,7 +5,7 @@ import (
 	"fmt"
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
-	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/hashid"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/logger"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/storage"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/token"
@@ -57,7 +57,7 @@ func Load() (*Config, error) {
 			Issuer:    loadString("TOKEN_ISSUER"),
 			AccessTTL: loadDuration("TOKEN_ACCESS_TTL"),
 		},
-		HashID: ids.Config{
+		HashID: hashid.Config{
 			Salt:      loadString("HASHID_SALT"),
 			MinLength: loadInt("HASHID_MIN_LENGTH"),
 			Alphabet:  loadString("HASHID_ALPHABET"),

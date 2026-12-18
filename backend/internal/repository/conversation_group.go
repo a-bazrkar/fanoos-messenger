@@ -3,7 +3,7 @@ package repository
 import (
 	"context"
 	"errors"
-	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/errs"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
@@ -29,7 +29,7 @@ func (r *ConversationGroup) Create(ctx context.Context, row *model.ConversationG
 }
 
 // Get loads group metadata by conversation id.
-func (r *ConversationGroup) Get(ctx context.Context, conversationID ids.Conversation) (model.ConversationGroup, error) {
+func (r *ConversationGroup) Get(ctx context.Context, conversationID id.Conversation) (model.ConversationGroup, error) {
 	var group model.ConversationGroup
 	err := r.db.GORM(ctx).Where("conversation_id = ?", conversationID).First(&group).Error
 	if err != nil {
@@ -43,7 +43,7 @@ func (r *ConversationGroup) Get(ctx context.Context, conversationID ids.Conversa
 }
 
 // UpdateName updates a group's name and returns the reloaded row.
-func (r *ConversationGroup) UpdateName(ctx context.Context, conversationID ids.Conversation, name string) (model.ConversationGroup, error) {
+func (r *ConversationGroup) UpdateName(ctx context.Context, conversationID id.Conversation, name string) (model.ConversationGroup, error) {
 	if err := r.update(ctx, conversationID, map[string]any{"name": name}); err != nil {
 		return model.ConversationGroup{}, err
 	}
@@ -51,7 +51,7 @@ func (r *ConversationGroup) UpdateName(ctx context.Context, conversationID ids.C
 }
 
 // UpdateDescription updates a group's description and returns the reloaded row.
-func (r *ConversationGroup) UpdateDescription(ctx context.Context, conversationID ids.Conversation, description *string) (model.ConversationGroup, error) {
+func (r *ConversationGroup) UpdateDescription(ctx context.Context, conversationID id.Conversation, description *string) (model.ConversationGroup, error) {
 	if err := r.update(ctx, conversationID, map[string]any{"description": description}); err != nil {
 		return model.ConversationGroup{}, err
 	}
@@ -59,7 +59,7 @@ func (r *ConversationGroup) UpdateDescription(ctx context.Context, conversationI
 }
 
 // UpdateAvatar updates a group's avatar and returns the reloaded row.
-func (r *ConversationGroup) UpdateAvatar(ctx context.Context, conversationID ids.Conversation, avatarFileID *ids.File) (model.ConversationGroup, error) {
+func (r *ConversationGroup) UpdateAvatar(ctx context.Context, conversationID id.Conversation, avatarFileID *id.File) (model.ConversationGroup, error) {
 	if err := r.update(ctx, conversationID, map[string]any{"avatar_file_id": avatarFileID}); err != nil {
 		return model.ConversationGroup{}, err
 	}
@@ -67,7 +67,7 @@ func (r *ConversationGroup) UpdateAvatar(ctx context.Context, conversationID ids
 }
 
 // UpdateViewHistory updates history visibility and returns the reloaded row.
-func (r *ConversationGroup) UpdateViewHistory(ctx context.Context, conversationID ids.Conversation, viewHistory bool) (model.ConversationGroup, error) {
+func (r *ConversationGroup) UpdateViewHistory(ctx context.Context, conversationID id.Conversation, viewHistory bool) (model.ConversationGroup, error) {
 	if err := r.update(ctx, conversationID, map[string]any{"is_history_visible": viewHistory}); err != nil {
 		return model.ConversationGroup{}, err
 	}
@@ -91,7 +91,7 @@ func (r *ConversationGroup) SearchByName(ctx context.Context, query string, limi
 	return groups, nil
 }
 
-func (r *ConversationGroup) update(ctx context.Context, conversationID ids.Conversation, values map[string]any) error {
+func (r *ConversationGroup) update(ctx context.Context, conversationID id.Conversation, values map[string]any) error {
 	err := r.db.GORM(ctx).Model(&model.ConversationGroup{}).Where("conversation_id = ?", conversationID).Updates(values).Error
 	if err != nil {
 		return dbutil.ClassifyError(ctx, err)

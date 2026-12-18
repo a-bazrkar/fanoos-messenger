@@ -1,6 +1,6 @@
 package websocket
 
-import "github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
-
 // UserID is the authenticated user attached to a connection.
-type UserID = ids.User
+type UserID int64
+
+func (id UserID) Int64() int64 { return int64(id) }

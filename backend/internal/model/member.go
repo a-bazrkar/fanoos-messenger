@@ -1,18 +1,18 @@
 package model
 
 import (
-	"github.com/a-bazrkar/fanoos-messenger/backend/internal/constant"
-	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/constant"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
 )
 
 type Member struct {
-	ID                     ids.Member
-	ConversationID         ids.Conversation
-	UserID                 ids.User
+	ID                     id.Member
+	ConversationID         id.Conversation
+	UserID                 id.User
 	LastReadAt             timer.Millis
-	LastReadMessageID      *ids.Message
-	ClearedBeforeMessageID *ids.Message
+	LastReadMessageID      *id.Message
+	ClearedBeforeMessageID *id.Message
 	UpdatedAt              timer.Millis `gorm:"autoUpdateTime:false"`
 
 	// relations
@@ -29,7 +29,7 @@ func (Member) TableName() string {
 }
 
 type MemberDirect struct {
-	MemberID ids.Member `gorm:"primaryKey"`
+	MemberID id.Member `gorm:"primaryKey"`
 	IsClosed bool
 	IsMuted  bool
 
@@ -42,7 +42,7 @@ func (MemberDirect) TableName() string {
 }
 
 type MemberGroup struct {
-	MemberID                ids.Member `gorm:"primaryKey"`
+	MemberID                id.Member `gorm:"primaryKey"`
 	Role                    constant.MemberRole
 	NotificationLevel       constant.NotificationLevel
 	NotificationsMutedUntil *timer.Millis
@@ -61,8 +61,8 @@ func (MemberGroup) TableName() string {
 }
 
 type MemberMessageDelete struct {
-	MessageID ids.Message `gorm:"primaryKey"`
-	MemberID  ids.Member  `gorm:"primaryKey"`
+	MessageID id.Message `gorm:"primaryKey"`
+	MemberID  id.Member  `gorm:"primaryKey"`
 	DeletedAt timer.Millis
 
 	// relations
@@ -75,8 +75,8 @@ func (MemberMessageDelete) TableName() string {
 }
 
 type MemberMessageTextPin struct {
-	MessageTextID ids.Message `gorm:"primaryKey"`
-	MemberID      ids.Member  `gorm:"primaryKey"`
+	MessageTextID id.Message `gorm:"primaryKey"`
+	MemberID      id.Member  `gorm:"primaryKey"`
 	PinnedAt      timer.Millis
 
 	// relations
@@ -89,8 +89,8 @@ func (MemberMessageTextPin) TableName() string {
 }
 
 type MemberUnreadMention struct {
-	MemberID  ids.Member  `gorm:"primaryKey"`
-	MessageID ids.Message `gorm:"primaryKey"`
+	MemberID  id.Member  `gorm:"primaryKey"`
+	MessageID id.Message `gorm:"primaryKey"`
 
 	// relations
 	Member  *Member  `gorm:"foreignKey:MemberID"`
@@ -102,9 +102,9 @@ func (MemberUnreadMention) TableName() string {
 }
 
 type MemberUnreadReaction struct {
-	ReactionID ids.Reaction `gorm:"primaryKey"`
-	MemberID   ids.Member
-	MessageID  ids.Message
+	ReactionID id.Reaction `gorm:"primaryKey"`
+	MemberID   id.Member
+	MessageID  id.Message
 
 	// relations
 	Reaction *MessageReaction `gorm:"foreignKey:ReactionID"`

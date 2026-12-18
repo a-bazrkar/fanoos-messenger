@@ -3,7 +3,7 @@ package repository
 import (
 	"context"
 
-	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
@@ -38,7 +38,7 @@ func (r *UserRefreshToken) GetByHash(ctx context.Context, tokenHash string) (mod
 }
 
 // GetByID loads a refresh token by primary key.
-func (r *UserRefreshToken) GetByID(ctx context.Context, id ids.RefreshToken) (model.UserRefreshToken, error) {
+func (r *UserRefreshToken) GetByID(ctx context.Context, id id.RefreshToken) (model.UserRefreshToken, error) {
 	var token model.UserRefreshToken
 	err := r.db.GORM(ctx).Where("id = ?", id).First(&token).Error
 	if err != nil {
@@ -49,7 +49,7 @@ func (r *UserRefreshToken) GetByID(ctx context.Context, id ids.RefreshToken) (mo
 }
 
 // ListByUser lists refresh tokens for a user, newest first.
-func (r *UserRefreshToken) ListByUser(ctx context.Context, userID ids.User) ([]model.UserRefreshToken, error) {
+func (r *UserRefreshToken) ListByUser(ctx context.Context, userID id.User) ([]model.UserRefreshToken, error) {
 	var tokens []model.UserRefreshToken
 	err := r.db.GORM(ctx).Where("user_id = ?", userID).Order("id DESC").Find(&tokens).Error
 	if err != nil {
@@ -60,7 +60,7 @@ func (r *UserRefreshToken) ListByUser(ctx context.Context, userID ids.User) ([]m
 }
 
 // Revoke sets revoked_at and returns the reloaded token.
-func (r *UserRefreshToken) Revoke(ctx context.Context, id ids.RefreshToken, revokedAt timer.Millis) (model.UserRefreshToken, error) {
+func (r *UserRefreshToken) Revoke(ctx context.Context, id id.RefreshToken, revokedAt timer.Millis) (model.UserRefreshToken, error) {
 	err := r.db.GORM(ctx).Model(&model.UserRefreshToken{}).Where("id = ?", id).Update("revoked_at", revokedAt).Error
 	if err != nil {
 		return model.UserRefreshToken{}, dbutil.ClassifyError(ctx, err)
@@ -69,7 +69,7 @@ func (r *UserRefreshToken) Revoke(ctx context.Context, id ids.RefreshToken, revo
 }
 
 // RevokeAllByUser revokes every still-active token for a user.
-func (r *UserRefreshToken) RevokeAllByUser(ctx context.Context, userID ids.User, revokedAt timer.Millis) error {
+func (r *UserRefreshToken) RevokeAllByUser(ctx context.Context, userID id.User, revokedAt timer.Millis) error {
 	err := r.db.GORM(ctx).Model(&model.UserRefreshToken{}).
 		Where("user_id = ? AND revoked_at IS NULL", userID).
 		Update("revoked_at", revokedAt).Error
@@ -81,7 +81,7 @@ func (r *UserRefreshToken) RevokeAllByUser(ctx context.Context, userID ids.User,
 }
 
 // UpdateExpiresAt updates expires_at and returns the reloaded token.
-func (r *UserRefreshToken) UpdateExpiresAt(ctx context.Context, id ids.RefreshToken, expiresAt timer.Millis) (model.UserRefreshToken, error) {
+func (r *UserRefreshToken) UpdateExpiresAt(ctx context.Context, id id.RefreshToken, expiresAt timer.Millis) (model.UserRefreshToken, error) {
 	err := r.db.GORM(ctx).Model(&model.UserRefreshToken{}).Where("id = ?", id).Update("expires_at", expiresAt).Error
 	if err != nil {
 		return model.UserRefreshToken{}, dbutil.ClassifyError(ctx, err)

@@ -11,7 +11,6 @@ import (
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/errs"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore/classify"
-	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/logger"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/metrics"
 )
@@ -656,7 +655,7 @@ func TestExpiredOutboundForcesClose(t *testing.T) {
 }
 
 func TestUserIDConverters(t *testing.T) {
-	id := ids.User(42)
+	id := UserID(42)
 	if id != 42 || id.Int64() != 42 {
 		t.Fatalf("id = %v int64 = %d", id, id.Int64())
 	}

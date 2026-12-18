@@ -3,7 +3,7 @@ package repository
 import (
 	"context"
 	"errors"
-	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/errs"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
@@ -29,7 +29,7 @@ func (r *MessageReaction) Create(ctx context.Context, row *model.MessageReaction
 }
 
 // Get loads a reaction for a message, user, and emoji.
-func (r *MessageReaction) Get(ctx context.Context, messageID ids.Message, userID ids.User, emoji string) (model.MessageReaction, error) {
+func (r *MessageReaction) Get(ctx context.Context, messageID id.Message, userID id.User, emoji string) (model.MessageReaction, error) {
 	var reaction model.MessageReaction
 	err := r.db.GORM(ctx).
 		Where("message_id = ? AND user_id = ? AND emoji = ?", messageID, userID, emoji).
@@ -45,7 +45,7 @@ func (r *MessageReaction) Get(ctx context.Context, messageID ids.Message, userID
 }
 
 // ListByMessage lists all reactions on a message.
-func (r *MessageReaction) ListByMessage(ctx context.Context, messageID ids.Message) ([]model.MessageReaction, error) {
+func (r *MessageReaction) ListByMessage(ctx context.Context, messageID id.Message) ([]model.MessageReaction, error) {
 	var reactions []model.MessageReaction
 	err := r.db.GORM(ctx).Where("message_id = ?", messageID).Find(&reactions).Error
 	if err != nil {
@@ -55,8 +55,8 @@ func (r *MessageReaction) ListByMessage(ctx context.Context, messageID ids.Messa
 	return reactions, nil
 }
 
-// ListByMessageIDs lists reactions for the given message ids.
-func (r *MessageReaction) ListByMessageIDs(ctx context.Context, messageIDs []ids.Message) ([]model.MessageReaction, error) {
+// ListByMessageIDs lists reactions for the given message id.
+func (r *MessageReaction) ListByMessageIDs(ctx context.Context, messageIDs []id.Message) ([]model.MessageReaction, error) {
 	var reactions []model.MessageReaction
 	err := r.db.GORM(ctx).Where("message_id IN ?", messageIDs).Find(&reactions).Error
 	if err != nil {
@@ -67,7 +67,7 @@ func (r *MessageReaction) ListByMessageIDs(ctx context.Context, messageIDs []ids
 }
 
 // Delete hard-deletes a reaction for a message, user, and emoji.
-func (r *MessageReaction) Delete(ctx context.Context, messageID ids.Message, userID ids.User, emoji string) error {
+func (r *MessageReaction) Delete(ctx context.Context, messageID id.Message, userID id.User, emoji string) error {
 	err := r.db.GORM(ctx).
 		Where("message_id = ? AND user_id = ? AND emoji = ?", messageID, userID, emoji).
 		Delete(&model.MessageReaction{}).Error

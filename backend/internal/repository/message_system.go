@@ -3,7 +3,7 @@ package repository
 import (
 	"context"
 	"errors"
-	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/errs"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
@@ -29,7 +29,7 @@ func (r *MessageSystem) Create(ctx context.Context, row *model.MessageSystem) (m
 }
 
 // Get loads the system payload for a message id.
-func (r *MessageSystem) Get(ctx context.Context, messageID ids.Message) (model.MessageSystem, error) {
+func (r *MessageSystem) Get(ctx context.Context, messageID id.Message) (model.MessageSystem, error) {
 	var system model.MessageSystem
 	err := r.db.GORM(ctx).Where("message_id = ?", messageID).First(&system).Error
 	if err != nil {
@@ -42,8 +42,8 @@ func (r *MessageSystem) Get(ctx context.Context, messageID ids.Message) (model.M
 	return system, nil
 }
 
-// GetByMessageIDs loads system payloads for the given message ids.
-func (r *MessageSystem) GetByMessageIDs(ctx context.Context, messageIDs []ids.Message) ([]model.MessageSystem, error) {
+// GetByMessageIDs loads system payloads for the given message id.
+func (r *MessageSystem) GetByMessageIDs(ctx context.Context, messageIDs []id.Message) ([]model.MessageSystem, error) {
 	var systems []model.MessageSystem
 	err := r.db.GORM(ctx).Where("message_id IN ?", messageIDs).Find(&systems).Error
 	if err != nil {

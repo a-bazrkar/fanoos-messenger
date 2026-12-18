@@ -6,12 +6,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/hashid"
 	"github.com/golang-jwt/jwt/v5"
 )
 
 func TestMain(m *testing.M) {
-	if err := ids.Init(ids.Config{
+	if err := hashid.Init(hashid.Config{
 		Salt:      "token-test-salt",
 		MinLength: 10,
 		Alphabet:  "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890",
@@ -23,7 +23,7 @@ func TestMain(m *testing.M) {
 
 func TestSignParseRoundTrip(t *testing.T) {
 	signer := testSigner(t)
-	raw, expires, err := signer.Sign(ids.User(7))
+	raw, expires, err := signer.Sign(int64(7))
 	if err != nil {
 		t.Fatal(err)
 	}

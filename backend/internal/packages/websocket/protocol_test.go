@@ -13,7 +13,7 @@ import (
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/errs"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore"
-	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/hashid"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/websocket"
 	gorillaws "github.com/gorilla/websocket"
 )
@@ -333,21 +333,22 @@ func TestPublishDuringDisconnect(t *testing.T) {
 }
 
 func TestBindInvalidIDKeepsSocketOpen(t *testing.T) {
-	if err := ids.Init(ids.Config{
+	if err := hashid.Init(hashid.Config{
 		Salt:      "websocket-test-salt",
 		MinLength: 10,
 		Alphabet:  "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890",
 	}); err != nil && !strings.Contains(err.Error(), "already initialized") {
 		t.Fatal(err)
 	}
-	hash, err := ids.User(7).MarshalText()
+	type bindKind struct{}
+	hash, err := hashid.ID[bindKind](7).MarshalText()
 	if err != nil {
 		t.Fatal(err)
 	}
 	httpSrv, _, srv := startServer(t, websocket.DefaultConfig(), nil)
 	srv.Router().Handle("who", func(c *websocket.Context) (any, error) {
 		var in struct {
-			UserID ids.User `json:"user_id"`
+			UserID hashid.ID[bindKind] `json:"user_id"`
 		}
 		if err := c.Bind(&in); err != nil {
 			return nil, err

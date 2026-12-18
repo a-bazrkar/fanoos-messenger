@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/errs"
@@ -31,7 +31,7 @@ func (r *MessageText) Create(ctx context.Context, row *model.MessageText) (model
 }
 
 // Get loads the text payload for a message id.
-func (r *MessageText) Get(ctx context.Context, messageID ids.Message) (model.MessageText, error) {
+func (r *MessageText) Get(ctx context.Context, messageID id.Message) (model.MessageText, error) {
 	var text model.MessageText
 	err := r.db.GORM(ctx).Where("message_id = ?", messageID).First(&text).Error
 	if err != nil {
@@ -44,8 +44,8 @@ func (r *MessageText) Get(ctx context.Context, messageID ids.Message) (model.Mes
 	return text, nil
 }
 
-// GetByMessageIDs loads text payloads for the given message ids.
-func (r *MessageText) GetByMessageIDs(ctx context.Context, messageIDs []ids.Message) ([]model.MessageText, error) {
+// GetByMessageIDs loads text payloads for the given message id.
+func (r *MessageText) GetByMessageIDs(ctx context.Context, messageIDs []id.Message) ([]model.MessageText, error) {
 	var texts []model.MessageText
 	err := r.db.GORM(ctx).Where("message_id IN ?", messageIDs).Find(&texts).Error
 	if err != nil {
@@ -56,7 +56,7 @@ func (r *MessageText) GetByMessageIDs(ctx context.Context, messageIDs []ids.Mess
 }
 
 // Update edits a text message and returns the reloaded row.
-func (r *MessageText) Update(ctx context.Context, messageID ids.Message, content *string, editedAt timer.Millis) (model.MessageText, error) {
+func (r *MessageText) Update(ctx context.Context, messageID id.Message, content *string, editedAt timer.Millis) (model.MessageText, error) {
 	err := r.db.GORM(ctx).Model(&model.MessageText{}).Where("message_id = ?", messageID).Updates(map[string]any{
 		"content":   content,
 		"edited_at": editedAt,
