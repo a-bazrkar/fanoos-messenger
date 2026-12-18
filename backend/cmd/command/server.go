@@ -21,6 +21,7 @@ import (
 	resthandler "github.com/a-bazrkar/fanoos-messenger/backend/internal/transport/rest/handler"
 	mwhttp "github.com/a-bazrkar/fanoos-messenger/backend/internal/transport/rest/middleware"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/transport/ws"
+	wshandler "github.com/a-bazrkar/fanoos-messenger/backend/internal/transport/ws/handler"
 	"github.com/spf13/cobra"
 )
 
@@ -91,18 +92,20 @@ func (cmd *Server) main(ctx context.Context, cfg *config.Config) error {
 			MemberCoreRepository: repository.NewMember(db),
 			Direct:               repository.NewMemberDirect(db),
 			Group:                repository.NewMemberGroup(db),
+			MessageDelete:        repository.NewMemberMessageDelete(db),
+			MessageTextPin:       repository.NewMemberMessageTextPin(db),
+			UnreadMention:        repository.NewMemberUnreadMention(db),
+			UnreadReaction:       repository.NewMemberUnreadReaction(db),
 		},
 		Message: service.MessageRepos{
 			MessageCoreRepository: repository.NewMessage(db),
 			Text: service.TextRepos{
 				MessageTextRepository: repository.NewMessageText(db),
-				Attachment:            repository.NewMessageTextAttachment(db),
-				MemberDelete:          repository.NewMessageTextMemberDelete(db),
-				Mention:               repository.NewMessageTextMention(db),
 				Pin:                   repository.NewMessageTextPin(db),
 			},
-			System:   repository.NewMessageSystem(db),
-			Reaction: repository.NewMessageReaction(db),
+			System:     repository.NewMessageSystem(db),
+			Attachment: repository.NewMessageAttachment(db),
+			Reaction:   repository.NewMessageReaction(db),
 		},
 		File: repository.NewFile(db),
 	}, service.Utility{
@@ -112,7 +115,7 @@ func (cmd *Server) main(ctx context.Context, cfg *config.Config) error {
 
 	// create HTTP and WebSocket handlers
 	httpHandler := resthandler.NewHandler(validator, svc)
-	socketHandler := ws.NewHandler(validator, svc)
+	socketHandler := wshandler.NewHandler(validator, svc)
 
 	// load error catalogs and set debug mode for error handling
 	errcore.MustRegisterCategories(errs.Categories()...)
@@ -141,7 +144,7 @@ func (cmd *Server) main(ctx context.Context, cfg *config.Config) error {
 
 	// setup routes
 	srv.SetupRoutes(httpHandler)
-	ws.Register(socketHandler)
+	ws.SetupRoutes(nil, socketHandler, cmd.logger)
 
 	// start HTTP server
 	if err := srv.Run(ctx, addr); err != nil {

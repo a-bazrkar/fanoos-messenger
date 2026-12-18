@@ -275,12 +275,12 @@ func (s *Server) SetupRoutes(h *Handler) {
 
 A method returns a value or an error. The connection loop classifies the error, logs it, and writes the frame. You do not call `transport.Respond` from a handler. Frames, presence, kick, and shutdown: [websocket.md](websocket.md).
 
-`ws.Register` mounts methods on the `*websocket.Server` from `websocket.NewServer`. Middleware lives in `transport/ws/middleware`:
+`ws.SetupRoutes` mounts methods on the `*websocket.Server` from `websocket.NewServer`. Middleware lives in `transport/ws/middleware`:
 
 ```go
 import mwws "github.com/a-bazrkar/fanoos-messenger/backend/internal/transport/ws/middleware"
 
-func Register(h *Handler, socket *websocket.Server, log logger.Logger) {
+func SetupRoutes(socket *websocket.Server, h *handler.Handler, log logger.Logger) {
     socket.Router().Use(
         mwws.Access(log),
         mwws.Recovery(log),

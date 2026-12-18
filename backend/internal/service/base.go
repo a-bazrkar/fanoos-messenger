@@ -172,23 +172,14 @@ type MessageTextRepository interface {
 	Update(ctx context.Context, messageID ids.Message, content *string, editedAt timer.Millis) (model.MessageText, error)
 }
 
-type MessageTextAttachmentRepository interface {
-	Create(ctx context.Context, row *model.MessageTextAttachment) (model.MessageTextAttachment, error)
-	CreateMany(ctx context.Context, rows []model.MessageTextAttachment) ([]model.MessageTextAttachment, error)
-	ListByTextMessage(ctx context.Context, textMessageID ids.Message) ([]model.MessageTextAttachment, error)
-	ListByTextMessageIDs(ctx context.Context, textMessageIDs []ids.Message) ([]model.MessageTextAttachment, error)
-	ListByFile(ctx context.Context, fileID ids.File) ([]model.MessageTextAttachment, error)
-	Delete(ctx context.Context, textMessageID ids.Message, fileID ids.File) error
-	DeleteByMessage(ctx context.Context, textMessageID ids.Message) error
-}
-
-type MessageTextMentionRepository interface {
-	CreateMany(ctx context.Context, rows []model.MessageTextMention) ([]model.MessageTextMention, error)
-	ListByTextMessage(ctx context.Context, textMessageID ids.Message) ([]model.MessageTextMention, error)
-	ListByTextMessageIDs(ctx context.Context, textMessageIDs []ids.Message) ([]model.MessageTextMention, error)
-	ListByUser(ctx context.Context, userID ids.User, limit int) ([]model.MessageTextMention, error)
-	ListByUserBefore(ctx context.Context, userID ids.User, beforeTextMessageID ids.Message, limit int) ([]model.MessageTextMention, error)
-	DeleteByMessage(ctx context.Context, textMessageID ids.Message) error
+type MessageAttachmentRepository interface {
+	Create(ctx context.Context, row *model.MessageAttachment) (model.MessageAttachment, error)
+	CreateMany(ctx context.Context, rows []model.MessageAttachment) ([]model.MessageAttachment, error)
+	ListByMessage(ctx context.Context, messageID ids.Message) ([]model.MessageAttachment, error)
+	ListByMessageIDs(ctx context.Context, messageIDs []ids.Message) ([]model.MessageAttachment, error)
+	ListByFile(ctx context.Context, fileID ids.File) ([]model.MessageAttachment, error)
+	Delete(ctx context.Context, messageID ids.Message, fileID ids.File) error
+	DeleteByMessage(ctx context.Context, messageID ids.Message) error
 }
 
 type MessageTextPinRepository interface {
@@ -198,13 +189,43 @@ type MessageTextPinRepository interface {
 	Delete(ctx context.Context, conversationID ids.Conversation, textMessageID ids.Message) error
 }
 
-type MessageTextMemberDeleteRepository interface {
-	Create(ctx context.Context, row *model.MessageTextMemberDelete) (model.MessageTextMemberDelete, error)
-	Get(ctx context.Context, messageTextID ids.Message, memberID ids.Member) (model.MessageTextMemberDelete, error)
-	ListByMember(ctx context.Context, memberID ids.Member) ([]model.MessageTextMemberDelete, error)
-	ListByMemberAndMessageTextIDs(ctx context.Context, memberID ids.Member, messageTextIDs []ids.Message) ([]model.MessageTextMemberDelete, error)
+type MemberMessageTextPinRepository interface {
+	Create(ctx context.Context, row *model.MemberMessageTextPin) (model.MemberMessageTextPin, error)
+	Get(ctx context.Context, messageTextID ids.Message, memberID ids.Member) (model.MemberMessageTextPin, error)
+	ListByMember(ctx context.Context, memberID ids.Member) ([]model.MemberMessageTextPin, error)
+	ListByMemberAndMessageTextIDs(ctx context.Context, memberID ids.Member, messageTextIDs []ids.Message) ([]model.MemberMessageTextPin, error)
 	Delete(ctx context.Context, messageTextID ids.Message, memberID ids.Member) error
 	DeleteByMessage(ctx context.Context, messageTextID ids.Message) error
+}
+
+type MemberMessageDeleteRepository interface {
+	Create(ctx context.Context, row *model.MemberMessageDelete) (model.MemberMessageDelete, error)
+	Get(ctx context.Context, messageID ids.Message, memberID ids.Member) (model.MemberMessageDelete, error)
+	ListByMember(ctx context.Context, memberID ids.Member) ([]model.MemberMessageDelete, error)
+	ListByMemberAndMessageIDs(ctx context.Context, memberID ids.Member, messageIDs []ids.Message) ([]model.MemberMessageDelete, error)
+	Delete(ctx context.Context, messageID ids.Message, memberID ids.Member) error
+	DeleteByMessage(ctx context.Context, messageID ids.Message) error
+}
+
+type MemberUnreadMentionRepository interface {
+	Create(ctx context.Context, row *model.MemberUnreadMention) (model.MemberUnreadMention, error)
+	CreateMany(ctx context.Context, rows []model.MemberUnreadMention) ([]model.MemberUnreadMention, error)
+	Get(ctx context.Context, memberID ids.Member, messageID ids.Message) (model.MemberUnreadMention, error)
+	ListByMember(ctx context.Context, memberID ids.Member) ([]model.MemberUnreadMention, error)
+	ListByMemberAndMessageIDs(ctx context.Context, memberID ids.Member, messageIDs []ids.Message) ([]model.MemberUnreadMention, error)
+	Delete(ctx context.Context, memberID ids.Member, messageID ids.Message) error
+	DeleteByMember(ctx context.Context, memberID ids.Member) error
+	DeleteByMessage(ctx context.Context, messageID ids.Message) error
+}
+
+type MemberUnreadReactionRepository interface {
+	Create(ctx context.Context, row *model.MemberUnreadReaction) (model.MemberUnreadReaction, error)
+	Get(ctx context.Context, reactionID ids.Reaction) (model.MemberUnreadReaction, error)
+	ListByMember(ctx context.Context, memberID ids.Member) ([]model.MemberUnreadReaction, error)
+	ListByMemberAndMessageIDs(ctx context.Context, memberID ids.Member, messageIDs []ids.Message) ([]model.MemberUnreadReaction, error)
+	Delete(ctx context.Context, reactionID ids.Reaction) error
+	DeleteByMember(ctx context.Context, memberID ids.Member) error
+	DeleteByMessage(ctx context.Context, messageID ids.Message) error
 }
 
 type MessageSystemRepository interface {
@@ -256,20 +277,22 @@ type MemberRepos struct {
 	MemberCoreRepository // repo.Member.Get
 	Direct               MemberDirectRepository
 	Group                MemberGroupRepository
+	MessageDelete        MemberMessageDeleteRepository
+	MessageTextPin       MemberMessageTextPinRepository
+	UnreadMention        MemberUnreadMentionRepository
+	UnreadReaction       MemberUnreadReactionRepository
 }
 
 type MessageRepos struct {
 	MessageCoreRepository // repo.Message.GetByID
 	Text                  TextRepos
 	System                MessageSystemRepository
+	Attachment            MessageAttachmentRepository
 	Reaction              MessageReactionRepository
 }
 
 type TextRepos struct {
 	MessageTextRepository // repo.Message.Text.Get
-	Attachment            MessageTextAttachmentRepository
-	MemberDelete          MessageTextMemberDeleteRepository
-	Mention               MessageTextMentionRepository
 	Pin                   MessageTextPinRepository
 }
 

@@ -1,0 +1,100 @@
+package repository
+
+import (
+	"context"
+
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/ids"
+
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/repository/dbutil"
+)
+
+// MemberUnreadReaction persists unread reaction rows for a message author.
+type MemberUnreadReaction struct {
+	db *database.DB
+}
+
+// NewMemberUnreadReaction constructs a MemberUnreadReaction repository.
+func NewMemberUnreadReaction(db *database.DB) *MemberUnreadReaction {
+	return &MemberUnreadReaction{db: db}
+}
+
+// Create inserts an unread reaction and returns the stored row.
+func (r *MemberUnreadReaction) Create(ctx context.Context, row *model.MemberUnreadReaction) (model.MemberUnreadReaction, error) {
+	return dbutil.CreateOne(ctx, r.db, row)
+}
+
+// Get loads an unread reaction by reaction id.
+func (r *MemberUnreadReaction) Get(ctx context.Context, reactionID ids.Reaction) (model.MemberUnreadReaction, error) {
+	var reaction model.MemberUnreadReaction
+	err := r.db.GORM(ctx).Where("reaction_id = ?", reactionID).First(&reaction).Error
+	if err != nil {
+		return model.MemberUnreadReaction{}, dbutil.ClassifyError(ctx, err)
+	}
+
+	return reaction, nil
+}
+
+// ListByMember lists unread reactions for a member ordered by message id.
+func (r *MemberUnreadReaction) ListByMember(ctx context.Context, memberID ids.Member) ([]model.MemberUnreadReaction, error) {
+	var reactions []model.MemberUnreadReaction
+	err := r.db.GORM(ctx).
+		Where("member_id = ?", memberID).
+		Order("message_id, reaction_id").
+		Find(&reactions).Error
+	if err != nil {
+		return nil, dbutil.ClassifyError(ctx, err)
+	}
+
+	return reactions, nil
+}
+
+// ListByMemberAndMessageIDs lists unread reactions for a member among given message ids.
+func (r *MemberUnreadReaction) ListByMemberAndMessageIDs(ctx context.Context, memberID ids.Member, messageIDs []ids.Message) ([]model.MemberUnreadReaction, error) {
+	var reactions []model.MemberUnreadReaction
+	err := r.db.GORM(ctx).
+		Where("member_id = ? AND message_id IN ?", memberID, messageIDs).
+		Find(&reactions).Error
+	if err != nil {
+		return nil, dbutil.ClassifyError(ctx, err)
+	}
+
+	return reactions, nil
+}
+
+// Delete hard-deletes an unread reaction by reaction id.
+func (r *MemberUnreadReaction) Delete(ctx context.Context, reactionID ids.Reaction) error {
+	err := r.db.GORM(ctx).
+		Where("reaction_id = ?", reactionID).
+		Delete(&model.MemberUnreadReaction{}).Error
+	if err != nil {
+		return dbutil.ClassifyError(ctx, err)
+	}
+
+	return nil
+}
+
+// DeleteByMember hard-deletes every unread reaction for a member.
+func (r *MemberUnreadReaction) DeleteByMember(ctx context.Context, memberID ids.Member) error {
+	err := r.db.GORM(ctx).
+		Where("member_id = ?", memberID).
+		Delete(&model.MemberUnreadReaction{}).Error
+	if err != nil {
+		return dbutil.ClassifyError(ctx, err)
+	}
+
+	return nil
+}
+
+// DeleteByMessage hard-deletes every unread reaction for a message.
+func (r *MemberUnreadReaction) DeleteByMessage(ctx context.Context, messageID ids.Message) error {
+	err := r.db.GORM(ctx).
+		Where("message_id = ?", messageID).
+		Delete(&model.MemberUnreadReaction{}).Error
+	if err != nil {
+		return dbutil.ClassifyError(ctx, err)
+	}
+
+	return nil
+}

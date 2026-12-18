@@ -233,6 +233,21 @@ CREATE UNIQUE INDEX messages_idempotency_uq
 CREATE INDEX messages_sender_idx ON messages (sender_id, id);
 
 
+-- ---------------------------- MEMBER MESSAGE DELETES --------------------
+
+CREATE TABLE member_message_deletes (
+    message_id INTEGER NOT NULL REFERENCES messages(id),
+    member_id  INTEGER NOT NULL REFERENCES members(id),
+    deleted_at INTEGER NOT NULL,
+
+    PRIMARY KEY (message_id, member_id)
+
+) STRICT, WITHOUT ROWID;
+
+CREATE INDEX member_message_deletes_member_idx
+    ON member_message_deletes (member_id, message_id);
+
+
 -- ---------------------------- SYSTEM MESSAGES -----------------------------
 
 CREATE TABLE message_systems (
@@ -248,67 +263,72 @@ CREATE TABLE message_systems (
 CREATE TABLE message_texts (
     message_id               INTEGER PRIMARY KEY REFERENCES messages(id),
     content                  TEXT,
-    reply_to_message_text_id INTEGER REFERENCES message_texts(message_id),
+    reply_to_message_id      INTEGER REFERENCES messages(id),
     forwarded_from_user_id   INTEGER REFERENCES users(id),
     edited_at                INTEGER
 
 ) STRICT;
 
 
--- ---------------------------- MEMBER MESSAGE DELETES --------------------
-
-CREATE TABLE message_text_member_deletes (
-    message_text_id INTEGER NOT NULL REFERENCES message_texts(message_id),
-    member_id       INTEGER NOT NULL REFERENCES members(id),
-    deleted_at      INTEGER NOT NULL,
-
-    PRIMARY KEY (message_text_id, member_id)
-
-) STRICT, WITHOUT ROWID;
-
-CREATE INDEX message_text_member_deletes_member_idx
-    ON message_text_member_deletes (member_id, message_text_id);
-
-
 -- ---------------------------- ATTACHMENTS ---------------------------------
 
-CREATE TABLE message_text_attachments (
-    message_text_id INTEGER NOT NULL REFERENCES message_texts(message_id),
-    file_id         INTEGER NOT NULL REFERENCES files(id),
-    position        INTEGER NOT NULL CHECK (position >= 0),
+CREATE TABLE message_attachments (
+    message_id INTEGER NOT NULL REFERENCES messages(id),
+    file_id    INTEGER NOT NULL REFERENCES files(id),
+    position   INTEGER NOT NULL CHECK (position >= 0),
 
-    PRIMARY KEY (message_text_id, file_id)
+    PRIMARY KEY (message_id, file_id)
 
 ) STRICT, WITHOUT ROWID;
 
-CREATE UNIQUE INDEX message_text_attachments_position_uq ON message_text_attachments (message_text_id, position);
-CREATE INDEX message_text_attachments_file_idx ON message_text_attachments (file_id);
+CREATE UNIQUE INDEX message_attachments_position_uq ON message_attachments (message_id, position);
+CREATE INDEX message_attachments_file_idx ON message_attachments (file_id);
 
 
 -- ---------------------------- REACTIONS -----------------------------------
 
 CREATE TABLE message_reactions (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
     message_id INTEGER NOT NULL REFERENCES messages(id),
     user_id    INTEGER NOT NULL REFERENCES users(id),
     emoji      TEXT NOT NULL,
-    created_at INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
 
-    PRIMARY KEY (message_id, user_id, emoji)
+) STRICT;
+
+CREATE UNIQUE INDEX message_reactions_pair_uq
+    ON message_reactions (message_id, user_id, emoji);
+CREATE INDEX message_reactions_message_idx
+    ON message_reactions (message_id, id);
+
+
+-- ---------------------------- MEMBER UNREAD MENTIONS ----------------------
+
+CREATE TABLE member_unread_mentions (
+    member_id  INTEGER NOT NULL REFERENCES members(id),
+    message_id INTEGER NOT NULL REFERENCES messages(id),
+
+    PRIMARY KEY (member_id, message_id)
 
 ) STRICT, WITHOUT ROWID;
 
+CREATE INDEX member_unread_mentions_message_idx
+    ON member_unread_mentions (message_id, member_id);
 
--- ---------------------------- MESSAGE MENTIONS ----------------------------
 
-CREATE TABLE message_text_mentions (
-    message_text_id INTEGER NOT NULL REFERENCES message_texts(message_id),
-    user_id         INTEGER NOT NULL REFERENCES users(id),
+-- ---------------------------- MEMBER UNREAD REACTIONS ---------------------
 
-    PRIMARY KEY (message_text_id, user_id)
+CREATE TABLE member_unread_reactions (
+    reaction_id INTEGER PRIMARY KEY REFERENCES message_reactions(id),
+    member_id   INTEGER NOT NULL REFERENCES members(id),
+    message_id  INTEGER NOT NULL REFERENCES messages(id)
 
-) STRICT, WITHOUT ROWID;
+) STRICT;
 
-CREATE INDEX message_text_mentions_user_idx ON message_text_mentions (user_id, message_text_id);
+CREATE INDEX member_unread_reactions_member_idx
+    ON member_unread_reactions (member_id, message_id);
+CREATE INDEX member_unread_reactions_message_idx
+    ON member_unread_reactions (message_id);
 
 
 -- ---------------------------- PINNED MESSAGES -----------------------------
@@ -324,6 +344,21 @@ CREATE TABLE message_text_pins (
 ) STRICT, WITHOUT ROWID;
 
 CREATE INDEX message_text_pins_message_text_idx ON message_text_pins (message_text_id);
+
+
+-- ---------------------------- MEMBER TEXT PINS ----------------------------
+
+CREATE TABLE member_message_text_pins (
+    message_text_id INTEGER NOT NULL REFERENCES message_texts(message_id),
+    member_id       INTEGER NOT NULL REFERENCES members(id),
+    pinned_at       INTEGER NOT NULL,
+
+    PRIMARY KEY (message_text_id, member_id)
+
+) STRICT, WITHOUT ROWID;
+
+CREATE INDEX member_message_text_pins_member_idx
+    ON member_message_text_pins (member_id, pinned_at);
 
 
 -- ---------------------------- INVITES -------------------------------------

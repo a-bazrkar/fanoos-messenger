@@ -21,6 +21,7 @@ type Message struct {
 	Sender       *User          `gorm:"foreignKey:SenderID"`
 	Text         *MessageText   `gorm:"foreignKey:MessageID"`
 	System       *MessageSystem `gorm:"foreignKey:MessageID"`
+	Attachments  []MessageAttachment
 	Reactions    []MessageReaction
 }
 
@@ -29,47 +30,34 @@ func (Message) TableName() string {
 }
 
 type MessageText struct {
-	MessageID            ids.Message `gorm:"primaryKey"`
-	Content              *string
-	ReplyToMessageTextID *ids.Message
-	ForwardedFromUserID  *ids.User
-	EditedAt             *timer.Millis
+	MessageID           ids.Message `gorm:"primaryKey"`
+	Content             *string
+	ReplyToMessageID    *ids.Message
+	ForwardedFromUserID *ids.User
+	EditedAt            *timer.Millis
 
 	// relations
-	Message            *Message     `gorm:"foreignKey:MessageID"`
-	ReplyToMessageText *MessageText `gorm:"foreignKey:ReplyToMessageTextID"`
-	ForwardedFromUser  *User        `gorm:"foreignKey:ForwardedFromUserID"`
-	Attachments        []MessageTextAttachment
+	Message           *Message `gorm:"foreignKey:MessageID"`
+	ReplyToMessage    *Message `gorm:"foreignKey:ReplyToMessageID"`
+	ForwardedFromUser *User    `gorm:"foreignKey:ForwardedFromUserID"`
 }
 
 func (MessageText) TableName() string {
 	return "message_texts"
 }
 
-type MessageTextAttachment struct {
-	MessageTextID ids.Message `gorm:"primaryKey"`
-	FileID        ids.File    `gorm:"primaryKey"`
-	Position      int64
+type MessageAttachment struct {
+	MessageID ids.Message `gorm:"primaryKey"`
+	FileID    ids.File    `gorm:"primaryKey"`
+	Position  int64
 
 	// relations
-	File *File `gorm:"foreignKey:FileID"`
+	Message *Message `gorm:"foreignKey:MessageID"`
+	File    *File    `gorm:"foreignKey:FileID"`
 }
 
-func (MessageTextAttachment) TableName() string {
-	return "message_text_attachments"
-}
-
-type MessageTextMention struct {
-	MessageTextID ids.Message `gorm:"primaryKey"`
-	UserID        ids.User    `gorm:"primaryKey"`
-
-	// relations
-	MessageText *MessageText `gorm:"foreignKey:MessageTextID"`
-	User        *User
-}
-
-func (MessageTextMention) TableName() string {
-	return "message_text_mentions"
+func (MessageAttachment) TableName() string {
+	return "message_attachments"
 }
 
 type MessageTextPin struct {
@@ -88,20 +76,6 @@ func (MessageTextPin) TableName() string {
 	return "message_text_pins"
 }
 
-type MessageTextMemberDelete struct {
-	MessageTextID ids.Message `gorm:"primaryKey"`
-	MemberID      ids.Member  `gorm:"primaryKey"`
-	DeletedAt     timer.Millis
-
-	// relations
-	MessageText *MessageText `gorm:"foreignKey:MessageTextID"`
-	Member      *Member      `gorm:"foreignKey:MemberID"`
-}
-
-func (MessageTextMemberDelete) TableName() string {
-	return "message_text_member_deletes"
-}
-
 type MessageSystem struct {
 	MessageID ids.Message `gorm:"primaryKey"`
 	Event     string
@@ -116,9 +90,10 @@ func (MessageSystem) TableName() string {
 }
 
 type MessageReaction struct {
-	MessageID ids.Message  `gorm:"primaryKey"`
-	UserID    ids.User     `gorm:"primaryKey"`
-	Emoji     string       `gorm:"primaryKey"`
+	ID        ids.Reaction
+	MessageID ids.Message
+	UserID    ids.User
+	Emoji     string
 	CreatedAt timer.Millis `gorm:"autoCreateTime:false"`
 
 	// relations

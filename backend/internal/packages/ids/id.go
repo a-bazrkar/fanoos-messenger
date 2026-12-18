@@ -20,6 +20,7 @@ type (
 	joinRequestKind  struct{}
 	memberKind       struct{}
 	messageKind      struct{}
+	reactionKind     struct{}
 )
 
 type (
@@ -31,6 +32,7 @@ type (
 	JoinRequest  = ID[joinRequestKind]
 	Member       = ID[memberKind]
 	Message      = ID[messageKind]
+	Reaction     = ID[reactionKind]
 )
 
 // Int64 returns the raw row id for logs, metrics, and SQL that cannot use the type itself.

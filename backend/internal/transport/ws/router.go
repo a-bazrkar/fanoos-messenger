@@ -1,0 +1,11 @@
+package ws
+
+import (
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/logger"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/websocket"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/transport/ws/handler"
+)
+
+// SetupRoutes mounts inbound WebSocket methods and middleware on socket.
+func SetupRoutes(socket *websocket.Server, h *handler.Handler, log logger.Logger) {
+}

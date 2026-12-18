@@ -316,12 +316,42 @@ func TestSchemaRoundTrip(t *testing.T) {
 	if _, err := systemMessages.Get(ctx, sys.ID); err != nil {
 		t.Fatal(err)
 	}
-
-	if _, err := NewMessageTextAttachment(db).Create(ctx, &model.MessageTextAttachment{MessageTextID: msg.ID, FileID: file.ID, Position: 0}); err != nil {
+	replyMsg := &model.Message{
+		ConversationID: group.ID, SenderID: user.ID,
+		Kind: constant.MessageKindText, CreatedAt: now, UpdatedAt: now,
+	}
+	if _, err := messages.Create(ctx, replyMsg); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := NewMessageReaction(db).Create(ctx, &model.MessageReaction{MessageID: msg.ID, UserID: user.ID, Emoji: "👍", CreatedAt: now}); err != nil {
+	replyContent := "re"
+	if _, err := textMessages.Create(ctx, &model.MessageText{
+		MessageID: replyMsg.ID, Content: &replyContent, ReplyToMessageID: &sys.ID,
+	}); err != nil {
 		t.Fatal(err)
+	}
+	gotReply, err := textMessages.Get(ctx, replyMsg.ID)
+	if err != nil || gotReply.ReplyToMessageID == nil || *gotReply.ReplyToMessageID != sys.ID {
+		t.Fatalf("reply to system = %+v, %v", gotReply, err)
+	}
+
+	attachments := NewMessageAttachment(db)
+	if _, err := attachments.Create(ctx, &model.MessageAttachment{MessageID: msg.ID, FileID: file.ID, Position: 0}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := attachments.Create(ctx, &model.MessageAttachment{MessageID: sys.ID, FileID: file.ID, Position: 0}); err != nil {
+		t.Fatal(err)
+	}
+	textAttachments, err := attachments.ListByMessage(ctx, msg.ID)
+	if err != nil || len(textAttachments) != 1 || textAttachments[0].FileID != file.ID {
+		t.Fatalf("text attachments = %+v, %v", textAttachments, err)
+	}
+	systemAttachments, err := attachments.ListByMessage(ctx, sys.ID)
+	if err != nil || len(systemAttachments) != 1 || systemAttachments[0].FileID != file.ID {
+		t.Fatalf("system attachments = %+v, %v", systemAttachments, err)
+	}
+	reaction, err := NewMessageReaction(db).Create(ctx, &model.MessageReaction{MessageID: msg.ID, UserID: user.ID, Emoji: "👍", CreatedAt: now})
+	if err != nil || reaction.ID == 0 {
+		t.Fatalf("reaction = %+v, %v", reaction, err)
 	}
 	if _, err := NewConversationGroupInvite(db).Create(ctx, &model.ConversationGroupInvite{
 		Code: "abc", ConversationGroupID: group.ID, CreatedBy: user.ID, UseCount: 0, CreatedAt: now,
@@ -329,9 +359,53 @@ func TestSchemaRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	mentions, err := NewMessageTextMention(db).CreateMany(ctx, []model.MessageTextMention{{MessageTextID: msg.ID, UserID: other.ID}})
-	if err != nil || len(mentions) != 1 {
-		t.Fatalf("mentions = %+v, %v", mentions, err)
+	unreadMentions := NewMemberUnreadMention(db)
+	unreadMentionRows, err := unreadMentions.CreateMany(ctx, []model.MemberUnreadMention{
+		{MemberID: member.ID, MessageID: msg.ID},
+		{MemberID: groupMember.ID, MessageID: sys.ID},
+	})
+	if err != nil || len(unreadMentionRows) != 2 {
+		t.Fatalf("unread mentions = %+v, %v", unreadMentionRows, err)
+	}
+	gotUnreadMention, err := unreadMentions.Get(ctx, member.ID, msg.ID)
+	if err != nil || gotUnreadMention.MessageID != msg.ID {
+		t.Fatalf("get unread mention = %+v, %v", gotUnreadMention, err)
+	}
+	listedUnreadMentions, err := unreadMentions.ListByMember(ctx, member.ID)
+	if err != nil || len(listedUnreadMentions) != 1 || listedUnreadMentions[0].MessageID != msg.ID {
+		t.Fatalf("list unread mentions = %+v, %v", listedUnreadMentions, err)
+	}
+	batchedUnreadMentions, err := unreadMentions.ListByMemberAndMessageIDs(ctx, groupMember.ID, []ids.Message{sys.ID})
+	if err != nil || len(batchedUnreadMentions) != 1 {
+		t.Fatalf("batch unread mentions = %+v, %v", batchedUnreadMentions, err)
+	}
+	if err := unreadMentions.Delete(ctx, member.ID, msg.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := unreadMentions.Get(ctx, member.ID, msg.ID); err == nil {
+		t.Fatal("expected unread mention to be gone")
+	}
+
+	unreadReactions := NewMemberUnreadReaction(db)
+	unreadReaction, err := unreadReactions.Create(ctx, &model.MemberUnreadReaction{
+		ReactionID: reaction.ID, MemberID: member.ID, MessageID: msg.ID,
+	})
+	if err != nil || unreadReaction.ReactionID != reaction.ID {
+		t.Fatalf("unread reaction = %+v, %v", unreadReaction, err)
+	}
+	gotUnreadReaction, err := unreadReactions.Get(ctx, reaction.ID)
+	if err != nil || gotUnreadReaction.MemberID != member.ID || gotUnreadReaction.MessageID != msg.ID {
+		t.Fatalf("get unread reaction = %+v, %v", gotUnreadReaction, err)
+	}
+	listedUnreadReactions, err := unreadReactions.ListByMember(ctx, member.ID)
+	if err != nil || len(listedUnreadReactions) != 1 || listedUnreadReactions[0].ReactionID != reaction.ID {
+		t.Fatalf("list unread reactions = %+v, %v", listedUnreadReactions, err)
+	}
+	if err := unreadReactions.Delete(ctx, reaction.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := unreadReactions.Get(ctx, reaction.ID); err == nil {
+		t.Fatal("expected unread reaction to be gone")
 	}
 	pin, err := NewMessageTextPin(db).Create(ctx, &model.MessageTextPin{
 		ConversationID: direct.ID, MessageTextID: msg.ID, PinnedBy: user.ID, PinnedAt: now,
@@ -340,11 +414,33 @@ func TestSchemaRoundTrip(t *testing.T) {
 		t.Fatalf("pin = %+v, %v", pin, err)
 	}
 
-	memberDeletes := NewMessageTextMemberDelete(db)
-	memberDelete, err := memberDeletes.Create(ctx, &model.MessageTextMemberDelete{
-		MessageTextID: msg.ID, MemberID: member.ID, DeletedAt: now,
+	memberPins := NewMemberMessageTextPin(db)
+	memberPin, err := memberPins.Create(ctx, &model.MemberMessageTextPin{
+		MessageTextID: msg.ID, MemberID: member.ID, PinnedAt: now,
 	})
-	if err != nil || memberDelete.MessageTextID != msg.ID || memberDelete.MemberID != member.ID {
+	if err != nil || memberPin.MessageTextID != msg.ID || memberPin.MemberID != member.ID {
+		t.Fatalf("member pin = %+v, %v", memberPin, err)
+	}
+	gotPin, err := memberPins.Get(ctx, msg.ID, member.ID)
+	if err != nil || gotPin.PinnedAt != now {
+		t.Fatalf("get member pin = %+v, %v", gotPin, err)
+	}
+	listedPins, err := memberPins.ListByMember(ctx, member.ID)
+	if err != nil || len(listedPins) != 1 || listedPins[0].MessageTextID != msg.ID {
+		t.Fatalf("list member pins = %+v, %v", listedPins, err)
+	}
+	if err := memberPins.Delete(ctx, msg.ID, member.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := memberPins.Get(ctx, msg.ID, member.ID); err == nil {
+		t.Fatal("expected member pin to be gone")
+	}
+
+	memberDeletes := NewMemberMessageDelete(db)
+	memberDelete, err := memberDeletes.Create(ctx, &model.MemberMessageDelete{
+		MessageID: msg.ID, MemberID: member.ID, DeletedAt: now,
+	})
+	if err != nil || memberDelete.MessageID != msg.ID || memberDelete.MemberID != member.ID {
 		t.Fatalf("member delete = %+v, %v", memberDelete, err)
 	}
 	gotDelete, err := memberDeletes.Get(ctx, msg.ID, member.ID)
@@ -352,12 +448,17 @@ func TestSchemaRoundTrip(t *testing.T) {
 		t.Fatalf("get member delete = %+v, %v", gotDelete, err)
 	}
 	listedDeletes, err := memberDeletes.ListByMember(ctx, member.ID)
-	if err != nil || len(listedDeletes) != 1 || listedDeletes[0].MessageTextID != msg.ID {
+	if err != nil || len(listedDeletes) != 1 || listedDeletes[0].MessageID != msg.ID {
 		t.Fatalf("list member deletes = %+v, %v", listedDeletes, err)
 	}
-	batchedDeletes, err := memberDeletes.ListByMemberAndMessageTextIDs(ctx, member.ID, []ids.Message{msg.ID})
+	batchedDeletes, err := memberDeletes.ListByMemberAndMessageIDs(ctx, member.ID, []ids.Message{msg.ID})
 	if err != nil || len(batchedDeletes) != 1 {
 		t.Fatalf("batch member deletes = %+v, %v", batchedDeletes, err)
+	}
+	if _, err := memberDeletes.Create(ctx, &model.MemberMessageDelete{
+		MessageID: sys.ID, MemberID: groupMember.ID, DeletedAt: now,
+	}); err != nil {
+		t.Fatal(err)
 	}
 	if err := memberDeletes.Delete(ctx, msg.ID, member.ID); err != nil {
 		t.Fatal(err)

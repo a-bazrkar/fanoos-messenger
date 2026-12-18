@@ -230,7 +230,7 @@ func (h *Hub) Close(ctx context.Context) error
 ```go
 func (s *Server) Router() *Router
 ```
-Where `ws.Register` mounts methods and middleware.
+Where `ws.SetupRoutes(socket, h, log)` mounts methods and middleware (`transport/ws/router.go`).
 
 ```go
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request)
