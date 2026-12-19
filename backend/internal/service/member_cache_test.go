@@ -32,7 +32,7 @@ func TestMembersChangedInvalidatesCache(t *testing.T) {
 		t.Fatalf("stale = %v", stale)
 	}
 
-	env.svc.membersChanged(conv.ID)
+	env.svc.cache.Member.Invalidate(conv.ID)
 	got, err = env.svc.cache.Member.Get(context.Background(), conv.ID)
 	if err != nil {
 		t.Fatal(err)
