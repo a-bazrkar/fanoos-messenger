@@ -348,8 +348,3 @@ func NewService(deps Dependencies) *Service {
 		sessions:   deps.Sessions,
 	}
 }
-
-// membersChanged drops the active-member cache after a membership commit.
-func (s *Service) membersChanged(conv id.Conversation) {
-	s.cache.Member.Invalidate(conv)
-}

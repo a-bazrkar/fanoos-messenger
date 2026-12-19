@@ -14,4 +14,5 @@ type Publisher interface {
 type Sessions interface {
 	Disconnect(user id.User)
 	IsOnline(user id.User) bool
+	CheckOnlineStatus(users []id.User) map[id.User]bool
 }
