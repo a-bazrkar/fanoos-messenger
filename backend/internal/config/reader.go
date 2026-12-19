@@ -77,8 +77,5 @@ func Load() (*Config, error) {
 			HandshakeTimeout: loadDuration("WEBSOCKET_HANDSHAKE_TIMEOUT"),
 		},
 	}
-	if err := cfg.Token.Validate(); err != nil {
-		return nil, err
-	}
 	return cfg, nil
 }

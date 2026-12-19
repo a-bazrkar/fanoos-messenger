@@ -51,7 +51,11 @@ func (cmd *Server) main(ctx context.Context, cfg *config.Config) error {
 	clock := timer.New()
 
 	// create access-token signer
-	signer := token.New(cfg.Token)
+	signer, err := token.New(cfg.Token)
+	if err != nil {
+		cmd.logger.WithLevel(logger.Error).Err(err).Msg("token init failed")
+		return err
+	}
 
 	// create validator and register custom rules
 	validator := validation.New(errs.ValidationInvalidInputKey)

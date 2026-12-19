@@ -21,12 +21,15 @@ type Signer struct {
 	accessTTL time.Duration
 }
 
-func New(cfg Config) *Signer {
+func New(cfg Config) (*Signer, error) {
+	if err := cfg.Validate(); err != nil {
+		return nil, err
+	}
 	return &Signer{
 		secret:    []byte(cfg.Secret),
 		issuer:    cfg.Issuer,
 		accessTTL: cfg.AccessTTL,
-	}
+	}, nil
 }
 
 // Sign returns an access token for userID and the time it expires.

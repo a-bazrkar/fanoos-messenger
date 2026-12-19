@@ -80,7 +80,11 @@ func testSigner(t *testing.T) *Signer {
 	if err := cfg.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	return New(cfg)
+	signer, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return signer
 }
 
 func signedSubject(t *testing.T, subject string) string {
