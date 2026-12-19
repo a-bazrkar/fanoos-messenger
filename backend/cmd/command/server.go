@@ -7,6 +7,7 @@ import (
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/config"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/errs"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/event"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/hashid"
@@ -14,9 +15,13 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/token"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/validation"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/websocket"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/realtime"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/repository"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/response"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/rules"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/service"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/service/cache"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/transport/rest"
 	resthandler "github.com/a-bazrkar/fanoos-messenger/backend/internal/transport/rest/handler"
 	mwhttp "github.com/a-bazrkar/fanoos-messenger/backend/internal/transport/rest/middleware"
@@ -28,6 +33,11 @@ import (
 type Server struct {
 	logger logger.Logger
 }
+
+var (
+	_ service.Publisher    = (*realtime.Publisher)(nil)
+	_ service.Disconnector = (*realtime.Publisher)(nil)
+)
 
 func (cmd *Server) Command(ctx context.Context, log logger.Logger, cfg *config.Config) *cobra.Command {
 	return &cobra.Command{
@@ -75,8 +85,26 @@ func (cmd *Server) main(ctx context.Context, cfg *config.Config) error {
 		db.EnableMetrics()
 	}
 
-	// create service
-	svc := service.NewService(transactor, service.Repository{
+	hub, err := websocket.NewHub(cfg.WebSocket, cmd.logger, websocket.Keys{
+		InvalidMessage:  errs.WebsocketInvalidMessageKey,
+		MethodNotFound:  errs.WebsocketMethodNotFoundKey,
+		ConnectionLimit: errs.WebsocketConnectionLimitKey,
+		Unauthorized:    errs.AuthUnauthorizedKey,
+		Forbidden:       errs.AuthForbiddenKey,
+		TokenExpired:    errs.AuthTokenExpiredKey,
+		InvalidInput:    errs.ValidationInvalidInputKey,
+		MissingField:    errs.ValidationMissingFieldKey,
+		RateLimited:     errs.RateLimitExceededKey,
+		Unavailable:     errs.ExternalServiceUnavailableKey,
+	})
+	if err != nil {
+		cmd.logger.WithLevel(logger.Error).Err(err).Msg("websocket hub init failed")
+		return err
+	}
+	builder := response.NewBuilder()
+	factory := event.NewFactory(builder)
+	publisher := realtime.NewPublisher(hub)
+	repo := service.Repository{
 		User: service.UserRepos{
 			UserRepository: repository.NewUser(db),
 			RefreshToken:   repository.NewUserRefreshToken(db),
@@ -112,9 +140,20 @@ func (cmd *Server) main(ctx context.Context, cfg *config.Config) error {
 			Reaction:   repository.NewMessageReaction(db),
 		},
 		File: repository.NewFile(db),
-	}, service.Utility{
-		Clock: clock,
-		Token: signer,
+	}
+
+	// create service
+	svc := service.NewService(service.Dependencies{
+		Transactor:   transactor,
+		Repo:         repo,
+		Clock:        clock,
+		Token:        signer,
+		Pub:          publisher,
+		Events:       factory,
+		Disconnector: publisher,
+		Cache: service.Caches{
+			Member: cache.NewMembers(repo.Member),
+		},
 	})
 
 	// create HTTP and WebSocket handlers

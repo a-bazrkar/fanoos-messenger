@@ -144,7 +144,38 @@ Marshal once. Do not wait for a slow socket. Full send buffer â†’ drop metric â†
 
 ---
 
+## Push events
+
+Server pushes use `{"type","data"}` and no `id`. That key is the client's request correlation.
+
+| Name | Who receives it | Payload |
+| --- | --- | --- |
+| `message.created` | conversation members | message |
+| `message.deleted` | conversation members | `{conversation_id, message_id}` |
+| `typing` | other conversation members | `{conversation_id, user_id}` |
+
+`message.created`:
+
+```json
+{"type":"message.created","data":{"id":"a1b2c3d4e5","conversation_id":"f6g7h8i9j0","sender_id":"k1l2m3n4o5","kind":"text","created_at":1700000000000,"updated_at":1700000000000,"deleted_at":null,"text":{"content":"hello","reply_to_message_id":null,"forwarded_from_user_id":null,"edited_at":null},"system":null}}
+```
+
+`message.deleted`:
+
+```json
+{"type":"message.deleted","data":{"conversation_id":"f6g7h8i9j0","message_id":"a1b2c3d4e5"}}
+```
+
+`typing`:
+
+```json
+{"type":"typing","data":{"conversation_id":"f6g7h8i9j0","user_id":"k1l2m3n4o5"}}
+```
+
+---
+
 ## 5. Presence
+
 
 ```go
 if hub.IsOnline(userID) {

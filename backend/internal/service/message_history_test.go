@@ -18,6 +18,7 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/logger"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/repository"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/service/cache"
 )
 
 func TestMessagesAroundWindow(t *testing.T) {
@@ -109,14 +110,22 @@ func openHistoryEnv(t *testing.T) historyEnv {
 	if err := mig.Up(ctx, 0); err != nil {
 		t.Fatal(err)
 	}
-	svc := NewService(transactor, Repository{
+	repo := Repository{
 		Conversation: ConversationRepos{ConversationRepository: repository.NewConversation(db)},
 		Member: MemberRepos{
 			MemberRepository: repository.NewMember(db),
 			Group:            repository.NewMemberGroup(db),
 		},
 		Message: MessageRepos{MessageRepository: repository.NewMessage(db)},
-	}, Utility{Clock: timer.New()})
+	}
+	svc := NewService(Dependencies{
+		Transactor: transactor,
+		Repo:       repo,
+		Clock:      timer.New(),
+		Cache: Caches{
+			Member: cache.NewMembers(repo.Member),
+		},
+	})
 	return historyEnv{db: db, svc: svc}
 }
 

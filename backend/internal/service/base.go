@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/domain"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/event"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/constant"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
@@ -309,9 +310,15 @@ type Repository struct {
 	File         FileRepository
 }
 
-type Utility struct {
-	Clock *timer.Timer
-	Token *token.Signer
+type Dependencies struct {
+	Transactor   *database.Transactor
+	Repo         Repository
+	Clock        *timer.Timer
+	Token        *token.Signer
+	Pub          Publisher
+	Events       *event.Factory
+	Disconnector Disconnector
+	Cache        Caches
 }
 
 type Caches struct {
@@ -319,18 +326,26 @@ type Caches struct {
 }
 
 type Service struct {
-	transactor *database.Transactor
-	utils      Utility
-	repo       Repository
-	cache      Caches
+	transactor   *database.Transactor
+	repo         Repository
+	clock        *timer.Timer
+	token        *token.Signer
+	cache        Caches
+	pub          Publisher
+	events       *event.Factory
+	disconnector Disconnector
 }
 
-func NewService(transactor *database.Transactor, repo Repository, utils Utility) *Service {
+func NewService(deps Dependencies) *Service {
 	return &Service{
-		transactor: transactor,
-		utils:      utils,
-		repo:       repo,
-		cache:      Caches{Member: cache.NewMembers(repo.Member)},
+		transactor:   deps.Transactor,
+		repo:         deps.Repo,
+		clock:        deps.Clock,
+		token:        deps.Token,
+		cache:        deps.Cache,
+		pub:          deps.Pub,
+		events:       deps.Events,
+		disconnector: deps.Disconnector,
 	}
 }
 
