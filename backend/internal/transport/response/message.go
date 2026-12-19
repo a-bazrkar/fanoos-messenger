@@ -10,15 +10,17 @@ import (
 
 // Message is the shape of a message a client sees.
 type Message struct {
-	ID             id.Message      `json:"id"`
-	ConversationID id.Conversation `json:"conversation_id"`
-	SenderID       id.User         `json:"sender_id"`
-	Kind           string          `json:"kind"`
-	CreatedAt      timer.Millis    `json:"created_at"`
-	UpdatedAt      timer.Millis    `json:"updated_at"`
-	DeletedAt      *timer.Millis   `json:"deleted_at"`
-	Text           *MessageText    `json:"text"`
-	System         *MessageSystem  `json:"system"`
+	ID             id.Message          `json:"id"`
+	ConversationID id.Conversation     `json:"conversation_id"`
+	SenderID       id.User             `json:"sender_id"`
+	Kind           string              `json:"kind"`
+	CreatedAt      timer.Millis        `json:"created_at"`
+	UpdatedAt      timer.Millis        `json:"updated_at"`
+	DeletedAt      *timer.Millis       `json:"deleted_at"`
+	Text           *MessageText        `json:"text"`
+	System         *MessageSystem      `json:"system"`
+	Attachments    []MessageAttachment `json:"attachments"`
+	Reactions      []MessageReaction   `json:"reactions"`
 }
 
 // MessageText is the text payload nested on a client message.
@@ -33,6 +35,21 @@ type MessageText struct {
 type MessageSystem struct {
 	Event string          `json:"event"`
 	Data  json.RawMessage `json:"data"`
+}
+
+// MessageAttachment is a file attached to a client message.
+type MessageAttachment struct {
+	FileID   id.File `json:"file_id"`
+	Position int64   `json:"position"`
+	File     *File   `json:"file"`
+}
+
+// MessageReaction is a reaction on a client message.
+type MessageReaction struct {
+	ID        id.Reaction  `json:"id"`
+	UserID    id.User      `json:"user_id"`
+	Emoji     string       `json:"emoji"`
+	CreatedAt timer.Millis `json:"created_at"`
 }
 
 // Message builds a client message from fields already loaded on m.
@@ -56,6 +73,31 @@ func (b *Builder) Message(m model.Message) Message {
 		out.System = &MessageSystem{Event: m.System.Event}
 		if m.System.Data != nil {
 			out.System.Data = json.RawMessage(*m.System.Data)
+		}
+	}
+	if m.Attachments != nil {
+		out.Attachments = make([]MessageAttachment, 0, len(m.Attachments))
+		for _, attachment := range m.Attachments {
+			item := MessageAttachment{
+				FileID:   attachment.FileID,
+				Position: attachment.Position,
+			}
+			if attachment.File != nil {
+				file := b.File(*attachment.File)
+				item.File = &file
+			}
+			out.Attachments = append(out.Attachments, item)
+		}
+	}
+	if m.Reactions != nil {
+		out.Reactions = make([]MessageReaction, 0, len(m.Reactions))
+		for _, reaction := range m.Reactions {
+			out.Reactions = append(out.Reactions, MessageReaction{
+				ID:        reaction.ID,
+				UserID:    reaction.UserID,
+				Emoji:     reaction.Emoji,
+				CreatedAt: reaction.CreatedAt,
+			})
 		}
 	}
 	return out
