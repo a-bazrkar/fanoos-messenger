@@ -87,6 +87,22 @@ func (r *Member) ListByUser(ctx context.Context, userID id.User) ([]model.Member
 	return members, nil
 }
 
+// ActiveUserIDs lists user ids of active members in a conversation, ordered by user id.
+// Direct members always count. Group members count when member_groups.left_at is NULL.
+// An unknown conversation returns an empty slice.
+func (r *Member) ActiveUserIDs(ctx context.Context, conv id.Conversation) ([]id.User, error) {
+	var userIDs []id.User
+	err := r.db.GORM(ctx).Model(&model.Member{}).
+		Joins("LEFT JOIN member_groups g ON g.member_id = members.id").
+		Where("members.conversation_id = ? AND g.left_at IS NULL", conv).
+		Order("members.user_id").
+		Pluck("members.user_id", &userIDs).Error
+	if err != nil {
+		return nil, dbutil.ClassifyError(ctx, err)
+	}
+	return userIDs, nil
+}
+
 // ListUserIDs lists user ids of every member in a conversation.
 func (r *Member) ListUserIDs(ctx context.Context, conversationID id.Conversation) ([]id.User, error) {
 	var userIDs []id.User

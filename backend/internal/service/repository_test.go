@@ -1,7 +1,10 @@
 //nolint:all // test file
 package service
 
-import "github.com/a-bazrkar/fanoos-messenger/backend/internal/repository"
+import (
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/repository"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/service/cache"
+)
 
 var (
 	_ UserRepository                               = (*repository.User)(nil)
@@ -13,6 +16,7 @@ var (
 	_ ConversationDirectRepository                 = (*repository.ConversationDirect)(nil)
 	_ ConversationGroupRepository                  = (*repository.ConversationGroup)(nil)
 	_ MemberRepository                             = (*repository.Member)(nil)
+	_ cache.MemberRepository                       = (*repository.Member)(nil)
 	_ MemberDirectRepository                       = (*repository.MemberDirect)(nil)
 	_ MemberGroupRepository                        = (*repository.MemberGroup)(nil)
 	_ MessageRepository                            = (*repository.Message)(nil)

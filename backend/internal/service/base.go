@@ -10,6 +10,7 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/token"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/service/cache"
 )
 
 type UserRepository interface {
@@ -122,6 +123,7 @@ type MemberRepository interface {
 	ListByUser(ctx context.Context, userID id.User) ([]model.Member, error)
 	ListUserIDs(ctx context.Context, conversationID id.Conversation) ([]id.User, error)
 	CountByConversation(ctx context.Context, conversationID id.Conversation) (int64, error)
+	ActiveUserIDs(ctx context.Context, conv id.Conversation) ([]id.User, error)
 	SetLastRead(ctx context.Context, conversationID id.Conversation, userID id.User, readAt timer.Millis, messageID *id.Message, updatedAt timer.Millis) (model.Member, error)
 	SetClearedBefore(ctx context.Context, conversationID id.Conversation, userID id.User, messageID *id.Message, updatedAt timer.Millis) (model.Member, error)
 	ListMutualGroupIDs(ctx context.Context, userID, otherID id.User) ([]id.Conversation, error)
@@ -312,10 +314,15 @@ type Utility struct {
 	Token *token.Signer
 }
 
+type Caches struct {
+	Member *cache.Members
+}
+
 type Service struct {
 	transactor *database.Transactor
 	utils      Utility
 	repo       Repository
+	cache      Caches
 }
 
 func NewService(transactor *database.Transactor, repo Repository, utils Utility) *Service {
@@ -323,5 +330,11 @@ func NewService(transactor *database.Transactor, repo Repository, utils Utility)
 		transactor: transactor,
 		utils:      utils,
 		repo:       repo,
+		cache:      Caches{Member: cache.NewMembers(repo.Member)},
 	}
+}
+
+// membersChanged drops the active-member cache after a membership commit.
+func (s *Service) membersChanged(conv id.Conversation) {
+	s.cache.Member.Invalidate(conv)
 }
