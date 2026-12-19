@@ -16,28 +16,24 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/token"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/validation"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/websocket"
-	"github.com/a-bazrkar/fanoos-messenger/backend/internal/realtime"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/repository"
-	"github.com/a-bazrkar/fanoos-messenger/backend/internal/response"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/rules"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/service"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/service/cache"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/transport/response"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/transport/rest"
 	resthandler "github.com/a-bazrkar/fanoos-messenger/backend/internal/transport/rest/handler"
 	mwhttp "github.com/a-bazrkar/fanoos-messenger/backend/internal/transport/rest/middleware"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/transport/ws"
 	wshandler "github.com/a-bazrkar/fanoos-messenger/backend/internal/transport/ws/handler"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/transport/ws/publisher"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/transport/ws/session"
 	"github.com/spf13/cobra"
 )
 
 type Server struct {
 	logger logger.Logger
 }
-
-var (
-	_ service.Publisher    = (*realtime.Publisher)(nil)
-	_ service.Disconnector = (*realtime.Publisher)(nil)
-)
 
 func (cmd *Server) Command(ctx context.Context, log logger.Logger, cfg *config.Config) *cobra.Command {
 	return &cobra.Command{
@@ -85,6 +81,7 @@ func (cmd *Server) main(ctx context.Context, cfg *config.Config) error {
 		db.EnableMetrics()
 	}
 
+	// create websocket hub
 	hub, err := websocket.NewHub(cfg.WebSocket, cmd.logger, websocket.Keys{
 		InvalidMessage:  errs.WebsocketInvalidMessageKey,
 		MethodNotFound:  errs.WebsocketMethodNotFoundKey,
@@ -101,9 +98,20 @@ func (cmd *Server) main(ctx context.Context, cfg *config.Config) error {
 		cmd.logger.WithLevel(logger.Error).Err(err).Msg("websocket hub init failed")
 		return err
 	}
+
+	// create response builder
 	builder := response.NewBuilder()
+
+	// create event factory
 	factory := event.NewFactory(builder)
-	publisher := realtime.NewPublisher(hub)
+
+	// create publisher
+	pub := publisher.New(hub)
+
+	// create session manager
+	sessions := session.NewManager(hub)
+
+	// create repository
 	repo := service.Repository{
 		User: service.UserRepos{
 			UserRepository: repository.NewUser(db),
@@ -142,18 +150,21 @@ func (cmd *Server) main(ctx context.Context, cfg *config.Config) error {
 		File: repository.NewFile(db),
 	}
 
+	// create caches
+	cache := service.Caches{
+		Member: cache.NewMembers(repo.Member),
+	}
+
 	// create service
 	svc := service.NewService(service.Dependencies{
-		Transactor:   transactor,
-		Repo:         repo,
-		Clock:        clock,
-		Token:        signer,
-		Pub:          publisher,
-		Events:       factory,
-		Disconnector: publisher,
-		Cache: service.Caches{
-			Member: cache.NewMembers(repo.Member),
-		},
+		Transactor: transactor,
+		Repo:       repo,
+		Clock:      clock,
+		Token:      signer,
+		Pub:        pub,
+		Events:     factory,
+		Sessions:   sessions,
+		Cache:      cache,
 	})
 
 	// create HTTP and WebSocket handlers

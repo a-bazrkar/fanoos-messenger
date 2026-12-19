@@ -42,7 +42,7 @@ func (b *Builder) Message(m model.Message) Message {
 		Kind: string(m.Kind), CreatedAt: m.CreatedAt, UpdatedAt: m.UpdatedAt, DeletedAt: m.DeletedAt,
 	}
 	if m.DeletedAt != nil {
-		return out 
+		return out
 	}
 	if m.Text != nil {
 		out.Text = &MessageText{

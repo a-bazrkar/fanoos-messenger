@@ -311,14 +311,14 @@ type Repository struct {
 }
 
 type Dependencies struct {
-	Transactor   *database.Transactor
-	Repo         Repository
-	Clock        *timer.Timer
-	Token        *token.Signer
-	Pub          Publisher
-	Events       *event.Factory
-	Disconnector Disconnector
-	Cache        Caches
+	Transactor *database.Transactor
+	Repo       Repository
+	Clock      *timer.Timer
+	Token      *token.Signer
+	Pub        Publisher
+	Events     *event.Factory
+	Sessions   Sessions
+	Cache      Caches
 }
 
 type Caches struct {
@@ -326,26 +326,26 @@ type Caches struct {
 }
 
 type Service struct {
-	transactor   *database.Transactor
-	repo         Repository
-	clock        *timer.Timer
-	token        *token.Signer
-	cache        Caches
-	pub          Publisher
-	events       *event.Factory
-	disconnector Disconnector
+	transactor *database.Transactor
+	repo       Repository
+	clock      *timer.Timer
+	token      *token.Signer
+	cache      Caches
+	pub        Publisher
+	events     *event.Factory
+	sessions   Sessions
 }
 
 func NewService(deps Dependencies) *Service {
 	return &Service{
-		transactor:   deps.Transactor,
-		repo:         deps.Repo,
-		clock:        deps.Clock,
-		token:        deps.Token,
-		cache:        deps.Cache,
-		pub:          deps.Pub,
-		events:       deps.Events,
-		disconnector: deps.Disconnector,
+		transactor: deps.Transactor,
+		repo:       deps.Repo,
+		clock:      deps.Clock,
+		token:      deps.Token,
+		cache:      deps.Cache,
+		pub:        deps.Pub,
+		events:     deps.Events,
+		sessions:   deps.Sessions,
 	}
 }
 

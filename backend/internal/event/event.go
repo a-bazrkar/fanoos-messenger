@@ -4,7 +4,7 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/constant"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
-	"github.com/a-bazrkar/fanoos-messenger/backend/internal/response"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/transport/response"
 )
 
 // Event is a named push payload. Name is the client event type.

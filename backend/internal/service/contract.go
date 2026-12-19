@@ -10,7 +10,8 @@ type Publisher interface {
 	PublishEvent(to []id.User, e event.Event)
 }
 
-// Disconnector closes a user's open sockets.
-type Disconnector interface {
+// Sessions manages a user's live websocket connections.
+type Sessions interface {
 	Disconnect(user id.User)
+	IsOnline(user id.User) bool
 }

@@ -1,4 +1,4 @@
-package realtime
+package publisher
 
 import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/event"
@@ -11,8 +11,8 @@ type Publisher struct {
 	hub *websocket.Hub
 }
 
-// NewPublisher returns a publisher backed by hub.
-func NewPublisher(hub *websocket.Hub) *Publisher {
+// New returns a publisher backed by hub.
+func New(hub *websocket.Hub) *Publisher {
 	return &Publisher{hub: hub}
 }
 
@@ -23,9 +23,4 @@ func (p *Publisher) PublishEvent(to []id.User, e event.Event) {
 		users[i] = websocket.UserID(user)
 	}
 	p.hub.SendToUsers(users, websocket.Event{Type: string(e.Name), Data: e.Data})
-}
-
-// Disconnect closes every open socket for user.
-func (p *Publisher) Disconnect(user id.User) {
-	p.hub.KickUser(websocket.UserID(user))
 }

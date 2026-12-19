@@ -1,0 +1,35 @@
+package session
+
+import (
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/websocket"
+)
+
+// Manager tracks live websocket sessions through the hub.
+type Manager struct {
+	hub *websocket.Hub
+}
+
+// NewManager returns a session manager backed by hub.
+func NewManager(hub *websocket.Hub) *Manager {
+	return &Manager{hub: hub}
+}
+
+// Disconnect closes every open socket for user.
+func (m *Manager) Disconnect(user id.User) {
+	m.hub.KickUser(websocket.UserID(user))
+}
+
+// IsOnline reports whether user has at least one open socket on this process.
+func (m *Manager) IsOnline(user id.User) bool {
+	return m.hub.IsOnline(websocket.UserID(user))
+}
+
+// CheckOnlineStatus reports whether each user is online.
+func (m *Manager) CheckOnlineStatus(users []id.User) map[id.User]bool {
+	statuses := make(map[id.User]bool)
+	for _, user := range users {
+		statuses[user] = m.IsOnline(user)
+	}
+	return statuses
+}
