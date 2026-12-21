@@ -51,4 +51,19 @@ func TestUserAndMessageMarshalHashids(t *testing.T) {
 	if message != 7 {
 		t.Fatalf("message = %d", message)
 	}
+
+	deviceText, err := Device(7).MarshalText()
+	if err != nil || len(deviceText) < 10 {
+		t.Fatalf("device hashid = %q, %v", deviceText, err)
+	}
+	if string(deviceText) != string(userText) {
+		t.Fatalf("device %q user %q", deviceText, userText)
+	}
+	var device Device
+	if err := json.Unmarshal(raw, &device); err != nil {
+		t.Fatal(err)
+	}
+	if device != 7 {
+		t.Fatalf("device = %d", device)
+	}
 }

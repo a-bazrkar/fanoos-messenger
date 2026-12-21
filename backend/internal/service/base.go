@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"time"
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/domain"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/event"
@@ -9,6 +10,7 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/geoip"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/token"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/service/cache"
@@ -32,13 +34,26 @@ type UserRepository interface {
 	Restore(ctx context.Context, id id.User, updatedAt timer.Millis) (model.User, error)
 }
 
+type UserDeviceRepository interface {
+	Create(ctx context.Context, row *model.UserDevice) (model.UserDevice, error)
+	GetByID(ctx context.Context, id id.Device) (model.UserDevice, error)
+	GetByClient(ctx context.Context, userID id.User, clientID string) (model.UserDevice, error)
+	Update(ctx context.Context, id id.Device, name, userAgent, lastIP, lastLocation *string, lastSeenAt timer.Millis) error
+	ListActiveByUser(ctx context.Context, userID id.User, now timer.Millis) ([]model.UserDevice, error)
+}
+
 type UserRefreshTokenRepository interface {
 	Create(ctx context.Context, row *model.UserRefreshToken) (model.UserRefreshToken, error)
 	GetByHash(ctx context.Context, tokenHash string) (model.UserRefreshToken, error)
 	GetByID(ctx context.Context, id id.RefreshToken) (model.UserRefreshToken, error)
 	ListByUser(ctx context.Context, userID id.User) ([]model.UserRefreshToken, error)
+	ListActiveByUser(ctx context.Context, userID id.User, now timer.Millis) ([]model.UserRefreshToken, error)
+	CountActiveByUser(ctx context.Context, userID id.User, now timer.Millis) (int64, error)
+	OldestActiveByUser(ctx context.Context, userID id.User, now timer.Millis) (model.UserRefreshToken, error)
 	Revoke(ctx context.Context, id id.RefreshToken, revokedAt timer.Millis) (model.UserRefreshToken, error)
 	RevokeAllByUser(ctx context.Context, userID id.User, revokedAt timer.Millis) error
+	RevokeOthersByUser(ctx context.Context, userID id.User, keepID id.RefreshToken, revokedAt timer.Millis) error
+	RevokeByDevice(ctx context.Context, deviceID id.Device, revokedAt timer.Millis) error
 	UpdateExpiresAt(ctx context.Context, id id.RefreshToken, expiresAt timer.Millis) (model.UserRefreshToken, error)
 	DeleteExpired(ctx context.Context, now timer.Millis) error
 	ListExpired(ctx context.Context, now timer.Millis, limit int) ([]model.UserRefreshToken, error)
@@ -262,6 +277,7 @@ type FileRepository interface {
 
 type UserRepos struct {
 	UserRepository // repo.User.GetByID
+	Device         UserDeviceRepository
 	RefreshToken   UserRefreshTokenRepository
 	Friendship     UserFriendshipRepository
 	Block          UserBlockRepository
@@ -315,6 +331,8 @@ type Dependencies struct {
 	Repo       Repository
 	Clock      *timer.Timer
 	Token      *token.Signer
+	RefreshTTL time.Duration
+	Locator    geoip.Locator
 	Pub        Publisher
 	Events     *event.Factory
 	Sessions   Sessions
@@ -330,6 +348,8 @@ type Service struct {
 	repo       Repository
 	clock      *timer.Timer
 	token      *token.Signer
+	refreshTTL time.Duration
+	locator    geoip.Locator
 	cache      Caches
 	pub        Publisher
 	events     *event.Factory
@@ -342,6 +362,8 @@ func NewService(deps Dependencies) *Service {
 		repo:       deps.Repo,
 		clock:      deps.Clock,
 		token:      deps.Token,
+		refreshTTL: deps.RefreshTTL,
+		locator:    deps.Locator,
 		cache:      deps.Cache,
 		pub:        deps.Pub,
 		events:     deps.Events,

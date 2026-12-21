@@ -21,4 +21,10 @@ type Config struct {
 	Token     token.Config
 	HashID    hashid.Config
 	WebSocket websocket.Config
+	GeoIP     GeoIPConfig
+}
+
+// GeoIPConfig selects an optional MaxMind-format city database.
+type GeoIPConfig struct {
+	DatabasePath string
 }

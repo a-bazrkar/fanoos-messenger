@@ -27,17 +27,37 @@ func (User) TableName() string {
 	return "users"
 }
 
-type UserRefreshToken struct {
-	ID         id.RefreshToken
-	UserID     id.User
-	TokenHash  string
-	DeviceName *string
-	CreatedAt  timer.Millis `gorm:"autoCreateTime:false"`
-	ExpiresAt  timer.Millis
-	RevokedAt  *timer.Millis
+type UserDevice struct {
+	ID           id.Device
+	UserID       id.User
+	ClientID     string
+	Name         *string
+	UserAgent    *string
+	LastIP       *string
+	LastLocation *string
+	CreatedAt    timer.Millis `gorm:"autoCreateTime:false"`
+	LastSeenAt   timer.Millis
 
 	// relations
 	User *User
+}
+
+func (UserDevice) TableName() string {
+	return "user_devices"
+}
+
+type UserRefreshToken struct {
+	ID        id.RefreshToken
+	UserID    id.User
+	DeviceID  id.Device
+	TokenHash string
+	CreatedAt timer.Millis `gorm:"autoCreateTime:false"`
+	ExpiresAt timer.Millis
+	RevokedAt *timer.Millis
+
+	// relations
+	User   *User
+	Device *UserDevice
 }
 
 func (UserRefreshToken) TableName() string {

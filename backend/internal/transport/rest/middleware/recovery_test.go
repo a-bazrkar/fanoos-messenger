@@ -10,12 +10,20 @@ import (
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/errs"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/hashid"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/logger"
 	"github.com/gin-gonic/gin"
 )
 
 func TestMain(m *testing.M) {
 	gin.SetMode(gin.TestMode)
+	if err := hashid.Init(hashid.Config{
+		Salt:      "auth-mw-test-salt",
+		MinLength: 10,
+		Alphabet:  "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890",
+	}); err != nil {
+		panic(err)
+	}
 	errcore.MustRegisterCategories(errs.Categories()...)
 	errcore.MustLoad(errs.Catalogs()...)
 	os.Exit(m.Run())

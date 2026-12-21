@@ -26,22 +26,39 @@ CREATE UNIQUE INDEX users_email_uq    ON users (email)    WHERE deleted_at IS NU
 CREATE INDEX users_avatar_idx ON users (avatar_file_id) WHERE avatar_file_id IS NOT NULL;
 
 
+-- ---------------------------- DEVICES -------------------------------------
+
+CREATE TABLE user_devices (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id      INTEGER NOT NULL REFERENCES users(id),
+    client_id    TEXT NOT NULL,
+    name          TEXT,
+    user_agent    TEXT,
+    last_ip       TEXT,
+    last_location TEXT,
+    created_at    INTEGER NOT NULL,
+    last_seen_at  INTEGER NOT NULL,
+
+    UNIQUE (user_id, client_id)
+) STRICT;
+
+
 -- ---------------------------- REFRESH TOKENS --------------------------------
 
 CREATE TABLE user_refresh_tokens (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id     INTEGER NOT NULL REFERENCES users(id),
-    token_hash  TEXT NOT NULL UNIQUE,
-    device_name TEXT,
-    created_at  INTEGER NOT NULL,
-    expires_at  INTEGER NOT NULL,
-    revoked_at  INTEGER
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id      INTEGER NOT NULL REFERENCES users(id),
+    device_id    INTEGER NOT NULL REFERENCES user_devices(id),
+    token_hash   TEXT NOT NULL UNIQUE,
+    created_at   INTEGER NOT NULL,
+    expires_at   INTEGER NOT NULL,
+    revoked_at   INTEGER
 
 ) STRICT;
 
 CREATE INDEX user_refresh_tokens_user_idx    ON user_refresh_tokens (user_id);
+CREATE INDEX user_refresh_tokens_device_idx  ON user_refresh_tokens (device_id);
 CREATE INDEX user_refresh_tokens_expires_idx ON user_refresh_tokens (expires_at);
-CREATE INDEX user_refresh_tokens_active_idx  ON user_refresh_tokens (expires_at, id) WHERE revoked_at IS NULL;
 
 
 -- ---------------------------- FRIENDSHIPS --------------------------------

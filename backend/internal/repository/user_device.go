@@ -1,0 +1,85 @@
+package repository
+
+import (
+	"context"
+
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
+
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/repository/dbutil"
+)
+
+// UserDevice persists user device rows.
+type UserDevice struct {
+	db *database.DB
+}
+
+// NewUserDevice constructs a UserDevice repository.
+func NewUserDevice(db *database.DB) *UserDevice {
+	return &UserDevice{db: db}
+}
+
+// Create inserts a device and returns the stored row.
+func (r *UserDevice) Create(ctx context.Context, row *model.UserDevice) (model.UserDevice, error) {
+	return dbutil.CreateOne(ctx, r.db, row)
+}
+
+// GetByID loads a device by primary key.
+func (r *UserDevice) GetByID(ctx context.Context, id id.Device) (model.UserDevice, error) {
+	var device model.UserDevice
+	err := r.db.GORM(ctx).Where("id = ?", id).First(&device).Error
+	if err != nil {
+		return model.UserDevice{}, dbutil.ClassifyError(ctx, err)
+	}
+	return device, nil
+}
+
+// GetByClient loads a device by user and client id.
+func (r *UserDevice) GetByClient(ctx context.Context, userID id.User, clientID string) (model.UserDevice, error) {
+	var device model.UserDevice
+	err := r.db.GORM(ctx).
+		Where("user_id = ? AND client_id = ?", userID, clientID).
+		First(&device).Error
+	if err != nil {
+		return model.UserDevice{}, dbutil.ClassifyError(ctx, err)
+	}
+	return device, nil
+}
+
+// Update writes name, user agent, last IP, last location, and last seen for a device.
+func (r *UserDevice) Update(ctx context.Context, id id.Device, name, userAgent, lastIP, lastLocation *string, lastSeenAt timer.Millis) error {
+	err := r.db.GORM(ctx).Model(&model.UserDevice{}).Where("id = ?", id).Updates(map[string]any{
+		"name":          name,
+		"user_agent":    userAgent,
+		"last_ip":       lastIP,
+		"last_location": lastLocation,
+		"last_seen_at":  lastSeenAt,
+	}).Error
+	if err != nil {
+		return dbutil.ClassifyError(ctx, err)
+	}
+	return nil
+}
+
+// ListActiveByUser lists devices that still have an unrevoked, unexpired token, newest seen first.
+func (r *UserDevice) ListActiveByUser(ctx context.Context, userID id.User, now timer.Millis) ([]model.UserDevice, error) {
+	hasActiveToken := r.db.GORM(ctx).
+		Model(&model.UserRefreshToken{}).
+		Select("1").
+		Where("user_refresh_tokens.device_id = user_devices.id").
+		Where("user_refresh_tokens.revoked_at IS NULL").
+		Where("user_refresh_tokens.expires_at > ?", now)
+
+	var devices []model.UserDevice
+	err := r.db.GORM(ctx).
+		Where("user_id = ?", userID).
+		Where("EXISTS (?)", hasActiveToken).
+		Order("last_seen_at DESC").
+		Find(&devices).Error
+	if err != nil {
+		return nil, dbutil.ClassifyError(ctx, err)
+	}
+	return devices, nil
+}

@@ -129,23 +129,29 @@ func (r *Member) CountByConversation(ctx context.Context, conversationID id.Conv
 
 // SetLastRead updates the last-read cursor and returns the reloaded membership.
 func (r *Member) SetLastRead(ctx context.Context, conversationID id.Conversation, userID id.User, readAt timer.Millis, messageID *id.Message, updatedAt timer.Millis) (model.Member, error) {
-	if err := r.update(ctx, conversationID, userID, map[string]any{
-		"last_read_at":         readAt,
-		"last_read_message_id": messageID,
-		"updated_at":           updatedAt,
-	}); err != nil {
-		return model.Member{}, err
+	err := r.db.GORM(ctx).Model(&model.Member{}).
+		Where("conversation_id = ? AND user_id = ?", conversationID, userID).
+		Updates(map[string]any{
+			"last_read_at":         readAt,
+			"last_read_message_id": messageID,
+			"updated_at":           updatedAt,
+		}).Error
+	if err != nil {
+		return model.Member{}, dbutil.ClassifyError(ctx, err)
 	}
 	return r.Get(ctx, conversationID, userID)
 }
 
 // SetClearedBefore updates the cleared-before cursor and returns the reloaded membership.
 func (r *Member) SetClearedBefore(ctx context.Context, conversationID id.Conversation, userID id.User, messageID *id.Message, updatedAt timer.Millis) (model.Member, error) {
-	if err := r.update(ctx, conversationID, userID, map[string]any{
-		"cleared_before_message_id": messageID,
-		"updated_at":                updatedAt,
-	}); err != nil {
-		return model.Member{}, err
+	err := r.db.GORM(ctx).Model(&model.Member{}).
+		Where("conversation_id = ? AND user_id = ?", conversationID, userID).
+		Updates(map[string]any{
+			"cleared_before_message_id": messageID,
+			"updated_at":                updatedAt,
+		}).Error
+	if err != nil {
+		return model.Member{}, dbutil.ClassifyError(ctx, err)
 	}
 	return r.Get(ctx, conversationID, userID)
 }
@@ -172,15 +178,4 @@ func (r *Member) ListMutualGroupIDs(ctx context.Context, userID, otherID id.User
 	}
 
 	return conversationIDs, nil
-}
-
-func (r *Member) update(ctx context.Context, conversationID id.Conversation, userID id.User, values map[string]any) error {
-	err := r.db.GORM(ctx).Model(&model.Member{}).
-		Where("conversation_id = ? AND user_id = ?", conversationID, userID).
-		Updates(values).Error
-	if err != nil {
-		return dbutil.ClassifyError(ctx, err)
-	}
-
-	return nil
 }

@@ -10,6 +10,7 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/event"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/geoip"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/hashid"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/logger"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
@@ -61,6 +62,21 @@ func (cmd *Server) main(ctx context.Context, cfg *config.Config) error {
 	if err != nil {
 		cmd.logger.WithLevel(logger.Error).Err(err).Msg("token init failed")
 		return err
+	}
+
+	// TODO: chceck this module deeply later
+	// create locator, default to nop
+	locator := geoip.Nop()
+
+	// if database path is set, create geoip locator
+	if cfg.GeoIP.DatabasePath != "" {
+		reader, err := geoip.New(cfg.GeoIP.DatabasePath)
+		if err != nil {
+			cmd.logger.WithLevel(logger.Error).Err(err).Msg("geoip init failed")
+			return err
+		}
+		defer reader.Close()
+		locator = reader
 	}
 
 	// create validator and register custom rules
@@ -115,6 +131,7 @@ func (cmd *Server) main(ctx context.Context, cfg *config.Config) error {
 	repo := service.Repository{
 		User: service.UserRepos{
 			UserRepository: repository.NewUser(db),
+			Device:         repository.NewUserDevice(db),
 			RefreshToken:   repository.NewUserRefreshToken(db),
 			Friendship:     repository.NewUserFriendship(db),
 			Block:          repository.NewUserBlock(db),
@@ -161,6 +178,8 @@ func (cmd *Server) main(ctx context.Context, cfg *config.Config) error {
 		Repo:       repo,
 		Clock:      clock,
 		Token:      signer,
+		RefreshTTL: cfg.Token.RefreshTTL,
+		Locator:    locator,
 		Pub:        pub,
 		Events:     factory,
 		Sessions:   sessions,
@@ -168,7 +187,7 @@ func (cmd *Server) main(ctx context.Context, cfg *config.Config) error {
 	})
 
 	// create HTTP and WebSocket handlers
-	httpHandler := resthandler.NewHandler(validator, svc)
+	httpHandler := resthandler.NewHandler(validator, svc, builder)
 	socketHandler := wshandler.NewHandler(validator, svc)
 
 	// load error catalogs and set debug mode for error handling
@@ -196,9 +215,16 @@ func (cmd *Server) main(ctx context.Context, cfg *config.Config) error {
 		srv.MountMetrics()
 	}
 
+	// create websocket server
+	socket, err := websocket.NewServer(hub, cmd.logger, ws.Authenticate(svc))
+	if err != nil {
+		cmd.logger.WithLevel(logger.Error).Err(err).Msg("websocket server init failed")
+		return err
+	}
+
 	// setup routes
-	srv.SetupRoutes(httpHandler)
-	ws.SetupRoutes(nil, socketHandler, cmd.logger)
+	srv.SetupRoutes(httpHandler, cmd.logger, socket)
+	ws.SetupRoutes(socket, socketHandler, cmd.logger)
 
 	// start HTTP server
 	if err := srv.Run(ctx, addr); err != nil {

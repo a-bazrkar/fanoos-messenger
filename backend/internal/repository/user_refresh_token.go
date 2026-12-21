@@ -37,6 +37,56 @@ func (r *UserRefreshToken) GetByHash(ctx context.Context, tokenHash string) (mod
 	return token, nil
 }
 
+// ListActiveByUser lists unrevoked, not-yet-expired tokens for a user, newest first.
+func (r *UserRefreshToken) ListActiveByUser(ctx context.Context, userID id.User, now timer.Millis) ([]model.UserRefreshToken, error) {
+	var tokens []model.UserRefreshToken
+	err := r.db.GORM(ctx).
+		Preload("Device").
+		Where("user_id = ? AND revoked_at IS NULL AND expires_at > ?", userID, now).
+		Order("id DESC").
+		Find(&tokens).Error
+	if err != nil {
+		return nil, dbutil.ClassifyError(ctx, err)
+	}
+	return tokens, nil
+}
+
+// CountActiveByUser counts unrevoked, not-yet-expired tokens for a user.
+func (r *UserRefreshToken) CountActiveByUser(ctx context.Context, userID id.User, now timer.Millis) (int64, error) {
+	var count int64
+	err := r.db.GORM(ctx).Model(&model.UserRefreshToken{}).
+		Where("user_id = ? AND revoked_at IS NULL AND expires_at > ?", userID, now).
+		Count(&count).Error
+	if err != nil {
+		return 0, dbutil.ClassifyError(ctx, err)
+	}
+	return count, nil
+}
+
+// OldestActiveByUser loads the oldest unrevoked, not-yet-expired token for a user.
+func (r *UserRefreshToken) OldestActiveByUser(ctx context.Context, userID id.User, now timer.Millis) (model.UserRefreshToken, error) {
+	var token model.UserRefreshToken
+	err := r.db.GORM(ctx).
+		Where("user_id = ? AND revoked_at IS NULL AND expires_at > ?", userID, now).
+		Order("id ASC").
+		First(&token).Error
+	if err != nil {
+		return model.UserRefreshToken{}, dbutil.ClassifyError(ctx, err)
+	}
+	return token, nil
+}
+
+// RevokeOthersByUser revokes every still-active token for a user except keepID.
+func (r *UserRefreshToken) RevokeOthersByUser(ctx context.Context, userID id.User, keepID id.RefreshToken, revokedAt timer.Millis) error {
+	err := r.db.GORM(ctx).Model(&model.UserRefreshToken{}).
+		Where("user_id = ? AND id <> ? AND revoked_at IS NULL", userID, keepID).
+		Update("revoked_at", revokedAt).Error
+	if err != nil {
+		return dbutil.ClassifyError(ctx, err)
+	}
+	return nil
+}
+
 // GetByID loads a refresh token by primary key.
 func (r *UserRefreshToken) GetByID(ctx context.Context, id id.RefreshToken) (model.UserRefreshToken, error) {
 	var token model.UserRefreshToken
@@ -66,6 +116,17 @@ func (r *UserRefreshToken) Revoke(ctx context.Context, id id.RefreshToken, revok
 		return model.UserRefreshToken{}, dbutil.ClassifyError(ctx, err)
 	}
 	return r.GetByID(ctx, id)
+}
+
+// RevokeByDevice revokes every still-active token for a device.
+func (r *UserRefreshToken) RevokeByDevice(ctx context.Context, deviceID id.Device, revokedAt timer.Millis) error {
+	err := r.db.GORM(ctx).Model(&model.UserRefreshToken{}).
+		Where("device_id = ? AND revoked_at IS NULL", deviceID).
+		Update("revoked_at", revokedAt).Error
+	if err != nil {
+		return dbutil.ClassifyError(ctx, err)
+	}
+	return nil
 }
 
 // RevokeAllByUser revokes every still-active token for a user.

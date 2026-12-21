@@ -28,7 +28,7 @@ func bindInput(c *gin.Context, dst any, bind func(any) error) error {
 		if hashid.IsInvalid(err) {
 			return errcore.New(ctx, errs.ValidationInvalidInputKey)
 		}
-		return err
+		return errcore.Wrap(ctx, errs.ValidationInvalidInputKey, err)
 	}
 	if err := hashid.RejectZero(dst); err != nil {
 		return errcore.New(ctx, errs.ValidationInvalidInputKey)

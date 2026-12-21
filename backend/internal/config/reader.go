@@ -53,14 +53,18 @@ func Load() (*Config, error) {
 			TrustedProxies: loadSliceString("HTTP_TRUSTED_PROXIES"),
 		},
 		Token: token.Config{
-			Secret:    loadString("TOKEN_SECRET"),
-			Issuer:    loadString("TOKEN_ISSUER"),
-			AccessTTL: loadDuration("TOKEN_ACCESS_TTL"),
+			Secret:     loadString("TOKEN_SECRET"),
+			Issuer:     loadString("TOKEN_ISSUER"),
+			AccessTTL:  loadDuration("TOKEN_ACCESS_TTL"),
+			RefreshTTL: loadDuration("TOKEN_REFRESH_TTL"),
 		},
 		HashID: hashid.Config{
 			Salt:      loadString("HASHID_SALT"),
 			MinLength: loadInt("HASHID_MIN_LENGTH"),
 			Alphabet:  loadString("HASHID_ALPHABET"),
+		},
+		GeoIP: GeoIPConfig{
+			DatabasePath: loadOptionalString("GEOIP_DATABASE_PATH"),
 		},
 		WebSocket: websocket.Config{
 			WriteWait:        loadDuration("WEBSOCKET_WRITE_WAIT"),

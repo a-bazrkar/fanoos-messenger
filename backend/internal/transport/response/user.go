@@ -1,6 +1,7 @@
 package response
 
 import (
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/domain/output"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
@@ -51,13 +52,29 @@ type Block struct {
 	Blocked   *User        `json:"blocked"`
 }
 
-// Session is a refresh-token session a client sees.
+// Auth is the token pair and account returned by register, login, and refresh.
+type Auth struct {
+	AccessToken  string       `json:"access_token"`
+	RefreshToken string       `json:"refresh_token"`
+	ExpiresAt    timer.Millis `json:"expires_at"`
+	TokenType    string       `json:"token_type"`
+	User         Account      `json:"user"`
+}
+
+// Session is a device session a client sees.
 type Session struct {
-	ID         id.RefreshToken `json:"id"`
-	DeviceName *string         `json:"device_name"`
-	CreatedAt  timer.Millis    `json:"created_at"`
-	ExpiresAt  timer.Millis    `json:"expires_at"`
-	RevokedAt  *timer.Millis   `json:"revoked_at"`
+	ID           id.Device    `json:"id"`
+	DeviceName   *string      `json:"device_name"`
+	LastIP       *string      `json:"last_ip"`
+	LastLocation *string      `json:"last_location"`
+	LastSeenAt   timer.Millis `json:"last_seen_at"`
+	CreatedAt    timer.Millis `json:"created_at"`
+	Current      bool         `json:"current"`
+}
+
+// SessionList is the authenticated user's active sessions.
+type SessionList struct {
+	Items []Session `json:"items"`
 }
 
 // User builds a public profile from fields already loaded on u.
@@ -132,13 +149,40 @@ func (b *Builder) Block(block model.UserBlock) Block {
 	return out
 }
 
-// Session builds a client session from fields already loaded on s.
-func (b *Builder) Session(s model.UserRefreshToken) Session {
-	return Session{
-		ID:         s.ID,
-		DeviceName: s.DeviceName,
-		CreatedAt:  s.CreatedAt,
-		ExpiresAt:  s.ExpiresAt,
-		RevokedAt:  s.RevokedAt,
+// Auth builds the token response from a successful register, login, or refresh.
+func (b *Builder) Auth(a output.Auth) Auth {
+	return Auth{
+		AccessToken:  a.AccessToken,
+		RefreshToken: a.RefreshToken,
+		ExpiresAt:    timer.Millis(a.ExpiresAt.UnixMilli()),
+		TokenType:    "Bearer",
+		User:         b.Account(a.User),
 	}
+}
+
+// Session builds a client session from fields already loaded on s.
+func (b *Builder) Session(s model.UserDevice) Session {
+	name := s.Name
+	if name == nil {
+		name = s.UserAgent
+	}
+	return Session{
+		ID:           s.ID,
+		DeviceName:   name,
+		LastIP:       s.LastIP,
+		LastLocation: s.LastLocation,
+		LastSeenAt:   s.LastSeenAt,
+		CreatedAt:    s.CreatedAt,
+	}
+}
+
+// Sessions builds the session list, marking the current session.
+func (b *Builder) Sessions(rows []output.Session) SessionList {
+	items := make([]Session, 0, len(rows))
+	for _, row := range rows {
+		item := b.Session(row.Device)
+		item.Current = row.Current
+		items = append(items, item)
+	}
+	return SessionList{Items: items}
 }

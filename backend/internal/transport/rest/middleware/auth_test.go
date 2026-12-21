@@ -1,0 +1,112 @@
+//nolint:all // test file
+package middleware
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/domain/input"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/geoip"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/logger"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/token"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/repository"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/service"
+	"github.com/gin-gonic/gin"
+)
+
+func TestAuthRejectsMissingAndRevokedTokens(t *testing.T) {
+	svc, access := authFixture(t)
+	r := gin.New()
+	r.Use(Errors(logger.Nop()))
+	r.GET("/me", Auth(svc), func(c *gin.Context) {
+		c.Status(http.StatusNoContent)
+	})
+
+	missing := httptest.NewRecorder()
+	r.ServeHTTP(missing, httptest.NewRequest(http.MethodGet, "/me", nil))
+	if missing.Code != http.StatusUnauthorized {
+		t.Fatalf("missing status = %d body = %s", missing.Code, missing.Body.String())
+	}
+
+	okReq := httptest.NewRequest(http.MethodGet, "/me", nil)
+	okReq.Header.Set("Authorization", "Bearer "+access)
+	ok := httptest.NewRecorder()
+	r.ServeHTTP(ok, okReq)
+	if ok.Code != http.StatusNoContent {
+		t.Fatalf("ok status = %d body = %s", ok.Code, ok.Body.String())
+	}
+
+	identity, err := svc.Authenticate(context.Background(), input.Authenticate{AccessToken: access})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Logout(context.Background(), input.Logout{UserID: identity.UserID, SessionID: identity.SessionID}); err != nil {
+		t.Fatal(err)
+	}
+
+	revokedReq := httptest.NewRequest(http.MethodGet, "/me", nil)
+	revokedReq.Header.Set("Authorization", "Bearer "+access)
+	revoked := httptest.NewRecorder()
+	r.ServeHTTP(revoked, revokedReq)
+	if revoked.Code != http.StatusUnauthorized {
+		t.Fatalf("revoked status = %d body = %s", revoked.Code, revoked.Body.String())
+	}
+}
+
+func authFixture(t *testing.T) (*service.Service, string) {
+	t.Helper()
+	ctx := context.Background()
+	db, transactor, err := database.New(ctx, database.Config{
+		Path: ":memory:", MaxOpenConns: 1, MaxIdleConns: 1,
+		BusyTimeout: time.Second, SlowThreshold: 200 * time.Millisecond, LogLevel: database.LogWarn,
+	}, logger.Nop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	mig, err := database.NewMigrator(db, filepath.Join("..", "..", "..", "..", "migration"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := mig.Up(ctx, 0); err != nil {
+		t.Fatal(err)
+	}
+	signer, err := token.New(token.Config{
+		Secret: strings.Repeat("k", 32), Issuer: "love",
+		AccessTTL: time.Minute, RefreshTTL: time.Hour,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := service.NewService(service.Dependencies{
+		Transactor: transactor,
+		Repo: service.Repository{
+			User: service.UserRepos{
+				UserRepository: repository.NewUser(db),
+				Device:         repository.NewUserDevice(db),
+				RefreshToken:   repository.NewUserRefreshToken(db),
+			},
+			Conversation: service.ConversationRepos{ConversationRepository: repository.NewConversation(db)},
+			Member:       service.MemberRepos{MemberRepository: repository.NewMember(db)},
+		},
+		Clock:      timer.New(),
+		Token:      signer,
+		RefreshTTL: time.Hour,
+		Locator:    geoip.Nop(),
+	})
+	registered, err := svc.Register(ctx, input.Register{
+		Username: "ali", Email: "ali@example.com", Password: "password1",
+		DisplayName: "Ali", DeviceID: "phone-1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return svc, registered.AccessToken
+}
