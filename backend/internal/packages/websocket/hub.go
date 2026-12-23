@@ -12,14 +12,15 @@ import (
 // Hub tracks open connections by user.
 // SendToUser / SendToUsers marshal once and do not wait for a slow socket.
 type Hub struct {
-	cfg       Config
-	log       logger.Logger
-	keys      Keys
-	mu        sync.RWMutex
-	live      sync.WaitGroup
-	conns     map[UserID]map[string]*Conn
-	connCount int
-	closed    bool
+	cfg          Config
+	log          logger.Logger
+	keys         Keys
+	mu           sync.RWMutex
+	live         sync.WaitGroup
+	conns        map[UserID]map[string]*Conn
+	connCount    int
+	closed       bool
+	onDisconnect OnDisconnect
 }
 
 // NewHub validates cfg and keys and returns an empty hub.

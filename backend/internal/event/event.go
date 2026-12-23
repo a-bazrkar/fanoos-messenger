@@ -164,9 +164,19 @@ func (f *Factory) UserUpdated(u model.User) Event {
 	return Event{Name: constant.EventUserUpdated, Data: f.b.User(u)}
 }
 
-// UserStatusChanged builds a user.status_changed event.
-func (f *Factory) UserStatusChanged(u model.User) Event {
-	return Event{Name: constant.EventUserStatusChanged, Data: f.b.UserStatus(u)}
+// UserPresenceChanged builds a user.presence_changed event.
+func (f *Factory) UserPresenceChanged(userID id.User, status constant.PresenceMode) Event {
+	return Event{Name: constant.EventUserPresenceChanged, Data: f.b.UserPresence(userID, string(status))}
+}
+
+// UserLastSeenUpdated builds a user.last_seen_updated event.
+func (f *Factory) UserLastSeenUpdated(userID id.User, lastSeenAt timer.Millis) Event {
+	return Event{Name: constant.EventUserLastSeenUpdated, Data: f.b.UserLastSeen(userID, lastSeenAt)}
+}
+
+// UserSettingsUpdated builds a user.settings_updated event.
+func (f *Factory) UserSettingsUpdated(settings model.UserSettings) Event {
+	return Event{Name: constant.EventUserSettingsUpdated, Data: f.b.Settings(settings)}
 }
 
 // SessionRevoked builds a session.revoked event.

@@ -19,3 +19,15 @@ func (User) InvalidCredentials() errcore.Definition {
 func (User) AccountDisabled() errcore.Definition {
 	return errcore.Def(UserAccountDisabledCode, UserAccountDisabledKey, AuthorizationCategory, "Account is disabled")
 }
+
+func (User) NotAcceptingMessages() errcore.Definition {
+	return errcore.Def(UserNotAcceptingMessagesCode, UserNotAcceptingMessagesKey, AuthorizationCategory, "This user is not accepting messages")
+}
+
+func (User) NotAcceptingFriendRequests() errcore.Definition {
+	return errcore.Def(UserNotAcceptingFriendRequestsCode, UserNotAcceptingFriendRequestsKey, AuthorizationCategory, "This user is not accepting friend requests")
+}
+
+func (User) NotAcceptingGroupInvites() errcore.Definition {
+	return errcore.Def(UserNotAcceptingGroupInvitesCode, UserNotAcceptingGroupInvitesKey, AuthorizationCategory, "This user is not accepting group invites")
+}

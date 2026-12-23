@@ -9,13 +9,11 @@ import (
 
 // User is the public profile a client sees.
 type User struct {
-	ID           id.User       `json:"id"`
-	Username     string        `json:"username"`
-	DisplayName  string        `json:"display_name"`
-	AvatarFileID *id.File      `json:"avatar_file_id"`
-	Status       string        `json:"status"`
-	LastSeenAt   *timer.Millis `json:"last_seen_at"`
-	Avatar       *File         `json:"avatar"`
+	ID           id.User  `json:"id"`
+	Username     string   `json:"username"`
+	DisplayName  string   `json:"display_name"`
+	AvatarFileID *id.File `json:"avatar_file_id"`
+	Avatar       *File    `json:"avatar"`
 }
 
 // Account is the authenticated user's own profile.
@@ -30,6 +28,17 @@ type Account struct {
 	CreatedAt    timer.Millis  `json:"created_at"`
 	UpdatedAt    timer.Millis  `json:"updated_at"`
 	Avatar       *File         `json:"avatar"`
+}
+
+// Settings is the authenticated user's privacy and notification settings.
+type Settings struct {
+	PresenceMode        string       `json:"presence_mode"`
+	PresenceVisibility  string       `json:"presence_visibility"`
+	LastSeenVisibility  string       `json:"last_seen_visibility"`
+	WhoCanMessage       string       `json:"who_can_message"`
+	WhoCanFriendRequest string       `json:"who_can_friend_request"`
+	WhoCanAddToGroups   string       `json:"who_can_add_to_groups"`
+	UpdatedAt           timer.Millis `json:"updated_at"`
 }
 
 // Friendship is the shape of a friendship a client sees.
@@ -82,8 +91,6 @@ func (b *Builder) User(u model.User) User {
 		Username:     u.Username,
 		DisplayName:  u.DisplayName,
 		AvatarFileID: u.AvatarFileID,
-		Status:       string(u.Status),
-		LastSeenAt:   u.LastSeenAt,
 	}
 	if u.AvatarFile != nil {
 		avatar := b.File(*u.AvatarFile)
@@ -93,14 +100,14 @@ func (b *Builder) User(u model.User) User {
 }
 
 // Account builds the authenticated user's profile from fields already loaded on u.
-func (b *Builder) Account(u model.User) Account {
+func (b *Builder) Account(u model.User, status string, lastSeenAt *timer.Millis) Account {
 	out := Account{
 		ID:           u.ID,
 		Username:     u.Username,
 		DisplayName:  u.DisplayName,
 		AvatarFileID: u.AvatarFileID,
-		Status:       string(u.Status),
-		LastSeenAt:   u.LastSeenAt,
+		Status:       status,
+		LastSeenAt:   lastSeenAt,
 		Email:        u.Email,
 		CreatedAt:    u.CreatedAt,
 		UpdatedAt:    u.UpdatedAt,
@@ -154,7 +161,20 @@ func (b *Builder) Auth(a output.Auth) Auth {
 		RefreshToken: a.RefreshToken,
 		ExpiresAt:    timer.Millis(a.ExpiresAt.UnixMilli()),
 		TokenType:    "Bearer",
-		User:         b.Account(a.User),
+		User:         b.Account(a.User, a.Status, a.LastSeenAt),
+	}
+}
+
+// Settings builds the authenticated user's settings from fields already loaded on s.
+func (b *Builder) Settings(s model.UserSettings) Settings {
+	return Settings{
+		PresenceMode:        string(s.PresenceMode),
+		PresenceVisibility:  string(s.PresenceVisibility),
+		LastSeenVisibility:  string(s.LastSeenVisibility),
+		WhoCanMessage:       string(s.WhoCanMessage),
+		WhoCanFriendRequest: string(s.WhoCanFriendRequest),
+		WhoCanAddToGroups:   string(s.WhoCanAddToGroups),
+		UpdatedAt:           s.UpdatedAt,
 	}
 }
 

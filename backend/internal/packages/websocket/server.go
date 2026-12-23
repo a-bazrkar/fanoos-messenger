@@ -24,14 +24,19 @@ type Authenticator func(*http.Request) (Identity, error)
 // Do not call sendWait or push a large backlog from this hook.
 type OnConnect func(context.Context, *Conn) error
 
+// OnDisconnect runs after a registered connection is removed from the hub.
+// The connection context is still live. Keep the hook short.
+type OnDisconnect func(context.Context, *Conn)
+
 // Server accepts WebSocket upgrades.
 type Server struct {
-	hub       *Hub
-	router    *Router
-	auth      Authenticator
-	onConnect OnConnect
-	log       logger.Logger
-	upgrader  gorillaws.Upgrader
+	hub          *Hub
+	router       *Router
+	auth         Authenticator
+	onConnect    OnConnect
+	onDisconnect OnDisconnect
+	log          logger.Logger
+	upgrader     gorillaws.Upgrader
 }
 
 // Option changes a server before it starts.
@@ -41,6 +46,13 @@ type Option func(*Server)
 func WithOnConnect(fn OnConnect) Option {
 	return func(s *Server) {
 		s.onConnect = fn
+	}
+}
+
+// WithOnDisconnect sets the hook invoked after a registered connection is removed.
+func WithOnDisconnect(fn OnDisconnect) Option {
+	return func(s *Server) {
+		s.onDisconnect = fn
 	}
 }
 
@@ -65,6 +77,7 @@ func NewServer(hub *Hub, log logger.Logger, auth Authenticator, opts ...Option) 
 	for _, opt := range opts {
 		opt(s)
 	}
+	s.hub.onDisconnect = s.onDisconnect
 	s.router.Handle("ping", ping)
 	s.upgrader = gorillaws.Upgrader{
 		HandshakeTimeout: hub.cfg.HandshakeTimeout,

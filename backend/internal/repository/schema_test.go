@@ -49,7 +49,6 @@ func TestSchemaRoundTrip(t *testing.T) {
 		Email:        "ali@example.com",
 		PasswordHash: "hash",
 		DisplayName:  "Ali",
-		Status:       constant.UserStatusOnline,
 		CreatedAt:    now,
 		UpdatedAt:    now,
 	}
@@ -61,10 +60,23 @@ func TestSchemaRoundTrip(t *testing.T) {
 		t.Fatal("created user id was not returned")
 	}
 	user = &createdUser
-	if _, err := users.UpdateLastSeen(ctx, user.ID, now); err != nil {
+	settingsRepo := NewUserSettings(db)
+	if _, err := settingsRepo.Create(ctx, &model.UserSettings{
+		UserID: user.ID, PresenceMode: constant.PresenceModeOnline,
+		PresenceVisibility: constant.VisibilityEveryone, LastSeenVisibility: constant.VisibilityEveryone,
+		WhoCanMessage: constant.WhoCanMessageEveryone, WhoCanFriendRequest: constant.WhoCanFriendRequestEveryone,
+		WhoCanAddToGroups: constant.WhoCanAddToGroupsEveryone, UpdatedAt: now,
+	}); err != nil {
 		t.Fatal(err)
 	}
-	seen, err := users.GetByID(ctx, user.ID)
+	presenceRepo := NewUserPresence(db)
+	if _, err := presenceRepo.Create(ctx, &model.UserPresence{UserID: user.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := presenceRepo.UpdateLastSeen(ctx, user.ID, now); err != nil {
+		t.Fatal(err)
+	}
+	seen, err := presenceRepo.Get(ctx, user.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,15 +94,15 @@ func TestSchemaRoundTrip(t *testing.T) {
 	}
 	if _, err := users.Create(ctx, &model.User{
 		Username: "ali", Email: "other@example.com", PasswordHash: "hash",
-		DisplayName: "Ali 2", Status: constant.UserStatusOnline,
-		CreatedAt: now, UpdatedAt: now,
+		DisplayName: "Ali 2",
+		CreatedAt:   now, UpdatedAt: now,
 	}); !errors.Is(err, errcore.New(ctx, errs.DatabaseConflictKey)) {
 		t.Fatalf("duplicate username = %v", err)
 	}
 	other := &model.User{
 		Username: "sam", Email: "sam@example.com", PasswordHash: "hash",
-		DisplayName: "Sam", Status: constant.UserStatusOnline,
-		CreatedAt: now, UpdatedAt: now,
+		DisplayName: "Sam",
+		CreatedAt:   now, UpdatedAt: now,
 	}
 	createdOther, err := users.Create(ctx, other)
 	if err != nil {
@@ -99,8 +111,8 @@ func TestSchemaRoundTrip(t *testing.T) {
 	other = &createdOther
 	pat := &model.User{
 		Username: "pat", Email: "pat@example.com", PasswordHash: "hash",
-		DisplayName: "Pat", Status: constant.UserStatusOnline,
-		CreatedAt: now, UpdatedAt: now,
+		DisplayName: "Pat",
+		CreatedAt:   now, UpdatedAt: now,
 	}
 	createdPat, err := users.Create(ctx, pat)
 	if err != nil {

@@ -78,11 +78,16 @@ type BlockRemoved struct {
 	BlockedID id.User `json:"blocked_id"`
 }
 
-// UserStatus is the payload of user.status_changed.
-type UserStatus struct {
-	UserID     id.User       `json:"user_id"`
-	Status     string        `json:"status"`
-	LastSeenAt *timer.Millis `json:"last_seen_at"`
+// UserPresence is the payload of user.presence_changed.
+type UserPresence struct {
+	UserID id.User `json:"user_id"`
+	Status string  `json:"status"`
+}
+
+// UserLastSeen is the payload of user.last_seen_updated.
+type UserLastSeen struct {
+	UserID     id.User      `json:"user_id"`
+	LastSeenAt timer.Millis `json:"last_seen_at"`
 }
 
 // SessionRevoked is the payload of session.revoked.
@@ -178,13 +183,14 @@ func (b *Builder) BlockRemoved(blocked id.User) BlockRemoved {
 	return BlockRemoved{BlockedID: blocked}
 }
 
-// UserStatus builds the payload of user.status_changed.
-func (b *Builder) UserStatus(u model.User) UserStatus {
-	return UserStatus{
-		UserID:     u.ID,
-		Status:     string(u.Status),
-		LastSeenAt: u.LastSeenAt,
-	}
+// UserPresence builds the payload of user.presence_changed.
+func (b *Builder) UserPresence(userID id.User, status string) UserPresence {
+	return UserPresence{UserID: userID, Status: status}
+}
+
+// UserLastSeen builds the payload of user.last_seen_updated.
+func (b *Builder) UserLastSeen(userID id.User, lastSeenAt timer.Millis) UserLastSeen {
+	return UserLastSeen{UserID: userID, LastSeenAt: lastSeenAt}
 }
 
 // SessionRevoked builds the payload of session.revoked.

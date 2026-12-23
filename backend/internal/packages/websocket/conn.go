@@ -207,6 +207,9 @@ func (c *Conn) stop() {
 func (c *Conn) exit() {
 	c.exitOnce.Do(func() {
 		c.hub.remove(c)
+		if c.hub.onDisconnect != nil {
+			c.hub.onDisconnect(c.context(), c)
+		}
 		c.stop()
 	})
 }

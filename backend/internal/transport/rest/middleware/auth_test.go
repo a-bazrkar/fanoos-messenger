@@ -91,6 +91,8 @@ func authFixture(t *testing.T) (*service.Service, string) {
 				UserRepository: repository.NewUser(db),
 				Device:         repository.NewUserDevice(db),
 				RefreshToken:   repository.NewUserRefreshToken(db),
+				Settings:       repository.NewUserSettings(db),
+				Presence:       repository.NewUserPresence(db),
 			},
 			Conversation: service.ConversationRepos{ConversationRepository: repository.NewConversation(db)},
 			Member:       service.MemberRepos{MemberRepository: repository.NewMember(db)},

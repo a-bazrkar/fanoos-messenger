@@ -227,7 +227,7 @@ func (e *env) user(t *testing.T, name string, now timer.Millis) model.User {
 	t.Helper()
 	user, err := repository.NewUser(e.db).Create(context.Background(), &model.User{
 		Username: name, Email: name + "@example.com", PasswordHash: "hash", DisplayName: name,
-		Status: constant.UserStatusOnline, CreatedAt: now, UpdatedAt: now,
+		CreatedAt: now, UpdatedAt: now,
 	})
 	if err != nil {
 		t.Fatal(err)

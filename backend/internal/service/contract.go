@@ -16,5 +16,6 @@ type Sessions interface {
 	Disconnect(user id.User)
 	DisconnectDevice(user id.User, device id.Device)
 	IsOnline(user id.User) bool
+	ConnCount(user id.User) int
 	CheckOnlineStatus(users []id.User) map[id.User]bool
 }

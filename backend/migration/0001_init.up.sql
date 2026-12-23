@@ -11,8 +11,6 @@ CREATE TABLE users (
     -- user profile
     display_name         TEXT NOT NULL,
     avatar_file_id       INTEGER REFERENCES files(id),
-    status               TEXT NOT NULL DEFAULT 'online' CHECK (status IN ('online', 'dnd', 'offline')),
-    last_seen_at         INTEGER,
 
     -- common
     created_at           INTEGER NOT NULL,
@@ -24,6 +22,39 @@ CREATE TABLE users (
 CREATE UNIQUE INDEX users_username_uq ON users (username) WHERE deleted_at IS NULL;
 CREATE UNIQUE INDEX users_email_uq    ON users (email)    WHERE deleted_at IS NULL;
 CREATE INDEX users_avatar_idx ON users (avatar_file_id) WHERE avatar_file_id IS NOT NULL;
+
+
+-- ---------------------------- USER SETTINGS -------------------------------
+
+CREATE TABLE user_settings (
+    user_id                INTEGER PRIMARY KEY REFERENCES users(id),
+
+    -- presence
+    presence_mode          TEXT NOT NULL
+        CHECK (presence_mode IN ('online', 'dnd', 'offline')),
+    presence_visibility    TEXT NOT NULL
+        CHECK (presence_visibility IN ('everyone', 'friends', 'nobody')),
+    last_seen_visibility   TEXT NOT NULL
+        CHECK (last_seen_visibility IN ('everyone', 'friends', 'nobody')),
+
+    -- who can reach me
+    who_can_message        TEXT NOT NULL
+        CHECK (who_can_message IN ('everyone', 'friends')),
+    who_can_friend_request TEXT NOT NULL
+        CHECK (who_can_friend_request IN ('everyone', 'nobody')),
+    who_can_add_to_groups  TEXT NOT NULL
+        CHECK (who_can_add_to_groups IN ('everyone', 'friends', 'nobody')),
+
+    updated_at             INTEGER NOT NULL
+) STRICT;
+
+
+-- ---------------------------- USER PRESENCE -------------------------------
+
+CREATE TABLE user_presence (
+    user_id      INTEGER PRIMARY KEY REFERENCES users(id),
+    last_seen_at INTEGER
+) STRICT;
 
 
 -- ---------------------------- DEVICES -------------------------------------

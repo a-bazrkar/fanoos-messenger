@@ -43,7 +43,6 @@ func (s *Service) Register(ctx context.Context, in input.Register) (output.Auth,
 			Email:        in.Email,
 			PasswordHash: hash,
 			DisplayName:  in.DisplayName,
-			Status:       constant.UserStatusOnline,
 			CreatedAt:    now,
 			UpdatedAt:    now,
 		})
@@ -51,6 +50,24 @@ func (s *Service) Register(ctx context.Context, in input.Register) (output.Auth,
 			if errors.Is(err, errcore.New(ctx, errs.DatabaseConflictKey)) {
 				return errcore.New(ctx, errs.UserAlreadyExistsKey)
 			}
+			return err
+		}
+		if _, err := s.repo.User.Settings.Create(ctx, &model.UserSettings{
+			UserID:              user.ID,
+			PresenceMode:        constant.PresenceModeOnline,
+			PresenceVisibility:  constant.VisibilityEveryone,
+			LastSeenVisibility:  constant.VisibilityEveryone,
+			WhoCanMessage:       constant.WhoCanMessageEveryone,
+			WhoCanFriendRequest: constant.WhoCanFriendRequestEveryone,
+			WhoCanAddToGroups:   constant.WhoCanAddToGroupsEveryone,
+			UpdatedAt:           now,
+		}); err != nil {
+			return err
+		}
+		if _, err := s.repo.User.Presence.Create(ctx, &model.UserPresence{
+			UserID:     user.ID,
+			LastSeenAt: nil,
+		}); err != nil {
 			return err
 		}
 
@@ -405,12 +422,18 @@ func (s *Service) issueToken(ctx context.Context, user model.User, device model.
 	if err != nil {
 		return output.Auth{}, errcore.Wrap(ctx, errs.InternalUnexpectedErrorKey, err)
 	}
+	status, lastSeen, err := s.selfPresence(ctx, user.ID)
+	if err != nil {
+		return output.Auth{}, err
+	}
 	return output.Auth{
 		AccessToken:  access,
 		RefreshToken: plain,
 		ExpiresAt:    accessExpires,
 		User:         user,
 		SessionID:    stored.ID,
+		Status:       status,
+		LastSeenAt:   lastSeen,
 	}, nil
 }
 

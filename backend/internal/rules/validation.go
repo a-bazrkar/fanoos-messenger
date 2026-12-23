@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"unicode/utf8"
 
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/constant"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/validation"
 )
 
@@ -11,8 +12,13 @@ var usernamePattern = regexp.MustCompile(`^[a-zA-Z0-9_]{3,32}$`)
 
 func getRules() map[string]validation.ValidateFunc {
 	return map[string]validation.ValidateFunc{
-		"username": isUsername,
-		"password": isPassword,
+		"username":               isUsername,
+		"password":               isPassword,
+		"presence_mode":          isPresenceMode,
+		"visibility":             isVisibility,
+		"who_can_message":        isWhoCanMessage,
+		"who_can_friend_request": isWhoCanFriendRequest,
+		"who_can_add_to_groups":  isWhoCanAddToGroups,
 	}
 }
 
@@ -25,11 +31,61 @@ func isPassword(vl validation.FieldLevel) bool {
 	return n >= 8 && n <= 72
 }
 
+func isPresenceMode(vl validation.FieldLevel) bool {
+	switch constant.PresenceMode(vl.Field().String()) {
+	case constant.PresenceModeOnline, constant.PresenceModeDND, constant.PresenceModeOffline:
+		return true
+	default:
+		return false
+	}
+}
+
+func isVisibility(vl validation.FieldLevel) bool {
+	switch constant.Visibility(vl.Field().String()) {
+	case constant.VisibilityEveryone, constant.VisibilityFriends, constant.VisibilityNobody:
+		return true
+	default:
+		return false
+	}
+}
+
+func isWhoCanMessage(vl validation.FieldLevel) bool {
+	switch constant.WhoCanMessage(vl.Field().String()) {
+	case constant.WhoCanMessageEveryone, constant.WhoCanMessageFriends:
+		return true
+	default:
+		return false
+	}
+}
+
+func isWhoCanFriendRequest(vl validation.FieldLevel) bool {
+	switch constant.WhoCanFriendRequest(vl.Field().String()) {
+	case constant.WhoCanFriendRequestEveryone, constant.WhoCanFriendRequestNobody:
+		return true
+	default:
+		return false
+	}
+}
+
+func isWhoCanAddToGroups(vl validation.FieldLevel) bool {
+	switch constant.WhoCanAddToGroups(vl.Field().String()) {
+	case constant.WhoCanAddToGroupsEveryone, constant.WhoCanAddToGroupsFriends, constant.WhoCanAddToGroupsNobody:
+		return true
+	default:
+		return false
+	}
+}
+
 // RegisterRules installs application-specific validation tags on v.
 func RegisterRules(v *validation.Validator) error {
 	messages := map[string]string{
-		"username": "must be 3-32 letters, numbers, or underscores",
-		"password": "must be 8-72 characters",
+		"username":               "must be 3-32 letters, numbers, or underscores",
+		"password":               "must be 8-72 characters",
+		"presence_mode":          "must be online, dnd, or offline",
+		"visibility":             "must be everyone, friends, or nobody",
+		"who_can_message":        "must be everyone or friends",
+		"who_can_friend_request": "must be everyone or nobody",
+		"who_can_add_to_groups":  "must be everyone, friends, or nobody",
 	}
 	for tag, fn := range getRules() {
 		builder := v.RegisterRule(tag, fn)

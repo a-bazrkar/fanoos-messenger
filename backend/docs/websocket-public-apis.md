@@ -153,6 +153,11 @@ func WithOnConnect(fn OnConnect) Option
 Optional post-register hook (before read pump). Keep it short; do not block on slow clients.
 
 ```go
+func WithOnDisconnect(fn OnDisconnect) Option
+```
+Optional hook after a registered socket is removed from the hub. The connection context is still live. Keep it short.
+
+```go
 func NewRouter(keys Keys) *Router
 ```
 Rarely needed — prefer `server.Router()`.

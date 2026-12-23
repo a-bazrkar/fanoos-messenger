@@ -18,6 +18,16 @@ Each item has `id` (`id.Device`), `device_name`, `last_seen_at`, `created_at`, a
 
 Register and login take `device_key`, the client-generated identifier stored on `user_devices`. `GET /auth/sessions` returns the server device row `id`, which is what session revoke uses.
 
+## User settings
+
+`GET /auth/settings` returns the authenticated user's settings: `presence_mode`, `presence_visibility`, `last_seen_visibility`, `who_can_message`, `who_can_friend_request`, `who_can_add_to_groups`, and `updated_at`. `presence_mode` is `online`, `dnd`, or `offline`.
+
+`PATCH /auth/settings` updates any subset of those fields. Enum values are checked by request rules. A successful patch publishes `user.settings_updated` to that user's own devices. Changing `presence_mode` also publishes `user.presence_changed` when the effective status changes.
+
+`GET /auth/me` returns the account plus the caller's own effective `status` and `last_seen_at`. Public user objects nested on friendships and blocks do not include those fields. `presence_mode = dnd` only affects push notifications; this server has no notifier yet, so the value is stored and returned.
+
+Registration inserts `user_settings` and `user_presence` in the same transaction as the user. Defaults are presence mode `online`, visibilities `everyone`, contact rules `everyone`, and `last_seen_at` null.
+
 ## 1. Where a call belongs
 
 | Layer | What it does | What it does not do |
@@ -360,7 +370,7 @@ func authenticate(r *http.Request) (websocket.Identity, error) {
 }
 ```
 
-`NewServer` requires the hub and this function. A nil hub or a nil authenticator returns an error. Pass the logger. `WithOnConnect` runs after the socket is registered and before the write pump.
+`NewServer` requires the hub and this function. A nil hub or a nil authenticator returns an error. Pass the logger. `WithOnConnect` runs after the socket is registered and before the write pump. `WithOnDisconnect` runs after the hub drops that socket.
 
 ```go
 hub, err := websocket.NewHub(cfg, log, keys)

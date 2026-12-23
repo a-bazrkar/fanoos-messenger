@@ -74,6 +74,9 @@ srv, err := websocket.NewServer(hub, log, authenticate,
         // keep this short
         return nil
     }),
+    websocket.WithOnDisconnect(func(ctx context.Context, conn *websocket.Conn) {
+        // runs after the hub drops this socket
+    }),
 )
 ```
 
@@ -190,11 +193,15 @@ Server pushes use `{"type","data"}` and no `id`. That key is the client's reques
 | `block.added` | you only | block |
 | `block.removed` | you only | `{blocked_id}` |
 | `user.updated` | friends and direct peers | user |
-| `user.status_changed` | friends and direct peers | `{user_id, status, last_seen_at}` |
+| `user.presence_changed` | presence audience filtered by `presence_visibility` | `{user_id, status}` |
+| `user.last_seen_updated` | presence audience filtered by `last_seen_visibility` | `{user_id, last_seen_at}` |
+| `user.settings_updated` | you only | settings |
 | `session.revoked` | that device, then close it | `{device_id}` |
 | `typing` | members except the sender | `{conversation_id, user_id}` |
 
-`scope` on pin events is `conversation` or `personal`. Skip `user.updated` and `user.status_changed` recipients who have a block in either direction.
+`scope` on pin events is `conversation` or `personal`. Skip `user.updated`, `user.presence_changed`, and `user.last_seen_updated` recipients who have a block in either direction. `friends` means accepted friends only. A direct-chat peer who is not a friend is omitted when visibility is `friends`. Hidden presence or last seen is omitted; it is never replaced with a fake value.
+
+Connected is live hub state. It is not stored. Chosen `presence_mode` is `online`, `dnd`, or `offline`. A disconnected user is always `offline`. A connected user with `presence_mode = offline` stays `offline`. A connected user with `presence_mode = online` or `dnd` is shown as that status. `user.presence_changed` carries the effective status and is sent only when it changes. When the last connection closes and `presence_mode` is `online` or `dnd`, the server writes `user_presence.last_seen_at`. Last seen is not written when `presence_mode` is `offline`.
 
 `message.created`:
 

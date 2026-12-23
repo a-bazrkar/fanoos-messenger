@@ -91,12 +91,41 @@ func (h *Handler) LogoutAll(c *gin.Context) {
 
 // Me returns the authenticated account.
 func (h *Handler) Me(c *gin.Context) {
-	user, err := h.service.Me(c.Request.Context(), input.Me{UserID: middleware.UserID(c)})
+	account, err := h.service.Account(c.Request.Context(), input.Me{UserID: middleware.UserID(c)})
 	if err != nil {
 		_ = c.Error(err)
 		return
 	}
-	c.JSON(http.StatusOK, h.response.Account(user))
+	c.JSON(http.StatusOK, h.response.Account(account.User, account.Status, account.LastSeenAt))
+}
+
+// GetSettings returns the authenticated user's settings.
+func (h *Handler) GetSettings(c *gin.Context) {
+	settings, err := h.service.GetSettings(c.Request.Context(), input.GetSettings{UserID: middleware.UserID(c)})
+	if err != nil {
+		_ = c.Error(err)
+		return
+	}
+	c.JSON(http.StatusOK, h.response.Settings(settings))
+}
+
+// UpdateSettings patches the authenticated user's settings.
+func (h *Handler) UpdateSettings(c *gin.Context) {
+	var req request.UpdateSettings
+	if err := h.BindJSON(c, &req); err != nil {
+		_ = c.Error(err)
+		return
+	}
+	if err := h.validator.Validate(c.Request.Context(), &req); err != nil {
+		_ = c.Error(err)
+		return
+	}
+	settings, err := h.service.UpdateSettings(c.Request.Context(), req.ToInput(middleware.UserID(c)))
+	if err != nil {
+		_ = c.Error(err)
+		return
+	}
+	c.JSON(http.StatusOK, h.response.Settings(settings))
 }
 
 // ChangePassword updates the password.

@@ -27,11 +27,21 @@ type UserRepository interface {
 	UpdatePassword(ctx context.Context, id id.User, passwordHash string, updatedAt timer.Millis) (model.User, error)
 	UpdateDisplayName(ctx context.Context, id id.User, displayName string, updatedAt timer.Millis) (model.User, error)
 	UpdateAvatar(ctx context.Context, id id.User, avatarFileID *id.File, updatedAt timer.Millis) (model.User, error)
-	UpdateStatus(ctx context.Context, id id.User, status constant.UserStatus, updatedAt timer.Millis) (model.User, error)
-	UpdateLastSeen(ctx context.Context, id id.User, lastSeenAt timer.Millis) (model.User, error)
-	StatusAudienceIDs(ctx context.Context, userID id.User) ([]id.User, error)
+	PresenceAudienceIDs(ctx context.Context, userID id.User, visibility constant.Visibility) ([]id.User, error)
 	SoftDelete(ctx context.Context, id id.User, deletedAt, updatedAt timer.Millis) (model.User, error)
 	Restore(ctx context.Context, id id.User, updatedAt timer.Millis) (model.User, error)
+}
+
+type UserSettingsRepository interface {
+	Create(ctx context.Context, row *model.UserSettings) (model.UserSettings, error)
+	Get(ctx context.Context, userID id.User) (model.UserSettings, error)
+	Update(ctx context.Context, userID id.User, values map[string]any, updatedAt timer.Millis) (model.UserSettings, error)
+}
+
+type UserPresenceRepository interface {
+	Create(ctx context.Context, row *model.UserPresence) (model.UserPresence, error)
+	Get(ctx context.Context, userID id.User) (model.UserPresence, error)
+	UpdateLastSeen(ctx context.Context, userID id.User, lastSeenAt timer.Millis) (model.UserPresence, error)
 }
 
 type UserDeviceRepository interface {
@@ -282,6 +292,8 @@ type UserRepos struct {
 	RefreshToken   UserRefreshTokenRepository
 	Friendship     UserFriendshipRepository
 	Block          UserBlockRepository
+	Settings       UserSettingsRepository
+	Presence       UserPresenceRepository
 }
 
 type ConversationRepos struct {

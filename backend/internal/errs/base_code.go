@@ -15,6 +15,15 @@ const (
 
 	UserAccountDisabledCode errcore.Code = 10014
 	UserAccountDisabledKey  errcore.Key  = "user.account_disabled"
+
+	UserNotAcceptingMessagesCode errcore.Code = 10015
+	UserNotAcceptingMessagesKey  errcore.Key  = "user.not_accepting_messages"
+
+	UserNotAcceptingFriendRequestsCode errcore.Code = 10016
+	UserNotAcceptingFriendRequestsKey  errcore.Key  = "user.not_accepting_friend_requests"
+
+	UserNotAcceptingGroupInvitesCode errcore.Code = 10017
+	UserNotAcceptingGroupInvitesKey  errcore.Key  = "user.not_accepting_group_invites"
 )
 
 // Auth codes

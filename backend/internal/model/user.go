@@ -13,8 +13,6 @@ type User struct {
 	PasswordHash string
 	DisplayName  string
 	AvatarFileID *id.File
-	Status       constant.UserStatus
-	LastSeenAt   *timer.Millis
 	CreatedAt    timer.Millis `gorm:"autoCreateTime:false"`
 	UpdatedAt    timer.Millis `gorm:"autoUpdateTime:false"`
 	DeletedAt    *timer.Millis
@@ -25,6 +23,36 @@ type User struct {
 
 func (User) TableName() string {
 	return "users"
+}
+
+type UserSettings struct {
+	UserID              id.User `gorm:"primaryKey"`
+	PresenceMode        constant.PresenceMode
+	PresenceVisibility  constant.Visibility
+	LastSeenVisibility  constant.Visibility
+	WhoCanMessage       constant.WhoCanMessage
+	WhoCanFriendRequest constant.WhoCanFriendRequest
+	WhoCanAddToGroups   constant.WhoCanAddToGroups
+	UpdatedAt           timer.Millis `gorm:"autoUpdateTime:false"`
+
+	// relations
+	User *User
+}
+
+func (UserSettings) TableName() string {
+	return "user_settings"
+}
+
+type UserPresence struct {
+	UserID     id.User `gorm:"primaryKey"`
+	LastSeenAt *timer.Millis
+
+	// relations
+	User *User
+}
+
+func (UserPresence) TableName() string {
+	return "user_presence"
 }
 
 type UserDevice struct {

@@ -45,7 +45,13 @@ func TestFactoryNamesAndPayloads(t *testing.T) {
 		Status: constant.FriendshipStatusAccepted, CreatedAt: now, UpdatedAt: now,
 	}
 	block := model.UserBlock{BlockerID: 33, BlockedID: 77, BlockedAt: now}
-	user := model.User{ID: 33, Username: "ali", DisplayName: "Ali", Status: constant.UserStatusOnline, LastSeenAt: &now}
+	user := model.User{ID: 33, Username: "ali", DisplayName: "Ali"}
+	settings := model.UserSettings{
+		UserID: 33, PresenceMode: constant.PresenceModeOnline,
+		PresenceVisibility: constant.VisibilityEveryone, LastSeenVisibility: constant.VisibilityEveryone,
+		WhoCanMessage: constant.WhoCanMessageEveryone, WhoCanFriendRequest: constant.WhoCanFriendRequestEveryone,
+		WhoCanAddToGroups: constant.WhoCanAddToGroupsEveryone, UpdatedAt: now,
+	}
 	reaction := model.MessageReaction{ID: 88, MessageID: 11, UserID: 33, Emoji: "👍", CreatedAt: now}
 	pinnedBy := id.User(33)
 	pinnedAt := now
@@ -85,7 +91,9 @@ func TestFactoryNamesAndPayloads(t *testing.T) {
 		{"block added", f.BlockAdded(block), constant.EventBlockAdded, []string{"blocker_id", "blocked_id"}},
 		{"block removed", f.BlockRemoved(77), constant.EventBlockRemoved, []string{"blocked_id"}},
 		{"user updated", f.UserUpdated(user), constant.EventUserUpdated, []string{"id", "username"}},
-		{"user status", f.UserStatusChanged(user), constant.EventUserStatusChanged, []string{"user_id", "status", "last_seen_at"}},
+		{"user presence", f.UserPresenceChanged(33, constant.PresenceModeOnline), constant.EventUserPresenceChanged, []string{"user_id", "status"}},
+		{"user last seen", f.UserLastSeenUpdated(33, now), constant.EventUserLastSeenUpdated, []string{"user_id", "last_seen_at"}},
+		{"user settings", f.UserSettingsUpdated(settings), constant.EventUserSettingsUpdated, []string{"presence_mode"}},
 		{"session revoked", f.SessionRevoked(99), constant.EventSessionRevoked, []string{"device_id"}},
 		{"typing", f.Typing(22, 33), constant.EventTyping, []string{"conversation_id", "user_id"}},
 	}

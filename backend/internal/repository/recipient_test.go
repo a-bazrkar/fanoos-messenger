@@ -67,7 +67,7 @@ func TestActiveAdminUserIDs(t *testing.T) {
 	assertUserIDs(t, got, owner.ID, admin.ID)
 }
 
-func TestStatusAudienceIDs(t *testing.T) {
+func TestPresenceAudienceIDs(t *testing.T) {
 	ctx := context.Background()
 	db := openRecipientDB(t)
 	now := timer.Millis(1_700_000_000_000)
@@ -129,11 +129,25 @@ func TestStatusAudienceIDs(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := NewUser(db).StatusAudienceIDs(ctx, ali.ID)
+	got, err := NewUser(db).PresenceAudienceIDs(ctx, ali.ID, constant.VisibilityEveryone)
 	if err != nil {
 		t.Fatal(err)
 	}
 	assertUserIDs(t, got, friend.ID, peer.ID)
+
+	friendsOnly, err := NewUser(db).PresenceAudienceIDs(ctx, ali.ID, constant.VisibilityFriends)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertUserIDs(t, friendsOnly, friend.ID)
+
+	nobody, err := NewUser(db).PresenceAudienceIDs(ctx, ali.ID, constant.VisibilityNobody)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(nobody) != 0 {
+		t.Fatalf("nobody audience = %v", nobody)
+	}
 	for _, userID := range got {
 		if userID == pending.ID || userID == blocked.ID || userID == blocker.ID || userID == stranger.ID || userID == ali.ID {
 			t.Fatalf("unexpected audience id %d in %v", userID, got)
@@ -170,7 +184,7 @@ func createRecipientUser(t *testing.T, ctx context.Context, db *database.DB, use
 	t.Helper()
 	user, err := NewUser(db).Create(ctx, &model.User{
 		Username: username, Email: email, PasswordHash: "hash", DisplayName: username,
-		Status: constant.UserStatusOnline, CreatedAt: now, UpdatedAt: now,
+		CreatedAt: now, UpdatedAt: now,
 	})
 	if err != nil {
 		t.Fatal(err)

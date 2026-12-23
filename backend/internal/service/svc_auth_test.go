@@ -291,6 +291,8 @@ func openAuthEnv(t *testing.T) authEnv {
 			UserRepository: repository.NewUser(db),
 			Device:         repository.NewUserDevice(db),
 			RefreshToken:   repository.NewUserRefreshToken(db),
+			Settings:       repository.NewUserSettings(db),
+			Presence:       repository.NewUserPresence(db),
 		},
 		Conversation: ConversationRepos{ConversationRepository: repository.NewConversation(db)},
 		Member:       MemberRepos{MemberRepository: repository.NewMember(db)},

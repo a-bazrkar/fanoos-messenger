@@ -37,3 +37,22 @@ func TestRegisterValidation(t *testing.T) {
 		t.Fatal("expected validation error")
 	}
 }
+
+func TestUpdateSettingsValidation(t *testing.T) {
+	v := validation.New(errs.ValidationInvalidInputKey)
+	if err := rules.RegisterRules(v); err != nil {
+		t.Fatal(err)
+	}
+
+	mode := "dnd"
+	ok := UpdateSettings{PresenceMode: &mode}
+	if err := v.Validate(context.Background(), &ok); err != nil {
+		t.Fatal(err)
+	}
+
+	badMode := "idle"
+	bad := UpdateSettings{PresenceMode: &badMode}
+	if err := v.Validate(context.Background(), &bad); err == nil {
+		t.Fatal("expected validation error")
+	}
+}

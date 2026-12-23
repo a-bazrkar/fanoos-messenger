@@ -1,6 +1,9 @@
 package input
 
-import "github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
+import (
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/constant"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
+)
 
 // Register creates an account and the first session.
 type Register struct {
@@ -74,4 +77,20 @@ type LogoutOtherSessions struct {
 // Authenticate checks a presented access token.
 type Authenticate struct {
 	AccessToken string
+}
+
+// GetSettings loads the authenticated user's settings.
+type GetSettings struct {
+	UserID id.User
+}
+
+// UpdateSettings patches the authenticated user's settings.
+type UpdateSettings struct {
+	UserID              id.User
+	PresenceMode        *constant.PresenceMode
+	PresenceVisibility  *constant.Visibility
+	LastSeenVisibility  *constant.Visibility
+	WhoCanMessage       *constant.WhoCanMessage
+	WhoCanFriendRequest *constant.WhoCanFriendRequest
+	WhoCanAddToGroups   *constant.WhoCanAddToGroups
 }

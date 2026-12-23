@@ -1,11 +1,41 @@
 package constant
 
-type UserStatus string
+type PresenceMode string
 
 const (
-	UserStatusOnline  UserStatus = "online"
-	UserStatusDND     UserStatus = "dnd"
-	UserStatusOffline UserStatus = "offline"
+	PresenceModeOnline  PresenceMode = "online"
+	PresenceModeDND     PresenceMode = "dnd"
+	PresenceModeOffline PresenceMode = "offline"
+)
+
+type Visibility string
+
+const (
+	VisibilityEveryone Visibility = "everyone"
+	VisibilityFriends  Visibility = "friends"
+	VisibilityNobody   Visibility = "nobody"
+)
+
+type WhoCanMessage string
+
+const (
+	WhoCanMessageEveryone WhoCanMessage = "everyone"
+	WhoCanMessageFriends  WhoCanMessage = "friends"
+)
+
+type WhoCanFriendRequest string
+
+const (
+	WhoCanFriendRequestEveryone WhoCanFriendRequest = "everyone"
+	WhoCanFriendRequestNobody   WhoCanFriendRequest = "nobody"
+)
+
+type WhoCanAddToGroups string
+
+const (
+	WhoCanAddToGroupsEveryone WhoCanAddToGroups = "everyone"
+	WhoCanAddToGroupsFriends  WhoCanAddToGroups = "friends"
+	WhoCanAddToGroupsNobody   WhoCanAddToGroups = "nobody"
 )
 
 type FriendshipStatus string

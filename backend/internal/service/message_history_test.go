@@ -133,7 +133,7 @@ func (e historyEnv) user(t *testing.T, username, email string, now timer.Millis)
 	t.Helper()
 	user, err := repository.NewUser(e.db).Create(context.Background(), &model.User{
 		Username: username, Email: email, PasswordHash: "hash", DisplayName: username,
-		Status: constant.UserStatusOnline, CreatedAt: now, UpdatedAt: now,
+		CreatedAt: now, UpdatedAt: now,
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -8,6 +8,7 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/config"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/errs"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/event"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/hashid"
@@ -119,6 +120,8 @@ func (cmd *Server) main(ctx context.Context, cfg *config.Config) error {
 			RefreshToken:   repository.NewUserRefreshToken(db),
 			Friendship:     repository.NewUserFriendship(db),
 			Block:          repository.NewUserBlock(db),
+			Settings:       repository.NewUserSettings(db),
+			Presence:       repository.NewUserPresence(db),
 		},
 		Conversation: service.ConversationRepos{
 			ConversationRepository: repository.NewConversation(db),
@@ -199,7 +202,14 @@ func (cmd *Server) main(ctx context.Context, cfg *config.Config) error {
 	}
 
 	// create websocket server
-	socket, err := websocket.NewServer(hub, cmd.logger, ws.Authenticate(svc))
+	socket, err := websocket.NewServer(hub, cmd.logger, ws.Authenticate(svc),
+		websocket.WithOnConnect(func(ctx context.Context, conn *websocket.Conn) error {
+			return svc.HandleConnect(ctx, id.User(conn.UserID().Int64()))
+		}),
+		websocket.WithOnDisconnect(func(ctx context.Context, conn *websocket.Conn) {
+			_ = svc.HandleDisconnect(ctx, id.User(conn.UserID().Int64()))
+		}),
+	)
 	if err != nil {
 		cmd.logger.WithLevel(logger.Error).Err(err).Msg("websocket server init failed")
 		return err

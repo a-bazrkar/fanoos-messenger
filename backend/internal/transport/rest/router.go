@@ -23,6 +23,8 @@ func (s *Server) SetupRoutes(h *handler.Handler, log logger.Logger, socket http.
 	protected.POST("/logout", h.Logout)
 	protected.POST("/logout-all", h.LogoutAll)
 	protected.GET("/me", h.Me)
+	protected.GET("/settings", h.GetSettings)
+	protected.PATCH("/settings", h.UpdateSettings)
 	protected.POST("/password", h.ChangePassword)
 	protected.GET("/sessions", h.ListSessions)
 	protected.POST("/sessions/logout-others", h.LogoutOtherSessions)

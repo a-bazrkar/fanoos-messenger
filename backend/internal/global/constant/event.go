@@ -38,8 +38,10 @@ const (
 	EventBlockAdded   EventName = "block.added"
 	EventBlockRemoved EventName = "block.removed"
 
-	EventUserUpdated       EventName = "user.updated"
-	EventUserStatusChanged EventName = "user.status_changed"
+	EventUserUpdated         EventName = "user.updated"
+	EventUserPresenceChanged EventName = "user.presence_changed"
+	EventUserLastSeenUpdated EventName = "user.last_seen_updated"
+	EventUserSettingsUpdated EventName = "user.settings_updated"
 
 	EventSessionRevoked EventName = "session.revoked"
 

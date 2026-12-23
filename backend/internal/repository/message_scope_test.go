@@ -109,7 +109,7 @@ func createScopeUser(t *testing.T, ctx context.Context, db *database.DB, usernam
 	t.Helper()
 	user, err := NewUser(db).Create(ctx, &model.User{
 		Username: username, Email: email, PasswordHash: "hash", DisplayName: username,
-		Status: constant.UserStatusOnline, CreatedAt: now, UpdatedAt: now,
+		CreatedAt: now, UpdatedAt: now,
 	})
 	if err != nil {
 		t.Fatal(err)
