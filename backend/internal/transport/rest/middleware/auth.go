@@ -5,22 +5,21 @@ import (
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/domain/input"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/errs"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/constant"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/service"
 	"github.com/gin-gonic/gin"
 )
 
-const (
-	contextUserID    = "user_id"
-	contextSessionID = "session_id"
-	contextDeviceID  = "device_id"
-)
-
 // Auth verifies a Bearer access token and a live session.
 func Auth(svc *service.Service) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		raw := bearerToken(c.GetHeader("Authorization"))
+		header := strings.TrimSpace(c.GetHeader("Authorization"))
+		raw := ""
+		if len(header) >= 8 && strings.EqualFold(header[:7], "bearer ") {
+			raw = strings.TrimSpace(header[7:])
+		}
 		if raw == "" {
 			_ = c.Error(errcore.New(c.Request.Context(), errs.AuthUnauthorizedKey))
 			c.Abort()
@@ -32,9 +31,9 @@ func Auth(svc *service.Service) gin.HandlerFunc {
 			c.Abort()
 			return
 		}
-		c.Set(contextUserID, identity.UserID)
-		c.Set(contextSessionID, identity.SessionID)
-		c.Set(contextDeviceID, identity.DeviceID)
+		c.Set(constant.ContextUserID, identity.UserID)
+		c.Set(constant.ContextSessionID, identity.SessionID)
+		c.Set(constant.ContextDeviceID, identity.DeviceID)
 		ctx := errcore.WithUserID(c.Request.Context(), identity.UserID.Int64())
 		c.Request = c.Request.WithContext(ctx)
 		c.Next()
@@ -43,29 +42,21 @@ func Auth(svc *service.Service) gin.HandlerFunc {
 
 // UserID returns the authenticated user id stored by Auth.
 func UserID(c *gin.Context) id.User {
-	value, _ := c.Get(contextUserID)
+	value, _ := c.Get(constant.ContextUserID)
 	userID, _ := value.(id.User)
 	return userID
 }
 
 // SessionID returns the authenticated session id stored by Auth.
 func SessionID(c *gin.Context) id.RefreshToken {
-	value, _ := c.Get(contextSessionID)
+	value, _ := c.Get(constant.ContextSessionID)
 	sessionID, _ := value.(id.RefreshToken)
 	return sessionID
 }
 
 // DeviceID returns the authenticated device id stored by Auth.
 func DeviceID(c *gin.Context) id.Device {
-	value, _ := c.Get(contextDeviceID)
+	value, _ := c.Get(constant.ContextDeviceID)
 	deviceID, _ := value.(id.Device)
 	return deviceID
-}
-
-func bearerToken(header string) string {
-	header = strings.TrimSpace(header)
-	if len(header) < 8 || !strings.EqualFold(header[:7], "bearer ") {
-		return ""
-	}
-	return strings.TrimSpace(header[7:])
 }
