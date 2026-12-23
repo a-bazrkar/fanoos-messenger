@@ -36,6 +36,23 @@ func (r *MemberGroup) CreateMany(ctx context.Context, rows []model.MemberGroup) 
 	return dbutil.CreateMany(ctx, r.db, rows)
 }
 
+// ActiveAdminUserIDs lists user ids of active owners and admins in a group, ordered by user id.
+func (r *MemberGroup) ActiveAdminUserIDs(ctx context.Context, conv id.Conversation) ([]id.User, error) {
+	var userIDs []id.User
+	err := r.db.GORM(ctx).Model(&model.Member{}).
+		Joins("JOIN member_groups g ON g.member_id = members.id").
+		Where("members.conversation_id = ? AND g.left_at IS NULL AND g.role IN ?", conv, []constant.MemberRole{
+			constant.MemberRoleOwner,
+			constant.MemberRoleAdmin,
+		}).
+		Order("members.user_id").
+		Pluck("members.user_id", &userIDs).Error
+	if err != nil {
+		return nil, dbutil.ClassifyError(ctx, err)
+	}
+	return userIDs, nil
+}
+
 // Get loads group membership metadata by member id.
 func (r *MemberGroup) Get(ctx context.Context, memberID id.Member) (model.MemberGroup, error) {
 	var memberGroup model.MemberGroup

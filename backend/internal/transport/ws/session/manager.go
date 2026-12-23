@@ -20,6 +20,11 @@ func (m *Manager) Disconnect(user id.User) {
 	m.hub.KickUser(websocket.UserID(user))
 }
 
+// DisconnectDevice closes every open socket for user on device.
+func (m *Manager) DisconnectDevice(user id.User, device id.Device) {
+	m.hub.KickDevice(websocket.UserID(user), websocket.DeviceID(device.Int64()))
+}
+
 // IsOnline reports whether user has at least one open socket on this process.
 func (m *Manager) IsOnline(user id.User) bool {
 	return m.hub.IsOnline(websocket.UserID(user))

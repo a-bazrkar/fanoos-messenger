@@ -176,6 +176,40 @@ func (r *User) UpdateLastSeen(ctx context.Context, id id.User, lastSeenAt timer.
 	return r.GetByID(ctx, id)
 }
 
+// StatusAudienceIDs lists accepted friends and direct-chat peers of a user,
+// ordered by user id, excluding anyone blocked in either direction.
+func (r *User) StatusAudienceIDs(ctx context.Context, userID id.User) ([]id.User, error) {
+	var userIDs []id.User
+	err := r.db.GORM(ctx).Raw(`
+		SELECT audience.id
+		FROM (
+			SELECT CASE WHEN requester_id = ? THEN addressee_id ELSE requester_id END AS id
+			FROM user_friendships
+			WHERE status = ? AND (requester_id = ? OR addressee_id = ?)
+			UNION
+			SELECT CASE WHEN user_a_id = ? THEN user_b_id ELSE user_a_id END AS id
+			FROM conversation_directs
+			WHERE user_a_id = ? OR user_b_id = ?
+		) AS audience
+		WHERE audience.id <> ?
+		  AND audience.id NOT IN (
+			SELECT blocked_id FROM user_blocks WHERE blocker_id = ?
+			UNION
+			SELECT blocker_id FROM user_blocks WHERE blocked_id = ?
+		  )
+		ORDER BY audience.id
+	`,
+		userID, constant.FriendshipStatusAccepted, userID, userID,
+		userID, userID, userID,
+		userID,
+		userID, userID,
+	).Pluck("id", &userIDs).Error
+	if err != nil {
+		return nil, dbutil.ClassifyError(ctx, err)
+	}
+	return userIDs, nil
+}
+
 // SoftDelete soft-deletes a user and returns the reloaded row.
 func (r *User) SoftDelete(ctx context.Context, id id.User, deletedAt, updatedAt timer.Millis) (model.User, error) {
 	if err := r.update(ctx, id, map[string]any{

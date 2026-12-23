@@ -30,6 +30,7 @@ type UserRepository interface {
 	UpdateAvatar(ctx context.Context, id id.User, avatarFileID *id.File, updatedAt timer.Millis) (model.User, error)
 	UpdateStatus(ctx context.Context, id id.User, status constant.UserStatus, updatedAt timer.Millis) (model.User, error)
 	UpdateLastSeen(ctx context.Context, id id.User, lastSeenAt timer.Millis) (model.User, error)
+	StatusAudienceIDs(ctx context.Context, userID id.User) ([]id.User, error)
 	SoftDelete(ctx context.Context, id id.User, deletedAt, updatedAt timer.Millis) (model.User, error)
 	Restore(ctx context.Context, id id.User, updatedAt timer.Millis) (model.User, error)
 }
@@ -158,6 +159,7 @@ type MemberGroupRepository interface {
 	CreateMany(ctx context.Context, rows []model.MemberGroup) ([]model.MemberGroup, error)
 	Get(ctx context.Context, memberID id.Member) (model.MemberGroup, error)
 	ListByMemberIDs(ctx context.Context, memberIDs []id.Member) ([]model.MemberGroup, error)
+	ActiveAdminUserIDs(ctx context.Context, conv id.Conversation) ([]id.User, error)
 	SetRole(ctx context.Context, memberID id.Member, role constant.MemberRole) (model.MemberGroup, error)
 	SetNotification(ctx context.Context, memberID id.Member, level constant.NotificationLevel) (model.MemberGroup, error)
 	SetNotificationsMutedUntil(ctx context.Context, memberID id.Member, until *timer.Millis) (model.MemberGroup, error)

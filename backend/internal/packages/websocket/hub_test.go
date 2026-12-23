@@ -654,10 +654,63 @@ func TestExpiredOutboundForcesClose(t *testing.T) {
 	}
 }
 
+func TestHubSendToDeviceAndKickDevice(t *testing.T) {
+	hub, err := NewHub(DefaultConfig(), logger.Nop(), testKeys())
+	if err != nil {
+		t.Fatal(err)
+	}
+	phoneA := newConn(nil, hub, "a", Identity{UserID: 7, DeviceID: 1, Platform: "ios"}, context.Background(), nil)
+	phoneB := newConn(nil, hub, "b", Identity{UserID: 7, DeviceID: 1, Platform: "ios"}, context.Background(), nil)
+	laptop := newConn(nil, hub, "c", Identity{UserID: 7, DeviceID: 2, Platform: "web"}, context.Background(), nil)
+	other := newConn(nil, hub, "d", Identity{UserID: 8, DeviceID: 1, Platform: "web"}, context.Background(), nil)
+	for _, conn := range []*Conn{phoneA, phoneB, laptop, other} {
+		if err := hub.Add(conn); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if phoneA.DeviceID() != 1 || laptop.DeviceID() != 2 {
+		t.Fatal("device id was not stored on the connection")
+	}
+
+	hub.SendToDevice(7, 0, Event{Type: "session.revoked"})
+	if takePayload(t, phoneA) != nil {
+		t.Fatal("zero device id published")
+	}
+
+	hub.SendToDevice(7, 1, Event{Type: "session.revoked", Data: map[string]int{"device_id": 1}})
+	if takePayload(t, phoneA) == nil || takePayload(t, phoneB) == nil {
+		t.Fatal("device fanout missed a tab")
+	}
+	if takePayload(t, laptop) != nil || takePayload(t, other) != nil {
+		t.Fatal("device fanout leaked to another socket")
+	}
+
+	hub.SendToDevice(7, 1, Event{Type: "session.revoked"})
+	if n := hub.KickDevice(7, 1); n != 2 {
+		t.Fatalf("kick device = %d", n)
+	}
+	if takePayload(t, phoneA) == nil || takePayload(t, phoneB) == nil {
+		t.Fatal("session.revoked was not queued before close")
+	}
+	if !phoneA.isKicked() || !phoneB.isKicked() {
+		t.Fatal("device sockets were not kicked")
+	}
+	if laptop.isKicked() || other.isKicked() {
+		t.Fatal("kick device closed another socket")
+	}
+	if hub.KickDevice(7, 0) != 0 || hub.KickDevice(7, 99) != 0 {
+		t.Fatal("kick of missing device found sockets")
+	}
+}
+
 func TestUserIDConverters(t *testing.T) {
 	id := UserID(42)
 	if id != 42 || id.Int64() != 42 {
 		t.Fatalf("id = %v int64 = %d", id, id.Int64())
+	}
+	device := DeviceID(9)
+	if device != 9 || device.Int64() != 9 {
+		t.Fatalf("device = %v int64 = %d", device, device.Int64())
 	}
 }
 

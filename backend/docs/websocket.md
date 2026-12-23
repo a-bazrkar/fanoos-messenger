@@ -41,6 +41,7 @@ authenticate := func(r *http.Request) (websocket.Identity, error) {
     }
     return websocket.Identity{
         UserID:    websocket.UserIDFromInt64(id),
+        DeviceID:  websocket.DeviceID(deviceID),
         Platform:  r.URL.Query().Get("platform"),
         ExpiresAt: expiresAt, // zero means the socket never expires mid-session
     }, nil
@@ -134,6 +135,15 @@ hub.SendToUsers([]websocket.UserID{senderID, recipientID}, websocket.Event{
 })
 ```
 
+One device (every open tab on that login):
+
+```go
+hub.SendToDevice(userID, deviceID, websocket.Event{
+    Type: "session.revoked",
+    Data: map[string]string{"device_id": deviceHash},
+})
+```
+
 Client sees a push with **no** `id`:
 
 ```json
@@ -148,11 +158,43 @@ Marshal once. Do not wait for a slow socket. Full send buffer â†’ drop metric â†
 
 Server pushes use `{"type","data"}` and no `id`. That key is the client's request correlation.
 
+`you only` means every open socket of that user.
+
 | Name | Who receives it | Payload |
 | --- | --- | --- |
-| `message.created` | conversation members | message |
-| `message.deleted` | conversation members | `{conversation_id, message_id}` |
-| `typing` | other conversation members | `{conversation_id, user_id}` |
+| `message.created` | members | message |
+| `message.updated` | members | message |
+| `message.deleted` | members | `{conversation_id, message_id}` |
+| `message.hidden` | you only | `{conversation_id, message_id}` |
+| `message.pinned` | members, or you only for a personal pin | `{conversation_id, message_id, scope, pinned_by, pinned_at}` |
+| `message.unpinned` | members, or you only for a personal pin | `{conversation_id, message_id, scope}` |
+| `reaction.added` | members | `{conversation_id, message_id, reaction}` |
+| `reaction.removed` | members | `{conversation_id, message_id, user_id, emoji}` |
+| `conversation.created` | members | conversation |
+| `conversation.updated` | members | conversation |
+| `conversation.deleted` | members | `{conversation_id}` |
+| `conversation.read` | members | `{conversation_id, user_id, last_read_message_id}` |
+| `conversation.cleared` | you only | `{conversation_id, cleared_before_message_id}` |
+| `member.joined` | members | member |
+| `member.updated` | members | member |
+| `member.left` | members, plus the leaver | member |
+| `member.settings_updated` | you only | member |
+| `join_request.sent` | group owner and admins | join request |
+| `join_request.resolved` | requester and admins | join request |
+| `invite.created` | group owner and admins | invite |
+| `invite.revoked` | group owner and admins | invite |
+| `invite.deleted` | group owner and admins | `{conversation_id, code}` |
+| `friendship.created` | both users | friendship |
+| `friendship.updated` | both users | friendship |
+| `friendship.deleted` | both users | `{id, requester_id, addressee_id}` |
+| `block.added` | you only | block |
+| `block.removed` | you only | `{blocked_id}` |
+| `user.updated` | friends and direct peers | user |
+| `user.status_changed` | friends and direct peers | `{user_id, status, last_seen_at}` |
+| `session.revoked` | that device, then close it | `{device_id}` |
+| `typing` | members except the sender | `{conversation_id, user_id}` |
+
+`scope` on pin events is `conversation` or `personal`. Skip `user.updated` and `user.status_changed` recipients who have a block in either direction.
 
 `message.created`:
 
@@ -193,6 +235,12 @@ One socket:
 
 ```go
 hub.KickConn(userID, connID) // close reason: "connection closed"
+```
+
+Every socket on one device:
+
+```go
+n := hub.KickDevice(userID, deviceID)
 ```
 
 Every socket for a user:

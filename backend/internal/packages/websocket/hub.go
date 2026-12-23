@@ -147,6 +147,12 @@ func (h *Hub) SendToUsers(userIDs []UserID, ev Event) {
 	h.publish(targets, ev)
 }
 
+// SendToDevice sends ev to every open socket for userID on deviceID.
+// A zero device id sends nothing.
+func (h *Hub) SendToDevice(userID UserID, deviceID DeviceID, ev Event) {
+	h.publish(h.deviceConns(userID, deviceID), ev)
+}
+
 func (h *Hub) publish(targets []*Conn, ev Event) {
 	if len(targets) == 0 {
 		return
@@ -175,6 +181,15 @@ func (h *Hub) KickConn(userID UserID, connID string) bool {
 	}
 	c.kick()
 	return true
+}
+
+// KickDevice closes every connection for userID on deviceID and returns how many it found.
+func (h *Hub) KickDevice(userID UserID, deviceID DeviceID) int {
+	conns := h.deviceConns(userID, deviceID)
+	for _, c := range conns {
+		c.kick()
+	}
+	return len(conns)
 }
 
 // KickUser closes every connection for userID and returns how many it found.
@@ -225,6 +240,19 @@ func (h *Hub) lookup(userID UserID, connID string) *Conn {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	return h.conns[userID][connID]
+}
+
+func (h *Hub) deviceConns(userID UserID, deviceID DeviceID) []*Conn {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	set := h.conns[userID]
+	conns := make([]*Conn, 0, len(set))
+	for _, c := range set {
+		if c.deviceID == deviceID {
+			conns = append(conns, c)
+		}
+	}
+	return conns
 }
 
 // Close stops new connections, tells open sockets the server is shutting down, and waits.

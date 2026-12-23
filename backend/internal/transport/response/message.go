@@ -92,13 +92,18 @@ func (b *Builder) Message(m model.Message) Message {
 	if m.Reactions != nil {
 		out.Reactions = make([]MessageReaction, 0, len(m.Reactions))
 		for _, reaction := range m.Reactions {
-			out.Reactions = append(out.Reactions, MessageReaction{
-				ID:        reaction.ID,
-				UserID:    reaction.UserID,
-				Emoji:     reaction.Emoji,
-				CreatedAt: reaction.CreatedAt,
-			})
+			out.Reactions = append(out.Reactions, b.Reaction(reaction))
 		}
 	}
 	return out
+}
+
+// Reaction builds a client reaction from fields already loaded on r.
+func (b *Builder) Reaction(r model.MessageReaction) MessageReaction {
+	return MessageReaction{
+		ID:        r.ID,
+		UserID:    r.UserID,
+		Emoji:     r.Emoji,
+		CreatedAt: r.CreatedAt,
+	}
 }

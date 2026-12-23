@@ -14,13 +14,19 @@ type UserID int64
 Typed user id on a socket. Cast with `UserID(n)`; use `.Int64()` for logs/SQL.
 
 ```go
+type DeviceID int64
+```
+Typed device id on a socket. Cast with `DeviceID(n)`; use `.Int64()` for logs/SQL. Zero means the authenticator did not set a device.
+
+```go
 type Identity struct {
     UserID    UserID
+    DeviceID  DeviceID
     Platform  string
     ExpiresAt time.Time
 }
 ```
-What your `Authenticator` returns at upgrade. `Platform` is an optional client label you set (e.g. query `?platform=ios`) — max 32 chars `[A-Za-z0-9_-]`; empty is fine. Zero `ExpiresAt` → socket never expires mid-session.
+What your `Authenticator` returns at upgrade. `DeviceID` is the login device from the access token; needed for `SendToDevice` / `KickDevice`. `Platform` is an optional client label you set (e.g. query `?platform=ios`) — max 32 chars `[A-Za-z0-9_-]`; empty is fine. Zero `ExpiresAt` → socket never expires mid-session.
 
 ```go
 type Event struct {
@@ -189,9 +195,19 @@ func (h *Hub) SendToUsers(userIDs []UserID, ev Event)
 **Fan-out push** after something happened (`message.created`, typing, …). Hits every open device for those users on **this** process. Dedupes repeated user ids. Not for answering the requester — return from the handler instead.
 
 ```go
+func (h *Hub) SendToDevice(userID UserID, deviceID DeviceID, ev Event)
+```
+Push to every open socket for that user on that device (tabs included). A zero `deviceID` sends nothing. Use this for `session.revoked` before closing the device.
+
+```go
 func (h *Hub) KickConn(userID UserID, connID string) bool
 ```
-Close **one** device (e.g. logout this session, force re-auth). `connID` from `Conn.ID()` / `UserConnIDs`. `false` if not found. Reason: `connection closed`.
+Close **one socket**. `connID` from `Conn.ID()` / `UserConnIDs`. `false` if not found. Reason: `connection closed`.
+
+```go
+func (h *Hub) KickDevice(userID UserID, deviceID DeviceID) int
+```
+Close every open socket for that user on that device. A zero `deviceID` closes nothing. Returns how many sockets it found.
 
 ```go
 func (h *Hub) KickUser(userID UserID) int
@@ -309,6 +325,11 @@ Stable id for **this** socket (not the user). Use with `KickConn` / logging.
 func (c *Conn) UserID() UserID
 ```
 Authenticated user — your **sender**. Never trust a `sender_id` inside `data`.
+
+```go
+func (c *Conn) DeviceID() DeviceID
+```
+Authenticated device from `Identity.DeviceID` at upgrade. Zero if the authenticator did not set one.
 
 ```go
 func (c *Conn) Platform() string

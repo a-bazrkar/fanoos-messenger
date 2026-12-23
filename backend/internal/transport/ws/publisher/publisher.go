@@ -24,3 +24,11 @@ func (p *Publisher) PublishEvent(to []id.User, e event.Event) {
 	}
 	p.hub.SendToUsers(users, websocket.Event{Type: string(e.Name), Data: e.Data})
 }
+
+// PublishEventToDevice sends e to every open socket for user on device.
+func (p *Publisher) PublishEventToDevice(user id.User, device id.Device, e event.Event) {
+	p.hub.SendToDevice(websocket.UserID(user), websocket.DeviceID(device.Int64()), websocket.Event{
+		Type: string(e.Name),
+		Data: e.Data,
+	})
+}
