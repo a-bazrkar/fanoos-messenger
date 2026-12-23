@@ -518,12 +518,12 @@ func TestSchemaRoundTrip(t *testing.T) {
 		t.Fatalf("active tokens = %d", len(active))
 	}
 	device, err := NewUserDevice(db).Create(ctx, &model.UserDevice{
-		UserID: user.ID, ClientID: "phone-1", CreatedAt: now, LastSeenAt: now,
+		UserID: user.ID, DeviceKey: "phone-1", CreatedAt: now, LastSeenAt: now,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := NewUserDevice(db).GetByClient(ctx, user.ID, "phone-1"); err != nil {
+	if _, err := NewUserDevice(db).GetByDeviceKey(ctx, user.ID, "phone-1"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := NewUserRefreshToken(db).Create(ctx, &model.UserRefreshToken{

@@ -63,13 +63,11 @@ type Auth struct {
 
 // Session is a device session a client sees.
 type Session struct {
-	ID           id.Device    `json:"id"`
-	DeviceName   *string      `json:"device_name"`
-	LastIP       *string      `json:"last_ip"`
-	LastLocation *string      `json:"last_location"`
-	LastSeenAt   timer.Millis `json:"last_seen_at"`
-	CreatedAt    timer.Millis `json:"created_at"`
-	Current      bool         `json:"current"`
+	ID         id.Device    `json:"id"`
+	DeviceName *string      `json:"device_name"`
+	LastSeenAt timer.Millis `json:"last_seen_at"`
+	CreatedAt  timer.Millis `json:"created_at"`
+	Current    bool         `json:"current"`
 }
 
 // SessionList is the authenticated user's active sessions.
@@ -167,12 +165,10 @@ func (b *Builder) Session(s model.UserDevice) Session {
 		name = s.UserAgent
 	}
 	return Session{
-		ID:           s.ID,
-		DeviceName:   name,
-		LastIP:       s.LastIP,
-		LastLocation: s.LastLocation,
-		LastSeenAt:   s.LastSeenAt,
-		CreatedAt:    s.CreatedAt,
+		ID:         s.ID,
+		DeviceName: name,
+		LastSeenAt: s.LastSeenAt,
+		CreatedAt:  s.CreatedAt,
 	}
 }
 

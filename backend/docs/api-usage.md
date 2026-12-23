@@ -10,13 +10,13 @@ One slice runs through every layer: load a user by public id. A second, shorter 
 
 `GET /auth/sessions` returns one row per device that still has an unrevoked, unexpired refresh token, ordered by `last_seen_at` descending.
 
-Each item has `id` (`id.Device`), `device_name`, `last_ip`, `last_location`, `last_seen_at`, `created_at`, and `current`. `device_name` is the stored device name, or the user agent when the name is empty. `last_location` is the `"City, Country"` text saved at register, login, or refresh. The list does not look the IP up again.
+Each item has `id` (`id.Device`), `device_name`, `last_seen_at`, `created_at`, and `current`. `device_name` is the stored device name, or the user agent when the name is empty.
 
 `current` is true when the access token's device claim matches that row. The access token carries the user id in `sub`, the refresh-token id in `jti`, and the device id in `did`, all as hashids.
 
 `POST /auth/logout` revokes the current session. `POST /auth/sessions/:id/logout` takes a device id and refuses the current device.
 
-Register, login, and refresh store `c.ClientIP()` on the device. Location comes from the optional GeoIP database at `GEOIP_DATABASE_PATH`. An empty path stores the IP and leaves location empty. A failed lookup does not fail login.
+Register and login take `device_key`, the client-generated identifier stored on `user_devices`. `GET /auth/sessions` returns the server device row `id`, which is what session revoke uses.
 
 ## 1. Where a call belongs
 

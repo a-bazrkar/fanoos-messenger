@@ -12,7 +12,6 @@ import (
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/domain/input"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
-	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/geoip"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/logger"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/token"
@@ -99,11 +98,10 @@ func authFixture(t *testing.T) (*service.Service, string) {
 		Clock:      timer.New(),
 		Token:      signer,
 		RefreshTTL: time.Hour,
-		Locator:    geoip.Nop(),
 	})
 	registered, err := svc.Register(ctx, input.Register{
 		Username: "ali", Email: "ali@example.com", Password: "password1",
-		DisplayName: "Ali", DeviceID: "phone-1",
+		DisplayName: "Ali", DeviceKey: "phone-1",
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -28,15 +28,13 @@ func (User) TableName() string {
 }
 
 type UserDevice struct {
-	ID           id.Device
-	UserID       id.User
-	ClientID     string
-	Name         *string
-	UserAgent    *string
-	LastIP       *string
-	LastLocation *string
-	CreatedAt    timer.Millis `gorm:"autoCreateTime:false"`
-	LastSeenAt   timer.Millis
+	ID         id.Device
+	UserID     id.User
+	DeviceKey  string
+	Name       *string
+	UserAgent  *string
+	CreatedAt  timer.Millis `gorm:"autoCreateTime:false"`
+	LastSeenAt timer.Millis
 
 	// relations
 	User *User

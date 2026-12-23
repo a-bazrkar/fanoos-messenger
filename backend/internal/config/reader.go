@@ -63,9 +63,6 @@ func Load() (*Config, error) {
 			MinLength: loadInt("HASHID_MIN_LENGTH"),
 			Alphabet:  loadString("HASHID_ALPHABET"),
 		},
-		GeoIP: GeoIPConfig{
-			DatabasePath: loadOptionalString("GEOIP_DATABASE_PATH"),
-		},
 		WebSocket: websocket.Config{
 			WriteWait:        loadDuration("WEBSOCKET_WRITE_WAIT"),
 			PongWait:         loadDuration("WEBSOCKET_PONG_WAIT"),

@@ -25,10 +25,9 @@ type Message struct {
 
 // MessageText is the text payload nested on a client message.
 type MessageText struct {
-	Content             *string       `json:"content"`
-	ReplyToMessageID    *id.Message   `json:"reply_to_message_id"`
-	ForwardedFromUserID *id.User      `json:"forwarded_from_user_id"`
-	EditedAt            *timer.Millis `json:"edited_at"`
+	Content          *string       `json:"content"`
+	ReplyToMessageID *id.Message   `json:"reply_to_message_id"`
+	EditedAt         *timer.Millis `json:"edited_at"`
 }
 
 // MessageSystem is the system payload nested on a client message.
@@ -63,10 +62,9 @@ func (b *Builder) Message(m model.Message) Message {
 	}
 	if m.Text != nil {
 		out.Text = &MessageText{
-			Content:             m.Text.Content,
-			ReplyToMessageID:    m.Text.ReplyToMessageID,
-			ForwardedFromUserID: m.Text.ForwardedFromUserID,
-			EditedAt:            m.Text.EditedAt,
+			Content:          m.Text.Content,
+			ReplyToMessageID: m.Text.ReplyToMessageID,
+			EditedAt:         m.Text.EditedAt,
 		}
 	}
 	if m.System != nil {

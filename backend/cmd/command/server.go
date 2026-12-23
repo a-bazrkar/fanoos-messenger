@@ -10,7 +10,6 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/event"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore"
-	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/geoip"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/hashid"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/logger"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
@@ -62,21 +61,6 @@ func (cmd *Server) main(ctx context.Context, cfg *config.Config) error {
 	if err != nil {
 		cmd.logger.WithLevel(logger.Error).Err(err).Msg("token init failed")
 		return err
-	}
-
-	// TODO: chceck this module deeply later
-	// create locator, default to nop
-	locator := geoip.Nop()
-
-	// if database path is set, create geoip locator
-	if cfg.GeoIP.DatabasePath != "" {
-		reader, err := geoip.New(cfg.GeoIP.DatabasePath)
-		if err != nil {
-			cmd.logger.WithLevel(logger.Error).Err(err).Msg("geoip init failed")
-			return err
-		}
-		defer reader.Close()
-		locator = reader
 	}
 
 	// create validator and register custom rules
@@ -179,7 +163,6 @@ func (cmd *Server) main(ctx context.Context, cfg *config.Config) error {
 		Clock:      clock,
 		Token:      signer,
 		RefreshTTL: cfg.Token.RefreshTTL,
-		Locator:    locator,
 		Pub:        pub,
 		Events:     factory,
 		Sessions:   sessions,

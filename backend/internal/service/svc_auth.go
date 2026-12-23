@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"errors"
-	"net"
 	"strings"
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/domain/input"
@@ -73,7 +72,7 @@ func (s *Service) Register(ctx context.Context, in input.Register) (output.Auth,
 			return err
 		}
 
-		issued, err := s.issueSession(ctx, user, in.DeviceID, in.DeviceName, in.UserAgent, in.IP, now)
+		issued, err := s.issueSession(ctx, user, in.DeviceKey, in.DeviceName, in.UserAgent, now)
 		if err != nil {
 			return err
 		}
@@ -99,7 +98,7 @@ func (s *Service) Login(ctx context.Context, in input.Login) (output.Auth, error
 	now := s.clock.Now()
 	var result output.Auth
 	err = s.transactor.Run(ctx, func(ctx context.Context) error {
-		issued, err := s.issueSession(ctx, user, in.DeviceID, in.DeviceName, in.UserAgent, in.IP, now)
+		issued, err := s.issueSession(ctx, user, in.DeviceKey, in.DeviceName, in.UserAgent, now)
 		if err != nil {
 			return err
 		}
@@ -150,8 +149,7 @@ func (s *Service) Refresh(ctx context.Context, in input.Refresh) (output.Auth, e
 		if err != nil {
 			return err
 		}
-		lastIP, lastLocation := s.locate(in.IP)
-		if err := s.repo.User.Device.Update(ctx, device.ID, device.Name, optionalString(in.UserAgent), lastIP, lastLocation, now); err != nil {
+		if err := s.repo.User.Device.Update(ctx, device.ID, device.Name, optionalString(in.UserAgent), now); err != nil {
 			return err
 		}
 		issued, err := s.issueToken(ctx, user, device, now)
@@ -338,30 +336,25 @@ func (s *Service) liveSession(ctx context.Context, userID id.User, sessionID id.
 	return session, nil
 }
 
-func (s *Service) issueSession(ctx context.Context, user model.User, clientID, deviceName, userAgent, ip string, now timer.Millis) (output.Auth, error) {
+func (s *Service) issueSession(ctx context.Context, user model.User, deviceKey, deviceName, userAgent string, now timer.Millis) (output.Auth, error) {
 	name := optionalString(deviceName)
 	ua := optionalString(userAgent)
-	lastIP, lastLocation := s.locate(ip)
-	device, err := s.repo.User.Device.GetByClient(ctx, user.ID, clientID)
+	device, err := s.repo.User.Device.GetByDeviceKey(ctx, user.ID, deviceKey)
 	if err == nil {
-		if err := s.repo.User.Device.Update(ctx, device.ID, name, ua, lastIP, lastLocation, now); err != nil {
+		if err := s.repo.User.Device.Update(ctx, device.ID, name, ua, now); err != nil {
 			return output.Auth{}, err
 		}
 		device.Name = name
 		device.UserAgent = ua
-		device.LastIP = lastIP
-		device.LastLocation = lastLocation
 		device.LastSeenAt = now
 	} else if errors.Is(err, errcore.New(ctx, errs.DatabaseNotFoundKey)) {
 		device, err = s.repo.User.Device.Create(ctx, &model.UserDevice{
-			UserID:       user.ID,
-			ClientID:     clientID,
-			Name:         name,
-			UserAgent:    ua,
-			LastIP:       lastIP,
-			LastLocation: lastLocation,
-			CreatedAt:    now,
-			LastSeenAt:   now,
+			UserID:     user.ID,
+			DeviceKey:  deviceKey,
+			Name:       name,
+			UserAgent:  ua,
+			CreatedAt:  now,
+			LastSeenAt: now,
 		})
 		if err != nil {
 			return output.Auth{}, err
@@ -419,16 +412,6 @@ func (s *Service) issueToken(ctx context.Context, user model.User, device model.
 		User:         user,
 		SessionID:    stored.ID,
 	}, nil
-}
-
-func (s *Service) locate(ip string) (*string, *string) {
-	lastIP := optionalString(ip)
-	parsed := net.ParseIP(ip)
-	location, ok := s.locator.Locate(parsed)
-	if !ok {
-		return lastIP, nil
-	}
-	return lastIP, optionalString(location)
 }
 
 func optionalString(value string) *string {

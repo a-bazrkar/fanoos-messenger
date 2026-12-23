@@ -31,15 +31,13 @@ CREATE INDEX users_avatar_idx ON users (avatar_file_id) WHERE avatar_file_id IS 
 CREATE TABLE user_devices (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id      INTEGER NOT NULL REFERENCES users(id),
-    client_id    TEXT NOT NULL,
+    device_key    TEXT NOT NULL,
     name          TEXT,
     user_agent    TEXT,
-    last_ip       TEXT,
-    last_location TEXT,
     created_at    INTEGER NOT NULL,
     last_seen_at  INTEGER NOT NULL,
 
-    UNIQUE (user_id, client_id)
+    UNIQUE (user_id, device_key)
 ) STRICT;
 
 
@@ -281,7 +279,6 @@ CREATE TABLE message_texts (
     message_id               INTEGER PRIMARY KEY REFERENCES messages(id),
     content                  TEXT,
     reply_to_message_id      INTEGER REFERENCES messages(id),
-    forwarded_from_user_id   INTEGER REFERENCES users(id),
     edited_at                INTEGER
 
 ) STRICT;

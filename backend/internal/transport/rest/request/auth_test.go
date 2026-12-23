@@ -24,14 +24,14 @@ func TestRegisterValidation(t *testing.T) {
 
 	ok := Register{
 		Username: "ali_1", Email: "ali@example.com", Password: "password1",
-		DisplayName: "Ali", DeviceID: "phone-1",
+		DisplayName: "Ali", DeviceKey: "phone-1",
 	}
 	ok.PrepareForValidation()
 	if err := v.Validate(context.Background(), &ok); err != nil {
 		t.Fatal(err)
 	}
 
-	bad := Register{Username: "a", Email: "nope", Password: "short", DeviceID: ""}
+	bad := Register{Username: "a", Email: "nope", Password: "short", DeviceKey: ""}
 	bad.PrepareForValidation()
 	if err := v.Validate(context.Background(), &bad); err == nil {
 		t.Fatal("expected validation error")

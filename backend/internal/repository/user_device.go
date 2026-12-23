@@ -36,11 +36,11 @@ func (r *UserDevice) GetByID(ctx context.Context, id id.Device) (model.UserDevic
 	return device, nil
 }
 
-// GetByClient loads a device by user and client id.
-func (r *UserDevice) GetByClient(ctx context.Context, userID id.User, clientID string) (model.UserDevice, error) {
+// GetByDeviceKey loads a device by user and device key.
+func (r *UserDevice) GetByDeviceKey(ctx context.Context, userID id.User, deviceKey string) (model.UserDevice, error) {
 	var device model.UserDevice
 	err := r.db.GORM(ctx).
-		Where("user_id = ? AND client_id = ?", userID, clientID).
+		Where("user_id = ? AND device_key = ?", userID, deviceKey).
 		First(&device).Error
 	if err != nil {
 		return model.UserDevice{}, dbutil.ClassifyError(ctx, err)
@@ -48,14 +48,12 @@ func (r *UserDevice) GetByClient(ctx context.Context, userID id.User, clientID s
 	return device, nil
 }
 
-// Update writes name, user agent, last IP, last location, and last seen for a device.
-func (r *UserDevice) Update(ctx context.Context, id id.Device, name, userAgent, lastIP, lastLocation *string, lastSeenAt timer.Millis) error {
+// Update writes name, user agent, and last seen for a device.
+func (r *UserDevice) Update(ctx context.Context, id id.Device, name, userAgent *string, lastSeenAt timer.Millis) error {
 	err := r.db.GORM(ctx).Model(&model.UserDevice{}).Where("id = ?", id).Updates(map[string]any{
-		"name":          name,
-		"user_agent":    userAgent,
-		"last_ip":       lastIP,
-		"last_location": lastLocation,
-		"last_seen_at":  lastSeenAt,
+		"name":         name,
+		"user_agent":   userAgent,
+		"last_seen_at": lastSeenAt,
 	}).Error
 	if err != nil {
 		return dbutil.ClassifyError(ctx, err)

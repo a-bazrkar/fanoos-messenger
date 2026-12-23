@@ -30,16 +30,14 @@ func (Message) TableName() string {
 }
 
 type MessageText struct {
-	MessageID           id.Message `gorm:"primaryKey"`
-	Content             *string
-	ReplyToMessageID    *id.Message
-	ForwardedFromUserID *id.User
-	EditedAt            *timer.Millis
+	MessageID        id.Message `gorm:"primaryKey"`
+	Content          *string
+	ReplyToMessageID *id.Message
+	EditedAt         *timer.Millis
 
 	// relations
-	Message           *Message `gorm:"foreignKey:MessageID"`
-	ReplyToMessage    *Message `gorm:"foreignKey:ReplyToMessageID"`
-	ForwardedFromUser *User    `gorm:"foreignKey:ForwardedFromUserID"`
+	Message        *Message `gorm:"foreignKey:MessageID"`
+	ReplyToMessage *Message `gorm:"foreignKey:ReplyToMessageID"`
 }
 
 func (MessageText) TableName() string {

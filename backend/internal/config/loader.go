@@ -14,13 +14,6 @@ func loadString(envName string) string {
 	return viper.GetString(envName)
 }
 
-func loadOptionalString(envName string) string {
-	if !viper.IsSet(envName) {
-		return ""
-	}
-	return viper.GetString(envName)
-}
-
 func loadInt(envName string) int {
 	validate(envName)
 

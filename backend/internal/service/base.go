@@ -10,7 +10,6 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
-	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/geoip"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/token"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/service/cache"
@@ -38,8 +37,8 @@ type UserRepository interface {
 type UserDeviceRepository interface {
 	Create(ctx context.Context, row *model.UserDevice) (model.UserDevice, error)
 	GetByID(ctx context.Context, id id.Device) (model.UserDevice, error)
-	GetByClient(ctx context.Context, userID id.User, clientID string) (model.UserDevice, error)
-	Update(ctx context.Context, id id.Device, name, userAgent, lastIP, lastLocation *string, lastSeenAt timer.Millis) error
+	GetByDeviceKey(ctx context.Context, userID id.User, deviceKey string) (model.UserDevice, error)
+	Update(ctx context.Context, id id.Device, name, userAgent *string, lastSeenAt timer.Millis) error
 	ListActiveByUser(ctx context.Context, userID id.User, now timer.Millis) ([]model.UserDevice, error)
 }
 
@@ -334,7 +333,6 @@ type Dependencies struct {
 	Clock      *timer.Timer
 	Token      *token.Signer
 	RefreshTTL time.Duration
-	Locator    geoip.Locator
 	Pub        Publisher
 	Events     *event.Factory
 	Sessions   Sessions
@@ -351,7 +349,6 @@ type Service struct {
 	clock      *timer.Timer
 	token      *token.Signer
 	refreshTTL time.Duration
-	locator    geoip.Locator
 	cache      Caches
 	pub        Publisher
 	events     *event.Factory
@@ -365,7 +362,6 @@ func NewService(deps Dependencies) *Service {
 		clock:      deps.Clock,
 		token:      deps.Token,
 		refreshTTL: deps.RefreshTTL,
-		locator:    deps.Locator,
 		cache:      deps.Cache,
 		pub:        deps.Pub,
 		events:     deps.Events,

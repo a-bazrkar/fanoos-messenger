@@ -20,7 +20,7 @@ func (h *Handler) Register(c *gin.Context) {
 		_ = c.Error(err)
 		return
 	}
-	result, err := h.service.Register(c.Request.Context(), req.ToInput(c.Request.UserAgent(), c.ClientIP()))
+	result, err := h.service.Register(c.Request.Context(), req.ToInput(c.Request.UserAgent()))
 	if err != nil {
 		_ = c.Error(err)
 		return
@@ -39,7 +39,7 @@ func (h *Handler) Login(c *gin.Context) {
 		_ = c.Error(err)
 		return
 	}
-	result, err := h.service.Login(c.Request.Context(), req.ToInput(c.Request.UserAgent(), c.ClientIP()))
+	result, err := h.service.Login(c.Request.Context(), req.ToInput(c.Request.UserAgent()))
 	if err != nil {
 		_ = c.Error(err)
 		return
@@ -58,7 +58,7 @@ func (h *Handler) Refresh(c *gin.Context) {
 		_ = c.Error(err)
 		return
 	}
-	result, err := h.service.Refresh(c.Request.Context(), req.ToInput(c.Request.UserAgent(), c.ClientIP()))
+	result, err := h.service.Refresh(c.Request.Context(), req.ToInput(c.Request.UserAgent()))
 	if err != nil {
 		_ = c.Error(err)
 		return

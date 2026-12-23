@@ -13,7 +13,7 @@ type Register struct {
 	Email       string `json:"email" validate:"required,email,max=255"`
 	Password    string `json:"password" validate:"required,password"`
 	DisplayName string `json:"display_name" validate:"required,min=1,max=64"`
-	DeviceID    string `json:"device_id" validate:"required,min=1,max=128"`
+	DeviceKey   string `json:"device_key" validate:"required,min=1,max=128"`
 	DeviceName  string `json:"device_name" validate:"omitempty,max=64"`
 }
 
@@ -21,20 +21,19 @@ func (r *Register) PrepareForValidation() {
 	r.Username = strings.TrimSpace(r.Username)
 	r.Email = strings.ToLower(strings.TrimSpace(r.Email))
 	r.DisplayName = strings.TrimSpace(r.DisplayName)
-	r.DeviceID = strings.TrimSpace(r.DeviceID)
+	r.DeviceKey = strings.TrimSpace(r.DeviceKey)
 	r.DeviceName = strings.TrimSpace(r.DeviceName)
 }
 
-func (r Register) ToInput(userAgent, ip string) input.Register {
+func (r Register) ToInput(userAgent string) input.Register {
 	return input.Register{
 		Username:    r.Username,
 		Email:       r.Email,
 		Password:    r.Password,
 		DisplayName: r.DisplayName,
-		DeviceID:    r.DeviceID,
+		DeviceKey:   r.DeviceKey,
 		DeviceName:  r.DeviceName,
 		UserAgent:   userAgent,
-		IP:          ip,
 	}
 }
 
@@ -42,7 +41,7 @@ func (r Register) ToInput(userAgent, ip string) input.Register {
 type Login struct {
 	Login      string `json:"login" validate:"required,max=255"`
 	Password   string `json:"password" validate:"required,password"`
-	DeviceID   string `json:"device_id" validate:"required,min=1,max=128"`
+	DeviceKey  string `json:"device_key" validate:"required,min=1,max=128"`
 	DeviceName string `json:"device_name" validate:"omitempty,max=64"`
 }
 
@@ -51,18 +50,17 @@ func (r *Login) PrepareForValidation() {
 	if strings.Contains(r.Login, "@") {
 		r.Login = strings.ToLower(r.Login)
 	}
-	r.DeviceID = strings.TrimSpace(r.DeviceID)
+	r.DeviceKey = strings.TrimSpace(r.DeviceKey)
 	r.DeviceName = strings.TrimSpace(r.DeviceName)
 }
 
-func (r Login) ToInput(userAgent, ip string) input.Login {
+func (r Login) ToInput(userAgent string) input.Login {
 	return input.Login{
 		Login:      r.Login,
 		Password:   r.Password,
-		DeviceID:   r.DeviceID,
+		DeviceKey:  r.DeviceKey,
 		DeviceName: r.DeviceName,
 		UserAgent:  userAgent,
-		IP:         ip,
 	}
 }
 
@@ -75,11 +73,10 @@ func (r *Refresh) PrepareForValidation() {
 	r.RefreshToken = strings.TrimSpace(r.RefreshToken)
 }
 
-func (r Refresh) ToInput(userAgent, ip string) input.Refresh {
+func (r Refresh) ToInput(userAgent string) input.Refresh {
 	return input.Refresh{
 		RefreshToken: r.RefreshToken,
 		UserAgent:    userAgent,
-		IP:           ip,
 	}
 }
 

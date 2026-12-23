@@ -199,7 +199,7 @@ Server pushes use `{"type","data"}` and no `id`. That key is the client's reques
 `message.created`:
 
 ```json
-{"type":"message.created","data":{"id":"a1b2c3d4e5","conversation_id":"f6g7h8i9j0","sender_id":"k1l2m3n4o5","kind":"text","created_at":1700000000000,"updated_at":1700000000000,"deleted_at":null,"text":{"content":"hello","reply_to_message_id":null,"forwarded_from_user_id":null,"edited_at":null},"system":null}}
+{"type":"message.created","data":{"id":"a1b2c3d4e5","conversation_id":"f6g7h8i9j0","sender_id":"k1l2m3n4o5","kind":"text","created_at":1700000000000,"updated_at":1700000000000,"deleted_at":null,"text":{"content":"hello","reply_to_message_id":null,"edited_at":null},"system":null}}
 ```
 
 `message.deleted`:

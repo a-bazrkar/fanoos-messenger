@@ -8,27 +8,24 @@ type Register struct {
 	Email       string
 	Password    string
 	DisplayName string
-	DeviceID    string
+	DeviceKey   string
 	DeviceName  string
 	UserAgent   string
-	IP          string
 }
 
 // Login starts a session for an existing account.
 type Login struct {
 	Login      string
 	Password   string
-	DeviceID   string
+	DeviceKey  string
 	DeviceName string
 	UserAgent  string
-	IP         string
 }
 
 // Refresh rotates a refresh token.
 type Refresh struct {
 	RefreshToken string
 	UserAgent    string
-	IP           string
 }
 
 // Logout revokes the current session.
