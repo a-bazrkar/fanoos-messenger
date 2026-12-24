@@ -211,27 +211,6 @@ func (s *Service) RemoveReaction(ctx context.Context, in input.RemoveReaction) e
 		}
 	}
 
-	// Check if conversation type is direct
-	if conversation.Type == constant.ConversationTypeDirect {
-
-		// Get the direct conversation
-		direct, err := s.repo.Conversation.Direct.Get(ctx, conversation.ID)
-		if err != nil {
-			return err
-		}
-
-		// Get the peer of the direct conversation
-		peer := direct.UserAID
-		if peer == in.UserID {
-			peer = direct.UserBID
-		}
-
-		// Check if the user is blocked by the peer
-		if err := s.rejectIfBlocked(ctx, in.UserID, peer); err != nil {
-			return err
-		}
-	}
-
 	// Get the message
 	message, err := s.repo.Message.Get(ctx, in.ConversationID, member.ID, member.ClearedBeforeMessageID, in.MessageID)
 	if err != nil {

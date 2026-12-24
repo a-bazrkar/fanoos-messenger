@@ -227,7 +227,7 @@ func TestSetReactionRejectsDeletedMessageAndOutsider(t *testing.T) {
 	}
 }
 
-func TestDirectBlockRejectsSetAndRemove(t *testing.T) {
+func TestDirectBlockRejectsSetAndAllowsRemove(t *testing.T) {
 	ctx := context.Background()
 	env := openReactionEnv(t)
 	now := timer.Millis(1_700_000_000_000)
@@ -246,8 +246,11 @@ func TestDirectBlockRejectsSetAndRemove(t *testing.T) {
 	}
 	if err := env.svc.RemoveReaction(ctx, input.RemoveReaction{
 		UserID: actor.user.ID, ConversationID: conv.ID, MessageID: msg.ID,
-	}); !errors.Is(err, errcore.New(ctx, errs.BlockAccessDeniedKey)) {
+	}); err != nil {
 		t.Fatalf("remove while blocked = %v", err)
+	}
+	if _, err := repository.NewMessageReaction(env.db).Get(ctx, msg.ID, actor.user.ID); !errors.Is(err, errcore.New(ctx, errs.ReactionNotFoundKey)) {
+		t.Fatalf("reaction still present = %v", err)
 	}
 
 	author2, actor2, conv2, msg2 := env.directPairNamed(t, "lee", "lee@example.com", "kim", "kim@example.com", now)
