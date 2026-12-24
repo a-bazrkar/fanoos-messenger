@@ -10,6 +10,7 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/logger"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/token"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/service/cache"
@@ -252,6 +253,7 @@ type MemberUnreadMentionRepository interface {
 
 type MemberUnreadReactionRepository interface {
 	Create(ctx context.Context, row *model.MemberUnreadReaction) (model.MemberUnreadReaction, error)
+	CreateWhenMissing(ctx context.Context, row *model.MemberUnreadReaction) error
 	Get(ctx context.Context, reactionID id.Reaction) (model.MemberUnreadReaction, error)
 	ListByMember(ctx context.Context, memberID id.Member) ([]model.MemberUnreadReaction, error)
 	ListByMemberAndMessageIDs(ctx context.Context, memberID id.Member, messageIDs []id.Message) ([]model.MemberUnreadReaction, error)
@@ -267,11 +269,11 @@ type MessageSystemRepository interface {
 }
 
 type MessageReactionRepository interface {
-	Create(ctx context.Context, row *model.MessageReaction) (model.MessageReaction, error)
-	Get(ctx context.Context, messageID id.Message, userID id.User, emoji string) (model.MessageReaction, error)
+	Upsert(ctx context.Context, reaction *model.MessageReaction) error
+	Get(ctx context.Context, messageID id.Message, userID id.User) (model.MessageReaction, error)
 	ListByMessage(ctx context.Context, messageID id.Message) ([]model.MessageReaction, error)
 	ListByMessageIDs(ctx context.Context, messageIDs []id.Message) ([]model.MessageReaction, error)
-	Delete(ctx context.Context, messageID id.Message, userID id.User, emoji string) error
+	Delete(ctx context.Context, messageID id.Message, userID id.User) error
 }
 
 type FileRepository interface {
@@ -349,6 +351,7 @@ type Dependencies struct {
 	Events     *event.Factory
 	Sessions   Sessions
 	Cache      Caches
+	Log        logger.Logger
 }
 
 type Caches struct {
@@ -365,6 +368,7 @@ type Service struct {
 	pub        Publisher
 	events     *event.Factory
 	sessions   Sessions
+	log        logger.Logger
 }
 
 func NewService(deps Dependencies) *Service {
@@ -378,5 +382,6 @@ func NewService(deps Dependencies) *Service {
 		pub:        deps.Pub,
 		events:     deps.Events,
 		sessions:   deps.Sessions,
+		log:        deps.Log,
 	}
 }

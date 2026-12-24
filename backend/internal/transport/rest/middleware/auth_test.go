@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/domain/input"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/logger"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
@@ -19,6 +20,20 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/service"
 	"github.com/gin-gonic/gin"
 )
+
+type stubSessions struct{}
+
+func (stubSessions) Disconnect(id.User)                  {}
+func (stubSessions) DisconnectDevice(id.User, id.Device) {}
+func (stubSessions) IsOnline(id.User) bool               { return false }
+func (stubSessions) ConnCount(id.User) int               { return 0 }
+func (stubSessions) CheckOnlineStatus(users []id.User) map[id.User]bool {
+	out := make(map[id.User]bool, len(users))
+	for _, user := range users {
+		out[user] = false
+	}
+	return out
+}
 
 func TestAuthRejectsMissingAndRevokedTokens(t *testing.T) {
 	svc, access := authFixture(t)
@@ -100,6 +115,7 @@ func authFixture(t *testing.T) (*service.Service, string) {
 		Clock:      timer.New(),
 		Token:      signer,
 		RefreshTTL: time.Hour,
+		Sessions:   stubSessions{},
 	})
 	registered, err := svc.Register(ctx, input.Register{
 		Username: "ali", Email: "ali@example.com", Password: "password1",

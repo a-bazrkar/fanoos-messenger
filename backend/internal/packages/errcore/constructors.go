@@ -1,6 +1,15 @@
 package errcore
 
-import "context"
+import (
+	"context"
+	"errors"
+)
+
+// IsKey reports whether err is an application error with the given key.
+func IsKey(err error, key Key) bool {
+    var app *Error
+    return errors.As(err, &app) && app.Key == key
+}
 
 // New returns an application error for a registered code.
 // Unknown codes still produce an error. The classifier hides them from clients.

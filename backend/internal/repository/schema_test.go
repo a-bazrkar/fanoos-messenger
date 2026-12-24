@@ -361,10 +361,24 @@ func TestSchemaRoundTrip(t *testing.T) {
 	if err != nil || len(systemAttachments) != 1 || systemAttachments[0].FileID != file.ID {
 		t.Fatalf("system attachments = %+v, %v", systemAttachments, err)
 	}
-	reaction, err := NewMessageReaction(db).Create(ctx, &model.MessageReaction{MessageID: msg.ID, UserID: user.ID, Emoji: "👍", CreatedAt: now})
-	if err != nil || reaction.ID == 0 {
+	reactions := NewMessageReaction(db)
+	reaction := &model.MessageReaction{MessageID: msg.ID, UserID: user.ID, Emoji: "👍", CreatedAt: now}
+	if err := reactions.Upsert(ctx, reaction); err != nil || reaction.ID == 0 {
 		t.Fatalf("reaction = %+v, %v", reaction, err)
 	}
+	firstID := reaction.ID
+	if err := reactions.Upsert(ctx, &model.MessageReaction{MessageID: msg.ID, UserID: user.ID, Emoji: "❤️", CreatedAt: now + 1}); err != nil {
+		t.Fatalf("upsert emoji = %v", err)
+	}
+	gotReaction, err := reactions.Get(ctx, msg.ID, user.ID)
+	if err != nil || gotReaction.ID != firstID || gotReaction.Emoji != "❤️" || gotReaction.CreatedAt != now+1 {
+		t.Fatalf("get reaction = %+v, %v", gotReaction, err)
+	}
+	reaction = &gotReaction
+	if err := reactions.Upsert(ctx, reaction); err != nil || reaction.ID != firstID {
+		t.Fatalf("upsert same pair = %+v, %v", reaction, err)
+	}
+	reaction = &gotReaction
 	if _, err := NewConversationGroupInvite(db).Create(ctx, &model.ConversationGroupInvite{
 		Code: "abc", ConversationGroupID: group.ID, CreatedBy: user.ID, UseCount: 0, CreatedAt: now,
 	}); err != nil {
@@ -412,6 +426,16 @@ func TestSchemaRoundTrip(t *testing.T) {
 	listedUnreadReactions, err := unreadReactions.ListByMember(ctx, member.ID)
 	if err != nil || len(listedUnreadReactions) != 1 || listedUnreadReactions[0].ReactionID != reaction.ID {
 		t.Fatalf("list unread reactions = %+v, %v", listedUnreadReactions, err)
+	}
+	if err := unreadReactions.CreateWhenMissing(ctx, &model.MemberUnreadReaction{
+		ReactionID: reaction.ID, MemberID: member.ID, MessageID: msg.ID,
+	}); err != nil {
+		t.Fatalf("create missing unread reaction = %v", err)
+	}
+	if err := unreadReactions.CreateWhenMissing(ctx, &model.MemberUnreadReaction{
+		ReactionID: reaction.ID, MemberID: member.ID, MessageID: msg.ID,
+	}); err != nil {
+		t.Fatalf("duplicate unread reaction = %v", err)
 	}
 	if err := unreadReactions.Delete(ctx, reaction.ID); err != nil {
 		t.Fatal(err)

@@ -12,6 +12,8 @@ import (
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/domain/input"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/errs"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/event"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore"
@@ -20,7 +22,13 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/token"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/repository"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/transport/response"
 )
+
+type nopPublisher struct{}
+
+func (nopPublisher) PublishEvent([]id.User, event.Event)                  {}
+func (nopPublisher) PublishEventToDevice(id.User, id.Device, event.Event) {}
 
 func TestMain(m *testing.M) {
 	if err := hashid.Init(hashid.Config{
@@ -303,5 +311,9 @@ func openAuthEnv(t *testing.T) authEnv {
 		Clock:      timer.New(),
 		Token:      signer,
 		RefreshTTL: time.Hour,
+		Pub:        nopPublisher{},
+		Events:     event.NewFactory(response.NewBuilder()),
+		Sessions:   stubSessions{counts: map[id.User]int{}},
+		Log:        logger.Nop(),
 	}), db: db}
 }

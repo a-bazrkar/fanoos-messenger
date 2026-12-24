@@ -8,6 +8,7 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/repository/dbutil"
+	"gorm.io/gorm/clause"
 )
 
 // MemberUnreadReaction persists unread reaction rows for a message author.
@@ -23,6 +24,15 @@ func NewMemberUnreadReaction(db *database.DB) *MemberUnreadReaction {
 // Create inserts an unread reaction and returns the stored row.
 func (r *MemberUnreadReaction) Create(ctx context.Context, row *model.MemberUnreadReaction) (model.MemberUnreadReaction, error) {
 	return dbutil.CreateOne(ctx, r.db, row)
+}
+
+// CreateWhenMissing inserts an unread reaction and ignores a primary-key conflict.
+func (r *MemberUnreadReaction) CreateWhenMissing(ctx context.Context, row *model.MemberUnreadReaction) error {
+	err := r.db.GORM(ctx).Omit(clause.Associations).Clauses(clause.OnConflict{DoNothing: true}).Create(row).Error
+	if err != nil {
+		return dbutil.ClassifyError(ctx, err)
+	}
+	return nil
 }
 
 // Get loads an unread reaction by reaction id.

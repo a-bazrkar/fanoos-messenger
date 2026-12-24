@@ -170,6 +170,7 @@ func (cmd *Server) main(ctx context.Context, cfg *config.Config) error {
 		Events:     factory,
 		Sessions:   sessions,
 		Cache:      cache,
+		Log:        cmd.logger,
 	})
 
 	// create HTTP and WebSocket handlers

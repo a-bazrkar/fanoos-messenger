@@ -52,7 +52,6 @@ func TestFactoryNamesAndPayloads(t *testing.T) {
 		WhoCanMessage: constant.WhoCanMessageEveryone, WhoCanFriendRequest: constant.WhoCanFriendRequestEveryone,
 		WhoCanAddToGroups: constant.WhoCanAddToGroupsEveryone, UpdatedAt: now,
 	}
-	reaction := model.MessageReaction{ID: 88, MessageID: 11, UserID: 33, Emoji: "👍", CreatedAt: now}
 	pinnedBy := id.User(33)
 	pinnedAt := now
 	lastRead := id.Message(11)
@@ -69,8 +68,8 @@ func TestFactoryNamesAndPayloads(t *testing.T) {
 		{"hidden", f.MessageHidden(22, 11), constant.EventMessageHidden, []string{"conversation_id", "message_id"}},
 		{"pinned", f.MessagePinned(22, 11, constant.ScopeEveryone, &pinnedBy, &pinnedAt), constant.EventMessagePinned, []string{"conversation_id", "message_id", "scope", "pinned_by", "pinned_at"}},
 		{"unpinned", f.MessageUnpinned(22, 11, constant.ScopeSelf), constant.EventMessageUnpinned, []string{"conversation_id", "message_id", "scope"}},
-		{"reaction added", f.ReactionAdded(22, 11, reaction), constant.EventReactionAdded, []string{"conversation_id", "message_id", "reaction"}},
-		{"reaction removed", f.ReactionRemoved(22, 11, 33, "👍"), constant.EventReactionRemoved, []string{"conversation_id", "message_id", "user_id", "emoji"}},
+		{"reaction added", f.ReactionAdded(22, 11, 33, "👍"), constant.EventReactionAdded, []string{"conversation_id", "message_id", "user_id", "emoji"}},
+		{"reaction removed", f.ReactionRemoved(22, 11, 33), constant.EventReactionRemoved, []string{"conversation_id", "message_id", "user_id"}},
 		{"conversation created", f.ConversationCreated(conv), constant.EventConversationCreated, []string{"id", "type"}},
 		{"conversation updated", f.ConversationUpdated(conv), constant.EventConversationUpdated, []string{"id", "type"}},
 		{"conversation deleted", f.ConversationDeleted(22), constant.EventConversationDeleted, []string{"conversation_id"}},
@@ -125,5 +124,17 @@ func TestFactoryNamesAndPayloads(t *testing.T) {
 	data := unpinned.Data.(response.PinData)
 	if data.PinnedBy != nil || data.PinnedAt != nil {
 		t.Fatalf("unpinned carried pin metadata: %+v", data)
+	}
+
+	removed, err := json.Marshal(f.ReactionRemoved(22, 11, 33).Data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var removedPayload map[string]any
+	if err := json.Unmarshal(removed, &removedPayload); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := removedPayload["emoji"]; ok {
+		t.Fatalf("reaction.removed carried emoji: %s", removed)
 	}
 }

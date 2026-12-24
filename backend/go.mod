@@ -3,6 +3,7 @@ module github.com/a-bazrkar/fanoos-messenger/backend
 go 1.27.4
 
 require (
+	github.com/emoj-info/go-isemoji v0.0.0-20250426213403-265ca6c04506
 	github.com/gabriel-vasile/mimetype v1.4.13
 	github.com/gin-gonic/gin v1.11.0
 	github.com/glebarez/go-sqlite v1.21.2

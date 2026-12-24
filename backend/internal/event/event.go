@@ -55,13 +55,13 @@ func (f *Factory) MessageUnpinned(conv id.Conversation, msg id.Message, scope co
 }
 
 // ReactionAdded builds a reaction.added event.
-func (f *Factory) ReactionAdded(conv id.Conversation, msg id.Message, reaction model.MessageReaction) Event {
-	return Event{Name: constant.EventReactionAdded, Data: f.b.ReactionAdded(conv, msg, reaction)}
+func (f *Factory) ReactionAdded(conv id.Conversation, msg id.Message, user id.User, emoji string) Event {
+	return Event{Name: constant.EventReactionAdded, Data: f.b.ReactionAdded(conv, msg, user, emoji)}
 }
 
 // ReactionRemoved builds a reaction.removed event.
-func (f *Factory) ReactionRemoved(conv id.Conversation, msg id.Message, user id.User, emoji string) Event {
-	return Event{Name: constant.EventReactionRemoved, Data: f.b.ReactionRemoved(conv, msg, user, emoji)}
+func (f *Factory) ReactionRemoved(conv id.Conversation, msg id.Message, user id.User) Event {
+	return Event{Name: constant.EventReactionRemoved, Data: f.b.ReactionRemoved(conv, msg, user)}
 }
 
 // ConversationCreated builds a conversation.created event.

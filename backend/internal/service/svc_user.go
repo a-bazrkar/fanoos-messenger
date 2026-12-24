@@ -7,7 +7,6 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/domain/input"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/domain/output"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/errs"
-	"github.com/a-bazrkar/fanoos-messenger/backend/internal/event"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/constant"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
@@ -80,7 +79,7 @@ func (s *Service) UpdateSettings(ctx context.Context, in input.UpdateSettings) (
 		return model.UserSettings{}, err
 	}
 
-	s.publish([]id.User{in.UserID}, s.eventSettings(updated))
+	s.pub.PublishEvent([]id.User{in.UserID}, s.events.UserSettingsUpdated(updated))
 	if in.PresenceMode != nil && *in.PresenceMode != current.PresenceMode {
 		previous := s.effectiveStatus(in.UserID, current.PresenceMode)
 		next := s.effectiveStatus(in.UserID, updated.PresenceMode)
@@ -257,13 +256,10 @@ func (s *Service) effectiveStatus(userID id.User, chosen constant.PresenceMode) 
 }
 
 func (s *Service) hubOnline(userID id.User) bool {
-	return s.sessions != nil && s.sessions.IsOnline(userID)
+	return s.sessions.IsOnline(userID)
 }
 
 func (s *Service) connCount(userID id.User) int {
-	if s.sessions == nil {
-		return 0
-	}
 	return s.sessions.ConnCount(userID)
 }
 
@@ -324,7 +320,7 @@ func (s *Service) publishPresence(ctx context.Context, userID id.User, status co
 	if err != nil {
 		return err
 	}
-	s.publish(audience, s.eventPresence(userID, status))
+	s.pub.PublishEvent(audience, s.events.UserPresenceChanged(userID, status))
 	return nil
 }
 
@@ -337,34 +333,6 @@ func (s *Service) publishLastSeen(ctx context.Context, userID id.User, lastSeenA
 	if err != nil {
 		return err
 	}
-	s.publish(audience, s.eventLastSeen(userID, lastSeenAt))
+	s.pub.PublishEvent(audience, s.events.UserLastSeenUpdated(userID, lastSeenAt))
 	return nil
-}
-
-func (s *Service) publish(to []id.User, e event.Event) {
-	if s.pub == nil || s.events == nil || len(to) == 0 {
-		return
-	}
-	s.pub.PublishEvent(to, e)
-}
-
-func (s *Service) eventPresence(userID id.User, status constant.PresenceMode) event.Event {
-	if s.events == nil {
-		return event.Event{}
-	}
-	return s.events.UserPresenceChanged(userID, status)
-}
-
-func (s *Service) eventLastSeen(userID id.User, lastSeenAt timer.Millis) event.Event {
-	if s.events == nil {
-		return event.Event{}
-	}
-	return s.events.UserLastSeenUpdated(userID, lastSeenAt)
-}
-
-func (s *Service) eventSettings(settings model.UserSettings) event.Event {
-	if s.events == nil {
-		return event.Event{}
-	}
-	return s.events.UserSettingsUpdated(settings)
 }

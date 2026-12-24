@@ -28,6 +28,20 @@ Register and login take `device_key`, the client-generated identifier stored on 
 
 Registration inserts `user_settings` and `user_presence` in the same transaction as the user. Defaults are presence mode `online`, visibilities `everyone`, contact rules `everyone`, and `last_seen_at` null.
 
+## Message reactions
+
+A user may have at most one reaction on a message. Setting a reaction inserts that row or replaces the stored emoji and keeps the same reaction id. Setting the same emoji again writes nothing and publishes nothing.
+
+Removing a reaction deletes the caller's row for that message. The remove call does not take an emoji. Removing when no row exists succeeds and publishes nothing.
+
+The caller must be an active member of the conversation. The message must exist, be visible to that member, and not be deleted. Emoji must be a single emoji.
+
+When someone else reacts, or changes their reaction, the message author gets a `member_unread_reactions` row for that reaction if it is missing. Reacting to your own message creates no unread row. Removing a reaction deletes its unread row.
+
+`reaction.added` means set. Its payload is `{conversation_id, message_id, user_id, emoji}`. Clients replace that user's previous reaction. `reaction.removed` payload is `{conversation_id, message_id, user_id}`. Both go to conversation members, and only after a change commits.
+
+A message still lists reactions as one item per user: `id`, `user_id`, `emoji`, and `created_at`. Clients can group those items by emoji.
+
 ## 1. Where a call belongs
 
 | Layer | What it does | What it does not do |

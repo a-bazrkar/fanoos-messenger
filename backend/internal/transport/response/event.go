@@ -31,7 +31,8 @@ type PinData struct {
 type ReactionAdded struct {
 	ConversationID id.Conversation `json:"conversation_id"`
 	MessageID      id.Message      `json:"message_id"`
-	Reaction       MessageReaction `json:"reaction"`
+	UserID         id.User         `json:"user_id"`
+	Emoji          string          `json:"emoji"`
 }
 
 // ReactionRemoved is the payload of reaction.removed.
@@ -39,7 +40,6 @@ type ReactionRemoved struct {
 	ConversationID id.Conversation `json:"conversation_id"`
 	MessageID      id.Message      `json:"message_id"`
 	UserID         id.User         `json:"user_id"`
-	Emoji          string          `json:"emoji"`
 }
 
 // ConversationRef is the payload of conversation.deleted.
@@ -124,21 +124,21 @@ func (b *Builder) PinData(conv id.Conversation, msg id.Message, scope string, pi
 }
 
 // ReactionAdded builds the payload of reaction.added.
-func (b *Builder) ReactionAdded(conv id.Conversation, msg id.Message, reaction model.MessageReaction) ReactionAdded {
+func (b *Builder) ReactionAdded(conv id.Conversation, msg id.Message, user id.User, emoji string) ReactionAdded {
 	return ReactionAdded{
-		ConversationID: conv,
-		MessageID:      msg,
-		Reaction:       b.Reaction(reaction),
-	}
-}
-
-// ReactionRemoved builds the payload of reaction.removed.
-func (b *Builder) ReactionRemoved(conv id.Conversation, msg id.Message, user id.User, emoji string) ReactionRemoved {
-	return ReactionRemoved{
 		ConversationID: conv,
 		MessageID:      msg,
 		UserID:         user,
 		Emoji:          emoji,
+	}
+}
+
+// ReactionRemoved builds the payload of reaction.removed.
+func (b *Builder) ReactionRemoved(conv id.Conversation, msg id.Message, user id.User) ReactionRemoved {
+	return ReactionRemoved{
+		ConversationID: conv,
+		MessageID:      msg,
+		UserID:         user,
 	}
 }
 

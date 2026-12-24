@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"errors"
+
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/errs"
@@ -11,6 +12,7 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/repository/dbutil"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // MessageReaction persists message reaction rows.
@@ -23,16 +25,27 @@ func NewMessageReaction(db *database.DB) *MessageReaction {
 	return &MessageReaction{db: db}
 }
 
-// Create inserts a reaction and returns the stored row.
-func (r *MessageReaction) Create(ctx context.Context, row *model.MessageReaction) (model.MessageReaction, error) {
-	return dbutil.CreateOne(ctx, r.db, row)
+// Upsert inserts a reaction or updates emoji and created_at on a unique-pair conflict.
+// GORM writes the stored id onto reaction.
+func (r *MessageReaction) Upsert(ctx context.Context, reaction *model.MessageReaction) error {
+	err := r.db.GORM(ctx).Omit(clause.Associations).Clauses(
+		clause.OnConflict{
+			Columns:   []clause.Column{{Name: "message_id"}, {Name: "user_id"}},
+			DoUpdates: clause.AssignmentColumns([]string{"emoji", "created_at"}),
+		},
+		clause.Returning{Columns: []clause.Column{{Name: "id"}}},
+	).Create(reaction).Error
+	if err != nil {
+		return dbutil.ClassifyError(ctx, err)
+	}
+	return nil
 }
 
-// Get loads a reaction for a message, user, and emoji.
-func (r *MessageReaction) Get(ctx context.Context, messageID id.Message, userID id.User, emoji string) (model.MessageReaction, error) {
+// Get loads the user's reaction on a message.
+func (r *MessageReaction) Get(ctx context.Context, messageID id.Message, userID id.User) (model.MessageReaction, error) {
 	var reaction model.MessageReaction
 	err := r.db.GORM(ctx).
-		Where("message_id = ? AND user_id = ? AND emoji = ?", messageID, userID, emoji).
+		Where("message_id = ? AND user_id = ?", messageID, userID).
 		First(&reaction).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -66,14 +79,13 @@ func (r *MessageReaction) ListByMessageIDs(ctx context.Context, messageIDs []id.
 	return reactions, nil
 }
 
-// Delete hard-deletes a reaction for a message, user, and emoji.
-func (r *MessageReaction) Delete(ctx context.Context, messageID id.Message, userID id.User, emoji string) error {
+// Delete hard-deletes the user's reaction on a message.
+func (r *MessageReaction) Delete(ctx context.Context, messageID id.Message, userID id.User) error {
 	err := r.db.GORM(ctx).
-		Where("message_id = ? AND user_id = ? AND emoji = ?", messageID, userID, emoji).
+		Where("message_id = ? AND user_id = ?", messageID, userID).
 		Delete(&model.MessageReaction{}).Error
 	if err != nil {
 		return dbutil.ClassifyError(ctx, err)
 	}
-
 	return nil
 }

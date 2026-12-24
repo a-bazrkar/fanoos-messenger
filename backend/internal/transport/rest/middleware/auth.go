@@ -15,11 +15,7 @@ import (
 // Auth verifies a Bearer access token and a live session.
 func Auth(svc *service.Service) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		header := strings.TrimSpace(c.GetHeader("Authorization"))
-		raw := ""
-		if len(header) >= 8 && strings.EqualFold(header[:7], "bearer ") {
-			raw = strings.TrimSpace(header[7:])
-		}
+		raw := bearerToken(c.GetHeader("Authorization"))
 		if raw == "" {
 			_ = c.Error(errcore.New(c.Request.Context(), errs.AuthUnauthorizedKey))
 			c.Abort()
@@ -60,3 +56,12 @@ func DeviceID(c *gin.Context) id.Device {
 	deviceID, _ := value.(id.Device)
 	return deviceID
 }
+
+func bearerToken(header string) string {
+	header = strings.TrimSpace(header)
+	if len(header) < 8 || !strings.EqualFold(header[:7], "bearer ") {
+		return ""
+	}
+	return strings.TrimSpace(header[7:])
+}
+

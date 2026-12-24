@@ -140,9 +140,7 @@ func (s *Service) Refresh(ctx context.Context, in input.Refresh) (output.Auth, e
 	}
 	if stored.RevokedAt != nil {
 		_ = s.repo.User.RefreshToken.RevokeAllByUser(ctx, stored.UserID, now)
-		if s.sessions != nil {
-			s.sessions.Disconnect(stored.UserID)
-		}
+		s.sessions.Disconnect(stored.UserID)
 		return output.Auth{}, errcore.New(ctx, errs.AuthInvalidTokenKey)
 	}
 	if stored.ExpiresAt <= now {
@@ -199,9 +197,7 @@ func (s *Service) LogoutAll(ctx context.Context, in input.LogoutAll) error {
 	if err := s.repo.User.RefreshToken.RevokeAllByUser(ctx, in.UserID, now); err != nil {
 		return err
 	}
-	if s.sessions != nil {
-		s.sessions.Disconnect(in.UserID)
-	}
+	s.sessions.Disconnect(in.UserID)
 	return nil
 }
 
@@ -238,9 +234,7 @@ func (s *Service) ChangePassword(ctx context.Context, in input.ChangePassword) e
 		if err := s.repo.User.RefreshToken.RevokeOthersByUser(ctx, in.UserID, in.SessionID, now); err != nil {
 			return err
 		}
-		if s.sessions != nil {
-			s.sessions.Disconnect(in.UserID)
-		}
+		s.sessions.Disconnect(in.UserID)
 		return nil
 	})
 }
@@ -286,9 +280,6 @@ func (s *Service) LogoutOtherSessions(ctx context.Context, in input.LogoutOtherS
 
 // Authenticate verifies an access token and its live session.
 func (s *Service) Authenticate(ctx context.Context, in input.Authenticate) (output.Identity, error) {
-	if s.token == nil {
-		return output.Identity{}, errcore.New(ctx, errs.InternalUnexpectedErrorKey)
-	}
 	access, err := s.token.Parse(in.AccessToken)
 	if err != nil {
 		if errors.Is(err, token.ErrExpired) {
@@ -402,7 +393,7 @@ func (s *Service) issueToken(ctx context.Context, user model.User, device model.
 		return output.Auth{}, errcore.Wrap(ctx, errs.InternalUnexpectedErrorKey, err)
 	}
 	refreshTTL := s.refreshTTL
-	if refreshTTL <= 0 && s.token != nil {
+	if refreshTTL <= 0 {
 		refreshTTL = s.token.RefreshTTL()
 	}
 	expiresAt := now.Add(refreshTTL)

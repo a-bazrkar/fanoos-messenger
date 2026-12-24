@@ -171,8 +171,8 @@ Server pushes use `{"type","data"}` and no `id`. That key is the client's reques
 | `message.hidden` | you only | `{conversation_id, message_id}` |
 | `message.pinned` | members, or you only for a personal pin | `{conversation_id, message_id, scope, pinned_by, pinned_at}` |
 | `message.unpinned` | members, or you only for a personal pin | `{conversation_id, message_id, scope}` |
-| `reaction.added` | members | `{conversation_id, message_id, reaction}` |
-| `reaction.removed` | members | `{conversation_id, message_id, user_id, emoji}` |
+| `reaction.added` | members | `{conversation_id, message_id, user_id, emoji}` |
+| `reaction.removed` | members | `{conversation_id, message_id, user_id}` |
 | `conversation.created` | members | conversation |
 | `conversation.updated` | members | conversation |
 | `conversation.deleted` | members | `{conversation_id}` |
@@ -213,6 +213,18 @@ Connected is live hub state. It is not stored. Chosen `presence_mode` is `online
 
 ```json
 {"type":"message.deleted","data":{"conversation_id":"f6g7h8i9j0","message_id":"a1b2c3d4e5"}}
+```
+
+`reaction.added` means the user set that emoji. Clients replace the user's previous reaction on the message:
+
+```json
+{"type":"reaction.added","data":{"conversation_id":"f6g7h8i9j0","message_id":"a1b2c3d4e5","user_id":"k1l2m3n4o5","emoji":"👍"}}
+```
+
+`reaction.removed`:
+
+```json
+{"type":"reaction.removed","data":{"conversation_id":"f6g7h8i9j0","message_id":"a1b2c3d4e5","user_id":"k1l2m3n4o5"}}
 ```
 
 `typing`:

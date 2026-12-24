@@ -54,6 +54,25 @@ func TestNewUsesRegistry(t *testing.T) {
 	}
 }
 
+func TestIsKey(t *testing.T) {
+	err := New(nil, codeUserNotFound)
+	if !IsKey(err, codeUserNotFound) {
+		t.Fatal("matching key was rejected")
+	}
+	if IsKey(err, codeConversationNotFound) {
+		t.Fatal("different key matched")
+	}
+	if !IsKey(fmt.Errorf("load user: %w", err), codeUserNotFound) {
+		t.Fatal("wrapped application error was not found")
+	}
+	if IsKey(stderrors.New("plain"), codeUserNotFound) {
+		t.Fatal("plain error matched")
+	}
+	if IsKey(nil, codeUserNotFound) {
+		t.Fatal("nil error matched")
+	}
+}
+
 func TestWrapUnwrapAndIs(t *testing.T) {
 	cause := stderrors.New("sql connection")
 	err := Wrap(nil, codeDatabaseQueryFailed, cause)

@@ -342,9 +342,7 @@ CREATE TABLE message_reactions (
 ) STRICT;
 
 CREATE UNIQUE INDEX message_reactions_pair_uq
-    ON message_reactions (message_id, user_id, emoji);
-CREATE INDEX message_reactions_message_idx
-    ON message_reactions (message_id, id);
+    ON message_reactions (message_id, user_id);
 
 
 -- ---------------------------- MEMBER UNREAD MENTIONS ----------------------

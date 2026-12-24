@@ -4,6 +4,8 @@ import (
 	"regexp"
 	"unicode/utf8"
 
+	isemoji "github.com/emoj-info/go-isemoji"
+
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/constant"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/validation"
 )
@@ -19,6 +21,7 @@ func getRules() map[string]validation.ValidateFunc {
 		"who_can_message":        isWhoCanMessage,
 		"who_can_friend_request": isWhoCanFriendRequest,
 		"who_can_add_to_groups":  isWhoCanAddToGroups,
+		"emoji":                  isEmoji,
 	}
 }
 
@@ -76,6 +79,10 @@ func isWhoCanAddToGroups(vl validation.FieldLevel) bool {
 	}
 }
 
+func isEmoji(vl validation.FieldLevel) bool {
+	return isemoji.IsEmoji(vl.Field().String())
+}
+
 // RegisterRules installs application-specific validation tags on v.
 func RegisterRules(v *validation.Validator) error {
 	messages := map[string]string{
@@ -86,6 +93,7 @@ func RegisterRules(v *validation.Validator) error {
 		"who_can_message":        "must be everyone or friends",
 		"who_can_friend_request": "must be everyone or nobody",
 		"who_can_add_to_groups":  "must be everyone, friends, or nobody",
+		"emoji":                  "must be a single valid emoji",
 	}
 	for tag, fn := range getRules() {
 		builder := v.RegisterRule(tag, fn)
