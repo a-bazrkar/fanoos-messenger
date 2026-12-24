@@ -178,7 +178,7 @@ func (s *Service) SetReaction(ctx context.Context, in input.SetReaction) (model.
 }
 
 // ================================
-// 			RemoveReaction
+// 		  RemoveReaction
 // ================================
 
 // RemoveReaction removes the caller's reaction from a message.
@@ -283,3 +283,7 @@ func (s *Service) RemoveReaction(ctx context.Context, in input.RemoveReaction) e
 
 	return nil
 }
+
+// ================================
+// 		  Helper Functions
+// ================================
