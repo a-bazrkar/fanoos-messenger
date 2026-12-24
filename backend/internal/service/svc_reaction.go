@@ -6,6 +6,7 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/domain/input"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/errs"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/constant"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/logger"
@@ -18,31 +19,10 @@ import (
 // SetReaction sets the caller's reaction on a message.
 func (s *Service) SetReaction(ctx context.Context, in input.SetReaction) (model.MessageReaction, error) {
 
-	// Get the member based on the conversation the user is trying to react
-	member, err := s.repo.Member.Get(ctx, in.ConversationID, in.UserID)
+	// check permissions and accessibility
+	conversation, message, err := s.checkMessageAccessibility(ctx, in.ConversationID, in.UserID, in.MessageID)
 	if err != nil {
 		return model.MessageReaction{}, err
-	}
-
-	// Get the conversation
-	conversation, err := s.repo.Conversation.GetByID(ctx, in.ConversationID)
-	if err != nil {
-		return model.MessageReaction{}, err
-	}
-
-	// Check if conversation type is group
-	if conversation.Type == constant.ConversationTypeGroup {
-
-		// Get the member from that groupMember
-		groupMember, err := s.repo.Member.Group.Get(ctx, member.ID)
-		if err != nil {
-			return model.MessageReaction{}, err
-		}
-
-		// Check if member is still in the group
-		if groupMember.LeftAt != nil {
-			return model.MessageReaction{}, errcore.New(ctx, errs.MemberNotFoundKey)
-		}
 	}
 
 	// Check if conversation type is direct
@@ -61,20 +41,9 @@ func (s *Service) SetReaction(ctx context.Context, in input.SetReaction) (model.
 		}
 
 		// Check if the user is blocked by the peer
-		if err := s.rejectIfBlocked(ctx, in.UserID, peer); err != nil {
+		if err := s.rejectWhenBlocked(ctx, in.UserID, peer); err != nil {
 			return model.MessageReaction{}, err
 		}
-	}
-
-	// Get the message that the user is trying to react to
-	message, err := s.repo.Message.Get(ctx, in.ConversationID, member.ID, member.ClearedBeforeMessageID, in.MessageID)
-	if err != nil {
-		return model.MessageReaction{}, err
-	}
-
-	// Check if message is deleted
-	if message.DeletedAt != nil {
-		return model.MessageReaction{}, errcore.New(ctx, errs.MessageNotFoundKey)
 	}
 
 	// Get the existing reaction
@@ -91,42 +60,9 @@ func (s *Service) SetReaction(ctx context.Context, in input.SetReaction) (model.
 		return model.MessageReaction{}, err
 	}
 
-	// Check if the user is the author of the message
-	fromOtherUser := message.SenderID != in.UserID
-
-	// A flag to indicate if the author of the message should be notified
-	notifyAuthor := false
-
-	var messageAuthor model.Member
-	if fromOtherUser {
-
-		// Get the author of the message
-		messageAuthor, err = s.repo.Member.Get(ctx, message.ConversationID, message.SenderID)
-		if err != nil {
-			return model.MessageReaction{}, err
-		}
-
-		notifyAuthor = true
-
-		// Skip unread when the author cleared history at or past this message
-		if messageAuthor.ClearedBeforeMessageID != nil && *messageAuthor.ClearedBeforeMessageID >= message.ID {
-			notifyAuthor = false
-		}
-
-		// Skip unread when the author left the group
-		if notifyAuthor && conversation.Type == constant.ConversationTypeGroup {
-
-			// Get message author group infomation
-			groupMessageAuthor, err := s.repo.Member.Group.Get(ctx, messageAuthor.ID)
-			if err != nil {
-				return model.MessageReaction{}, err
-			}
-
-			// Check if message author left the group
-			if groupMessageAuthor.LeftAt != nil {
-				notifyAuthor = false
-			}
-		}
+	author, notify, err := s.resolveAuthorNotifiability(ctx, conversation, message, in.UserID)
+	if err != nil {
+		return model.MessageReaction{}, err
 	}
 
 	// Create the reaction
@@ -147,14 +83,14 @@ func (s *Service) SetReaction(ctx context.Context, in input.SetReaction) (model.
 
 		// if the reaction is set by message author, no need to create unread reaction row
 		// skip unread when the author left the group or cleared history at or past the message
-		if !notifyAuthor {
+		if !notify {
 			return nil
 		}
 
 		// create unread reaction row if it doesn't exist
 		return s.repo.Member.UnreadReaction.CreateWhenMissing(ctx, &model.MemberUnreadReaction{
 			ReactionID: reaction.ID,
-			MemberID:   messageAuthor.ID,
+			MemberID:   author.ID,
 			MessageID:  message.ID,
 		})
 	})
@@ -184,42 +120,10 @@ func (s *Service) SetReaction(ctx context.Context, in input.SetReaction) (model.
 // RemoveReaction removes the caller's reaction from a message.
 func (s *Service) RemoveReaction(ctx context.Context, in input.RemoveReaction) error {
 
-	// Get the member
-	member, err := s.repo.Member.Get(ctx, in.ConversationID, in.UserID)
+	// check permissions and accessibility
+	_, _, err := s.checkMessageAccessibility(ctx, in.ConversationID, in.UserID, in.MessageID)
 	if err != nil {
 		return err
-	}
-
-	// Get the conversation
-	conversation, err := s.repo.Conversation.GetByID(ctx, in.ConversationID)
-	if err != nil {
-		return err
-	}
-
-	// Check if conversation type is group
-	if conversation.Type == constant.ConversationTypeGroup {
-
-		// Get the group member
-		groupMember, err := s.repo.Member.Group.Get(ctx, member.ID)
-		if err != nil {
-			return err
-		}
-
-		// Check if member left the group
-		if groupMember.LeftAt != nil {
-			return errcore.New(ctx, errs.MemberNotFoundKey)
-		}
-	}
-
-	// Get the message
-	message, err := s.repo.Message.Get(ctx, in.ConversationID, member.ID, member.ClearedBeforeMessageID, in.MessageID)
-	if err != nil {
-		return err
-	}
-
-	// Check if message is deleted
-	if message.DeletedAt != nil {
-		return errcore.New(ctx, errs.MessageNotFoundKey)
 	}
 
 	// Get the existing reaction
@@ -266,3 +170,88 @@ func (s *Service) RemoveReaction(ctx context.Context, in input.RemoveReaction) e
 // ================================
 // 		  Helper Functions
 // ================================
+
+// checkMessageAccessibility returns the message only if the user is still
+// allowed to see it, along with its conversation.
+func (s *Service) checkMessageAccessibility(ctx context.Context, conversationID id.Conversation, userID id.User, messageID id.Message,
+) (model.Conversation, model.Message, error) {
+
+	// Get the member
+	member, err := s.repo.Member.Get(ctx, conversationID, userID)
+	if err != nil {
+		return model.Conversation{}, model.Message{}, err
+	}
+
+	// Get the conversation
+	conversation, err := s.repo.Conversation.GetByID(ctx, conversationID)
+	if err != nil {
+		return model.Conversation{}, model.Message{}, err
+	}
+
+	// Check if conversation type is group
+	if conversation.Type == constant.ConversationTypeGroup {
+
+		// Get the group member
+		groupMember, err := s.repo.Member.Group.Get(ctx, member.ID)
+		if err != nil {
+			return model.Conversation{}, model.Message{}, err
+		}
+
+		// Check if member left the group
+		if groupMember.LeftAt != nil {
+			return model.Conversation{}, model.Message{}, errcore.New(ctx, errs.MemberNotFoundKey)
+		}
+	}
+
+	// Get the message, respecting cleared history
+	message, err := s.repo.Message.Get(ctx, conversationID, member.ID, member.ClearedBeforeMessageID, messageID)
+	if err != nil {
+		return model.Conversation{}, model.Message{}, err
+	}
+
+	// Check if message is deleted
+	if message.DeletedAt != nil {
+		return model.Conversation{}, model.Message{}, errcore.New(ctx, errs.MessageNotFoundKey)
+	}
+
+	return conversation, message, nil
+}
+
+// resolveAuthorNotifiability returns the message author's member row and true when a reaction
+// on this message should create an unread entry for them.
+func (s *Service) resolveAuthorNotifiability(ctx context.Context, conversation model.Conversation, message model.Message, actorID id.User,
+) (model.Member, bool, error) {
+
+	// Check if the user is the author of the message
+	if message.SenderID == actorID {
+		return model.Member{}, false, nil // reacting to your own message
+	}
+
+	// Get the author of the message
+	author, err := s.repo.Member.Get(ctx, message.ConversationID, message.SenderID)
+	if err != nil {
+		return model.Member{}, false, err
+	}
+
+	// the author cleared history at or past this message
+	if author.ClearedBeforeMessageID != nil && *author.ClearedBeforeMessageID >= message.ID {
+		return model.Member{}, false, nil
+	}
+
+	// the author left the group
+	if conversation.Type == constant.ConversationTypeGroup {
+
+		// Get the author group information
+		groupMember, err := s.repo.Member.Group.Get(ctx, author.ID)
+		if err != nil {
+			return model.Member{}, false, err
+		}
+
+		// Check if the author left the group
+		if groupMember.LeftAt != nil {
+			return model.Member{}, false, nil
+		}
+	}
+
+	return author, true, nil
+}

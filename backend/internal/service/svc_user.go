@@ -169,7 +169,7 @@ func (s *Service) HandleDisconnect(ctx context.Context, userID id.User) error {
 // CheckCanSendFriendRequest enforces blocks and who_can_friend_request for a new request.
 // Existing friends and already-pending requests are left to the caller.
 func (s *Service) CheckCanSendFriendRequest(ctx context.Context, sender, target id.User) error {
-	if err := s.rejectIfBlocked(ctx, sender, target); err != nil {
+	if err := s.rejectWhenBlocked(ctx, sender, target); err != nil {
 		return err
 	}
 	pair, err := s.repo.User.Friendship.GetPair(ctx, sender, target)
@@ -192,7 +192,7 @@ func (s *Service) CheckCanSendFriendRequest(ctx context.Context, sender, target 
 
 // CheckCanCreateDirect enforces blocks and who_can_message when creating a direct chat.
 func (s *Service) CheckCanCreateDirect(ctx context.Context, sender, target id.User) error {
-	if err := s.rejectIfBlocked(ctx, sender, target); err != nil {
+	if err := s.rejectWhenBlocked(ctx, sender, target); err != nil {
 		return err
 	}
 	settings, err := s.repo.User.Settings.Get(ctx, target)
@@ -214,7 +214,7 @@ func (s *Service) CheckCanCreateDirect(ctx context.Context, sender, target id.Us
 
 // CheckCanAddToGroup enforces blocks and who_can_add_to_groups for an admin add.
 func (s *Service) CheckCanAddToGroup(ctx context.Context, actor, target id.User) error {
-	if err := s.rejectIfBlocked(ctx, actor, target); err != nil {
+	if err := s.rejectWhenBlocked(ctx, actor, target); err != nil {
 		return err
 	}
 	settings, err := s.repo.User.Settings.Get(ctx, target)
@@ -300,7 +300,7 @@ func (s *Service) blockedEitherWay(ctx context.Context, userID, otherID id.User)
 	return len(rows) > 0, nil
 }
 
-func (s *Service) rejectIfBlocked(ctx context.Context, userID, otherID id.User) error {
+func (s *Service) rejectWhenBlocked(ctx context.Context, userID, otherID id.User) error {
 	blocked, err := s.blockedEitherWay(ctx, userID, otherID)
 	if err != nil {
 		return err
@@ -320,6 +320,7 @@ func (s *Service) publishPresence(ctx context.Context, userID id.User, status co
 	if err != nil {
 		return err
 	}
+
 	s.pub.PublishEvent(audience, s.events.UserPresenceChanged(userID, status))
 	return nil
 }
