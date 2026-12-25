@@ -40,7 +40,7 @@ func (s *Service) Messages(ctx context.Context, actor id.User, in input.ListMess
 	if err != nil {
 		return domain.Page[model.Message]{}, err
 	}
-	return s.repo.Message.List(ctx, in.ConversationID, member.ID, member.ClearedBeforeMessageID, in.Limit, in.Before, in.After)
+	return s.repo.Message.ListWithDeleted(ctx, in.ConversationID, member.ID, member.ClearedBeforeMessageID, in.Limit, in.Before, in.After)
 }
 
 // MessagesAround returns a newest-first window around one visible message.
@@ -49,15 +49,15 @@ func (s *Service) MessagesAround(ctx context.Context, actor id.User, in input.Me
 	if err != nil {
 		return domain.MessageWindow{}, err
 	}
-	anchor, err := s.repo.Message.Get(ctx, in.ConversationID, member.ID, member.ClearedBeforeMessageID, in.Anchor)
+	anchor, err := s.repo.Message.GetWithDeleted(ctx, in.ConversationID, member.ID, member.ClearedBeforeMessageID, in.Anchor)
 	if err != nil {
 		return domain.MessageWindow{}, err
 	}
-	newer, err := s.repo.Message.List(ctx, in.ConversationID, member.ID, member.ClearedBeforeMessageID, in.Limit, nil, &in.Anchor)
+	newer, err := s.repo.Message.ListWithDeleted(ctx, in.ConversationID, member.ID, member.ClearedBeforeMessageID, in.Limit, nil, &in.Anchor)
 	if err != nil {
 		return domain.MessageWindow{}, err
 	}
-	older, err := s.repo.Message.List(ctx, in.ConversationID, member.ID, member.ClearedBeforeMessageID, in.Limit, &in.Anchor, nil)
+	older, err := s.repo.Message.ListWithDeleted(ctx, in.ConversationID, member.ID, member.ClearedBeforeMessageID, in.Limit, &in.Anchor, nil)
 	if err != nil {
 		return domain.MessageWindow{}, err
 	}

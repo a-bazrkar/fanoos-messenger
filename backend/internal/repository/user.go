@@ -30,8 +30,22 @@ func (r *User) Create(ctx context.Context, row *model.User) (model.User, error) 
 	return dbutil.CreateOne(ctx, r.db, row)
 }
 
-// GetByID loads a user by primary key.
+// GetByID loads an active user by primary key.
 func (r *User) GetByID(ctx context.Context, id id.User) (model.User, error) {
+	var user model.User
+	err := r.db.GORM(ctx).Where("id = ? AND deleted_at IS NULL", id).First(&user).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return model.User{}, errcore.New(ctx, errs.UserNotFoundKey)
+		}
+		return model.User{}, dbutil.ClassifyError(ctx, err)
+	}
+
+	return user, nil
+}
+
+// GetByIDWithDeleted loads a user by primary key, including a soft-deleted row.
+func (r *User) GetByIDWithDeleted(ctx context.Context, id id.User) (model.User, error) {
 	var user model.User
 	err := r.db.GORM(ctx).Where("id = ?", id).First(&user).Error
 	if err != nil {
@@ -72,8 +86,19 @@ func (r *User) GetByEmail(ctx context.Context, email string) (model.User, error)
 	return user, nil
 }
 
-// GetByIDs loads users for the given ids, ordered by id.
+// GetByIDs loads active users for the given ids, ordered by id.
 func (r *User) GetByIDs(ctx context.Context, userIDs []id.User) ([]model.User, error) {
+	var users []model.User
+	err := r.db.GORM(ctx).Where("id IN ? AND deleted_at IS NULL", userIDs).Order("id").Find(&users).Error
+	if err != nil {
+		return nil, dbutil.ClassifyError(ctx, err)
+	}
+
+	return users, nil
+}
+
+// GetByIDsWithDeleted loads users for the given ids, including soft-deleted rows, ordered by id.
+func (r *User) GetByIDsWithDeleted(ctx context.Context, userIDs []id.User) ([]model.User, error) {
 	var users []model.User
 	err := r.db.GORM(ctx).Where("id IN ?", userIDs).Order("id").Find(&users).Error
 	if err != nil {
@@ -218,15 +243,18 @@ func (r *User) PresenceAudienceIDs(ctx context.Context, userID id.User, visibili
 	return userIDs, nil
 }
 
-// SoftDelete soft-deletes a user and returns the reloaded row.
-func (r *User) SoftDelete(ctx context.Context, id id.User, deletedAt, updatedAt timer.Millis) (model.User, error) {
-	if err := r.update(ctx, id, map[string]any{
-		"deleted_at": deletedAt,
-		"updated_at": updatedAt,
-	}); err != nil {
-		return model.User{}, err
+// SoftDelete marks a user deleted. It returns the not-found error when no live row matched.
+func (r *User) SoftDelete(ctx context.Context, userID id.User, at timer.Millis) error {
+	res := r.db.GORM(ctx).Model(&model.User{}).
+		Where("id = ? AND deleted_at IS NULL", userID).
+		Updates(map[string]any{"deleted_at": at, "updated_at": at})
+	if res.Error != nil {
+		return dbutil.ClassifyError(ctx, res.Error)
 	}
-	return r.GetByID(ctx, id)
+	if res.RowsAffected == 0 {
+		return errcore.New(ctx, errs.UserNotFoundKey)
+	}
+	return nil
 }
 
 // Restore clears soft-delete on a user and returns the reloaded row.

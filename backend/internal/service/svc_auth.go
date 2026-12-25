@@ -147,7 +147,7 @@ func (s *Service) Refresh(ctx context.Context, in input.Refresh) (output.Auth, e
 		return output.Auth{}, errcore.New(ctx, errs.AuthInvalidTokenKey)
 	}
 
-	user, err := s.repo.User.GetByID(ctx, stored.UserID)
+	user, err := s.repo.User.GetByIDWithDeleted(ctx, stored.UserID)
 	if err != nil {
 		return output.Auth{}, err
 	}

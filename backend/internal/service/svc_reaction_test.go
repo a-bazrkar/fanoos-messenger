@@ -210,7 +210,7 @@ func TestSetReactionRejectsDeletedMessageAndOutsider(t *testing.T) {
 	_, actor, conv, msg := env.directPair(t, now)
 	outsider := env.user(t, "pat", "pat@example.com", now)
 
-	if _, err := repository.NewMessage(env.db).SoftDelete(ctx, msg.ID, now, now); err != nil {
+	if err := repository.NewMessage(env.db).SoftDelete(ctx, msg.ID, now); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := env.svc.SetReaction(ctx, input.SetReaction{

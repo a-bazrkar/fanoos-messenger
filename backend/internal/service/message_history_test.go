@@ -87,6 +87,43 @@ func TestMessagesAroundWindow(t *testing.T) {
 	}
 }
 
+func TestMessagesKeepSoftDeletedTombstones(t *testing.T) {
+	ctx := context.Background()
+	env := openHistoryEnv(t)
+	now := timer.Millis(1_700_000_000_000)
+
+	ali := env.user(t, "ali", "ali@example.com", now)
+	conv := env.conversation(t, ali.ID, now)
+	env.member(t, conv.ID, ali.ID, now)
+
+	live := env.message(t, conv.ID, ali.ID, now)
+	gone := env.message(t, conv.ID, ali.ID, now+1)
+	if err := repository.NewMessage(env.db).SoftDelete(ctx, gone.ID, now+2); err != nil {
+		t.Fatal(err)
+	}
+
+	page, err := env.svc.Messages(ctx, ali.ID, input.ListMessages{ConversationID: conv.ID, Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Items) != 2 || page.Items[0].ID != gone.ID || page.Items[1].ID != live.ID {
+		t.Fatalf("history = %+v", page.Items)
+	}
+	if page.Items[0].DeletedAt == nil {
+		t.Fatal("deleted message missing tombstone")
+	}
+
+	window, err := env.svc.MessagesAround(ctx, ali.ID, input.MessagesAround{
+		ConversationID: conv.ID, Anchor: gone.ID, Limit: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(window.Items) != 2 || window.Items[0].ID != gone.ID || window.Items[0].DeletedAt == nil {
+		t.Fatalf("around tombstone = %+v", window.Items)
+	}
+}
+
 type historyEnv struct {
 	db  *database.DB
 	svc *Service

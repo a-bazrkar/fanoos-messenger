@@ -19,9 +19,11 @@ import (
 type UserRepository interface {
 	Create(ctx context.Context, row *model.User) (model.User, error)
 	GetByID(ctx context.Context, id id.User) (model.User, error)
+	GetByIDWithDeleted(ctx context.Context, id id.User) (model.User, error)
 	GetByUsername(ctx context.Context, username string) (model.User, error)
 	GetByEmail(ctx context.Context, email string) (model.User, error)
 	GetByIDs(ctx context.Context, userIDs []id.User) ([]model.User, error)
+	GetByIDsWithDeleted(ctx context.Context, userIDs []id.User) ([]model.User, error)
 	Search(ctx context.Context, query string, limit int) ([]model.User, error)
 	UpdateUsername(ctx context.Context, id id.User, username string, updatedAt timer.Millis) (model.User, error)
 	UpdateEmail(ctx context.Context, id id.User, email string, updatedAt timer.Millis) (model.User, error)
@@ -29,7 +31,7 @@ type UserRepository interface {
 	UpdateDisplayName(ctx context.Context, id id.User, displayName string, updatedAt timer.Millis) (model.User, error)
 	UpdateAvatar(ctx context.Context, id id.User, avatarFileID *id.File, updatedAt timer.Millis) (model.User, error)
 	PresenceAudienceIDs(ctx context.Context, userID id.User, visibility constant.Visibility) ([]id.User, error)
-	SoftDelete(ctx context.Context, id id.User, deletedAt, updatedAt timer.Millis) (model.User, error)
+	SoftDelete(ctx context.Context, userID id.User, at timer.Millis) error
 	Restore(ctx context.Context, id id.User, updatedAt timer.Millis) (model.User, error)
 }
 
@@ -95,11 +97,13 @@ type UserBlockRepository interface {
 type ConversationRepository interface {
 	Create(ctx context.Context, row *model.Conversation) (model.Conversation, error)
 	GetByID(ctx context.Context, id id.Conversation) (model.Conversation, error)
+	GetByIDWithDeleted(ctx context.Context, id id.Conversation) (model.Conversation, error)
 	GetByIDs(ctx context.Context, conversationIDs []id.Conversation) ([]model.Conversation, error)
+	GetByIDsWithDeleted(ctx context.Context, conversationIDs []id.Conversation) ([]model.Conversation, error)
 	GetSelf(ctx context.Context, createdBy id.User) (model.Conversation, error)
 	GetByIdempotencyKey(ctx context.Context, createdBy id.User, key string) (model.Conversation, error)
 	UpdateTimestamp(ctx context.Context, id id.Conversation, updatedAt timer.Millis) (model.Conversation, error)
-	SoftDelete(ctx context.Context, id id.Conversation, deletedAt, updatedAt timer.Millis) (model.Conversation, error)
+	SoftDelete(ctx context.Context, convID id.Conversation, at timer.Millis) error
 	Restore(ctx context.Context, id id.Conversation, updatedAt timer.Millis) (model.Conversation, error)
 }
 
@@ -180,22 +184,32 @@ type MemberGroupRepository interface {
 type MessageRepository interface {
 	Create(ctx context.Context, row *model.Message) (model.Message, error)
 	GetByID(ctx context.Context, id id.Message) (model.Message, error)
+	GetByIDWithDeleted(ctx context.Context, id id.Message) (model.Message, error)
 	GetByIDs(ctx context.Context, messageIDs []id.Message) ([]model.Message, error)
+	GetByIDsWithDeleted(ctx context.Context, messageIDs []id.Message) ([]model.Message, error)
 	GetByIdempotencyKey(ctx context.Context, senderID id.User, key string) (model.Message, error)
+	GetByIdempotencyKeyWithDeleted(ctx context.Context, senderID id.User, key string) (model.Message, error)
 	ListNewest(ctx context.Context, conversationID id.Conversation, limit int) ([]model.Message, error)
+	ListNewestWithDeleted(ctx context.Context, conversationID id.Conversation, limit int) ([]model.Message, error)
 	ListBefore(ctx context.Context, conversationID id.Conversation, beforeID id.Message, limit int) ([]model.Message, error)
+	ListBeforeWithDeleted(ctx context.Context, conversationID id.Conversation, beforeID id.Message, limit int) ([]model.Message, error)
 	ListBeforeAfter(ctx context.Context, conversationID id.Conversation, beforeID, afterID id.Message, limit int) ([]model.Message, error)
+	ListBeforeAfterWithDeleted(ctx context.Context, conversationID id.Conversation, beforeID, afterID id.Message, limit int) ([]model.Message, error)
 	ListAfter(ctx context.Context, conversationID id.Conversation, afterID id.Message, limit int) ([]model.Message, error)
+	ListAfterWithDeleted(ctx context.Context, conversationID id.Conversation, afterID id.Message, limit int) ([]model.Message, error)
 	ListUpdatedSince(ctx context.Context, conversationID id.Conversation, updatedAt timer.Millis, id id.Message, limit int) ([]model.Message, error)
+	ListUpdatedSinceWithDeleted(ctx context.Context, conversationID id.Conversation, updatedAt timer.Millis, id id.Message, limit int) ([]model.Message, error)
 	Latest(ctx context.Context, conversationID id.Conversation) (model.Message, error)
 	CountAfter(ctx context.Context, conversationID id.Conversation, afterID id.Message) (int64, error)
 	ListBySender(ctx context.Context, senderID id.User, limit int) ([]model.Message, error)
 	ListBySenderBefore(ctx context.Context, senderID id.User, beforeID id.Message, limit int) ([]model.Message, error)
 	UpdateTimestamp(ctx context.Context, id id.Message, updatedAt timer.Millis) (model.Message, error)
-	SoftDelete(ctx context.Context, id id.Message, deletedAt, updatedAt timer.Millis) (model.Message, error)
+	SoftDelete(ctx context.Context, messageID id.Message, at timer.Millis) error
 	Restore(ctx context.Context, id id.Message, updatedAt timer.Millis) (model.Message, error)
 	Get(ctx context.Context, conv id.Conversation, member id.Member, clearedBefore *id.Message, messageID id.Message) (model.Message, error)
+	GetWithDeleted(ctx context.Context, conv id.Conversation, member id.Member, clearedBefore *id.Message, messageID id.Message) (model.Message, error)
 	List(ctx context.Context, conv id.Conversation, member id.Member, clearedBefore *id.Message, limit int, before, after *id.Message) (domain.Page[model.Message], error)
+	ListWithDeleted(ctx context.Context, conv id.Conversation, member id.Member, clearedBefore *id.Message, limit int, before, after *id.Message) (domain.Page[model.Message], error)
 }
 
 type MessageTextRepository interface {
