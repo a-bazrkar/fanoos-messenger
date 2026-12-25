@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/domain/input"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/event"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/logger"
@@ -18,8 +19,14 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/token"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/repository"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/service"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/transport/response"
 	"github.com/gin-gonic/gin"
 )
+
+type nopPublisher struct{}
+
+func (nopPublisher) PublishEvent([]id.User, event.Event)                  {}
+func (nopPublisher) PublishEventToDevice(id.User, id.Device, event.Event) {}
 
 type stubSessions struct{}
 
@@ -112,10 +119,12 @@ func authFixture(t *testing.T) (*service.Service, string) {
 			Conversation: service.ConversationRepos{ConversationRepository: repository.NewConversation(db)},
 			Member:       service.MemberRepos{MemberRepository: repository.NewMember(db)},
 		},
-		Clock:      timer.New(),
-		Token:      signer,
-		RefreshTTL: time.Hour,
-		Sessions:   stubSessions{},
+		Clock:    timer.New(),
+		Token:    signer,
+		Pub:      nopPublisher{},
+		Events:   event.NewFactory(response.NewBuilder()),
+		Sessions: stubSessions{},
+		Log:      logger.Nop(),
 	})
 	registered, err := svc.Register(ctx, input.Register{
 		Username: "ali", Email: "ali@example.com", Password: "password1",

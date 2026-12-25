@@ -73,13 +73,14 @@ func (UserDevice) TableName() string {
 }
 
 type UserRefreshToken struct {
-	ID        id.RefreshToken
-	UserID    id.User
-	DeviceID  id.Device
-	TokenHash string
-	CreatedAt timer.Millis `gorm:"autoCreateTime:false"`
-	ExpiresAt timer.Millis
-	RevokedAt *timer.Millis
+	ID                id.RefreshToken
+	UserID            id.User
+	DeviceID          id.Device
+	TokenHash         string
+	PreviousTokenHash *string
+	CreatedAt         timer.Millis `gorm:"autoCreateTime:false"`
+	ExpiresAt         timer.Millis
+	RevokedAt         *timer.Millis
 
 	// relations
 	User   *User

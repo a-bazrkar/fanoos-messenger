@@ -165,7 +165,6 @@ func (cmd *Server) main(ctx context.Context, cfg *config.Config) error {
 		Repo:       repo,
 		Clock:      clock,
 		Token:      signer,
-		RefreshTTL: cfg.Token.RefreshTTL,
 		Pub:        pub,
 		Events:     factory,
 		Sessions:   sessions,

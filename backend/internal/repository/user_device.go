@@ -13,6 +13,7 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/repository/dbutil"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // UserDevice persists user device rows.
@@ -28,6 +29,26 @@ func NewUserDevice(db *database.DB) *UserDevice {
 // Create inserts a device and returns the stored row.
 func (r *UserDevice) Create(ctx context.Context, row *model.UserDevice) (model.UserDevice, error) {
 	return dbutil.CreateOne(ctx, r.db, row)
+}
+
+// Upsert creates the device, or refreshes it if this user already has the key.
+// A nil name keeps the stored one. The returned row is the stored device.
+func (r *UserDevice) Upsert(ctx context.Context, row *model.UserDevice) (model.UserDevice, error) {
+	err := r.db.GORM(ctx).Omit(clause.Associations).Clauses(
+		clause.OnConflict{
+			Columns: []clause.Column{{Name: "user_id"}, {Name: "device_key"}},
+			DoUpdates: clause.Assignments(map[string]any{
+				"name":         gorm.Expr("COALESCE(excluded.name, user_devices.name)"),
+				"user_agent":   gorm.Expr("excluded.user_agent"),
+				"last_seen_at": gorm.Expr("excluded.last_seen_at"),
+			}),
+		},
+		clause.Returning{},
+	).Create(row).Error
+	if err != nil {
+		return model.UserDevice{}, dbutil.ClassifyError(ctx, err)
+	}
+	return *row, nil
 }
 
 // GetByID loads a device by primary key.

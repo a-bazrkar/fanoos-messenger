@@ -78,16 +78,19 @@ CREATE TABLE user_refresh_tokens (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id      INTEGER NOT NULL REFERENCES users(id),
     device_id    INTEGER NOT NULL REFERENCES user_devices(id),
-    token_hash   TEXT NOT NULL UNIQUE,
-    created_at   INTEGER NOT NULL,
-    expires_at   INTEGER NOT NULL,
-    revoked_at   INTEGER
+    token_hash           TEXT NOT NULL UNIQUE,
+    previous_token_hash  TEXT,
+    created_at           INTEGER NOT NULL,
+    expires_at           INTEGER NOT NULL,
+    revoked_at           INTEGER
 
 ) STRICT;
 
 CREATE INDEX user_refresh_tokens_user_idx    ON user_refresh_tokens (user_id);
 CREATE INDEX user_refresh_tokens_device_idx  ON user_refresh_tokens (device_id);
 CREATE INDEX user_refresh_tokens_expires_idx ON user_refresh_tokens (expires_at);
+CREATE UNIQUE INDEX user_refresh_tokens_previous_hash_uq
+    ON user_refresh_tokens (previous_token_hash) WHERE previous_token_hash IS NOT NULL;
 
 
 -- ---------------------------- FRIENDSHIPS --------------------------------

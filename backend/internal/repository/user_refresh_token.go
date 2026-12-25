@@ -61,6 +61,51 @@ func (r *UserRefreshToken) GetByHashWithRevoked(ctx context.Context, tokenHash s
 	return token, nil
 }
 
+// GetByPreviousHash loads a refresh token by previous hash, including a revoked or expired row.
+func (r *UserRefreshToken) GetByPreviousHash(ctx context.Context, previousHash string) (model.UserRefreshToken, error) {
+	var token model.UserRefreshToken
+	err := r.db.GORM(ctx).Where("previous_token_hash = ?", previousHash).First(&token).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return model.UserRefreshToken{}, errcore.New(ctx, errs.RefreshTokenNotFoundKey)
+		}
+		return model.UserRefreshToken{}, dbutil.ClassifyError(ctx, err)
+	}
+
+	return token, nil
+}
+
+// GetActiveByDevice loads the newest unrevoked, not-yet-expired token for a device.
+func (r *UserRefreshToken) GetActiveByDevice(ctx context.Context, deviceID id.Device, now timer.Millis) (model.UserRefreshToken, error) {
+	var token model.UserRefreshToken
+	err := r.db.GORM(ctx).
+		Where("device_id = ? AND revoked_at IS NULL AND expires_at > ?", deviceID, now).
+		Order("id DESC").
+		First(&token).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return model.UserRefreshToken{}, errcore.New(ctx, errs.RefreshTokenNotFoundKey)
+		}
+		return model.UserRefreshToken{}, dbutil.ClassifyError(ctx, err)
+	}
+
+	return token, nil
+}
+
+// ListActiveByDevice lists unrevoked, not-yet-expired tokens for a device, newest first.
+func (r *UserRefreshToken) ListActiveByDevice(ctx context.Context, deviceID id.Device, now timer.Millis) ([]model.UserRefreshToken, error) {
+	var tokens []model.UserRefreshToken
+	err := r.db.GORM(ctx).
+		Where("device_id = ? AND revoked_at IS NULL AND expires_at > ?", deviceID, now).
+		Order("id DESC").
+		Find(&tokens).Error
+	if err != nil {
+		return nil, dbutil.ClassifyError(ctx, err)
+	}
+
+	return tokens, nil
+}
+
 // ListActiveByUser lists unrevoked, not-yet-expired tokens for a user, newest first.
 func (r *UserRefreshToken) ListActiveByUser(ctx context.Context, userID id.User, now timer.Millis) ([]model.UserRefreshToken, error) {
 	var tokens []model.UserRefreshToken
@@ -80,6 +125,19 @@ func (r *UserRefreshToken) CountActiveByUser(ctx context.Context, userID id.User
 	var count int64
 	err := r.db.GORM(ctx).Model(&model.UserRefreshToken{}).
 		Where("user_id = ? AND revoked_at IS NULL AND expires_at > ?", userID, now).
+		Count(&count).Error
+	if err != nil {
+		return 0, dbutil.ClassifyError(ctx, err)
+	}
+	return count, nil
+}
+
+// CountActiveDevicesByUser counts distinct devices that still have an unrevoked, not-yet-expired token.
+func (r *UserRefreshToken) CountActiveDevicesByUser(ctx context.Context, userID id.User, now timer.Millis) (int64, error) {
+	var count int64
+	err := r.db.GORM(ctx).Model(&model.UserRefreshToken{}).
+		Where("user_id = ? AND revoked_at IS NULL AND expires_at > ?", userID, now).
+		Distinct("device_id").
 		Count(&count).Error
 	if err != nil {
 		return 0, dbutil.ClassifyError(ctx, err)
@@ -192,6 +250,25 @@ func (r *UserRefreshToken) RevokeAllByUser(ctx context.Context, userID id.User, 
 		return dbutil.ClassifyError(ctx, err)
 	}
 
+	return nil
+}
+
+// Rotate replaces a live token hash and expiry, storing the previous hash.
+// Zero rows returns the invalid-token error.
+func (r *UserRefreshToken) Rotate(ctx context.Context, tokenID id.RefreshToken, oldHash, newHash string, expiresAt, now timer.Millis) error {
+	res := r.db.GORM(ctx).Model(&model.UserRefreshToken{}).
+		Where("id = ? AND token_hash = ? AND revoked_at IS NULL AND expires_at > ?", tokenID, oldHash, now).
+		Updates(map[string]any{
+			"previous_token_hash": clause.Expr{SQL: "token_hash"},
+			"token_hash":          newHash,
+			"expires_at":          expiresAt,
+		})
+	if res.Error != nil {
+		return dbutil.ClassifyError(ctx, res.Error)
+	}
+	if res.RowsAffected == 0 {
+		return errcore.New(ctx, errs.AuthInvalidTokenKey)
+	}
 	return nil
 }
 

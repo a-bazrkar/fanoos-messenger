@@ -221,6 +221,27 @@ func TestVisiblePresenceHidesByVisibilityAndBlocks(t *testing.T) {
 	}
 }
 
+func TestVisiblePresenceReturnsFriendshipLookupError(t *testing.T) {
+	ctx := context.Background()
+	env := openUserEnv(t)
+	target := registerUser(t, env, "ali", "ali@example.com")
+	viewer := registerUser(t, env, "sam", "sam@example.com")
+
+	friends := constant.VisibilityFriends
+	if _, err := env.svc.UpdateSettings(ctx, input.UpdateSettings{
+		UserID: target.ID, PresenceVisibility: &friends, LastSeenVisibility: &friends,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.db.GORM(ctx).Exec("DROP TABLE user_friendships").Error; err != nil {
+		t.Fatal(err)
+	}
+
+	if _, _, err := env.svc.VisiblePresence(ctx, viewer.ID, target.ID); err == nil {
+		t.Fatal("expected friendship lookup error")
+	}
+}
+
 func TestEffectiveStatus(t *testing.T) {
 	ctx := context.Background()
 	env := openUserEnv(t)
