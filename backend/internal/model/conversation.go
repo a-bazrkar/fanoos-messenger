@@ -76,7 +76,7 @@ func (ConversationGroupInvite) TableName() string {
 	return "conversation_group_invites"
 }
 
-type ConversationGroupMembershipRequest struct {
+type ConversationGroupJoinRequest struct {
 	ID                  id.JoinRequest
 	ConversationGroupID id.Conversation
 	UserID              id.User
@@ -89,6 +89,6 @@ type ConversationGroupMembershipRequest struct {
 	User  *User
 }
 
-func (ConversationGroupMembershipRequest) TableName() string {
-	return "conversation_group_membership_requests"
+func (ConversationGroupJoinRequest) TableName() string {
+	return "conversation_group_join_requests"
 }

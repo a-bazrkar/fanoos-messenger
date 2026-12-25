@@ -423,9 +423,9 @@ CREATE TABLE conversation_group_invites (
 CREATE INDEX conversation_group_invites_conversation_group_idx ON conversation_group_invites (conversation_group_id);
 
 
--- ---------------------------- MEMBERSHIP REQUESTS ------------------------
+-- ---------------------------- JOIN REQUESTS ------------------------------
 
-CREATE TABLE conversation_group_membership_requests (
+CREATE TABLE conversation_group_join_requests (
     id                    INTEGER PRIMARY KEY AUTOINCREMENT,
     conversation_group_id INTEGER NOT NULL REFERENCES conversation_groups(conversation_id),
     user_id               INTEGER NOT NULL REFERENCES users(id),
@@ -435,6 +435,6 @@ CREATE TABLE conversation_group_membership_requests (
 
 ) STRICT;
 
-CREATE UNIQUE INDEX conversation_group_membership_requests_pending_uq ON conversation_group_membership_requests (conversation_group_id, user_id) WHERE status = 'pending';
-CREATE INDEX conversation_group_membership_requests_conversation_group_idx ON conversation_group_membership_requests (conversation_group_id, status);
-CREATE INDEX conversation_group_membership_requests_user_idx ON conversation_group_membership_requests (user_id, status);
+CREATE UNIQUE INDEX conversation_group_join_requests_pending_uq ON conversation_group_join_requests (conversation_group_id, user_id) WHERE status = 'pending';
+CREATE INDEX conversation_group_join_requests_conversation_group_idx ON conversation_group_join_requests (conversation_group_id, status);
+CREATE INDEX conversation_group_join_requests_user_idx ON conversation_group_join_requests (user_id, status);

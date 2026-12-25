@@ -129,7 +129,7 @@ func (cmd *Server) main(ctx context.Context, cfg *config.Config) error {
 			Group: service.GroupRepos{
 				ConversationGroupRepository: repository.NewConversationGroup(db),
 				Invite:                      repository.NewConversationGroupInvite(db),
-				MembershipRequest:           repository.NewConversationGroupMembershipRequest(db),
+				JoinRequest:                 repository.NewConversationGroupJoinRequest(db),
 			},
 		},
 		Member: service.MemberRepos{

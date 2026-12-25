@@ -110,12 +110,12 @@ func (f *Factory) MemberPreferencesUpdated(m model.Member, now timer.Millis) Eve
 }
 
 // JoinRequestSent builds a join_request.sent event.
-func (f *Factory) JoinRequestSent(r model.ConversationGroupMembershipRequest) Event {
+func (f *Factory) JoinRequestSent(r model.ConversationGroupJoinRequest) Event {
 	return Event{Name: constant.EventJoinRequestSent, Data: f.b.JoinRequest(r)}
 }
 
 // JoinRequestResolved builds a join_request.resolved event.
-func (f *Factory) JoinRequestResolved(r model.ConversationGroupMembershipRequest) Event {
+func (f *Factory) JoinRequestResolved(r model.ConversationGroupJoinRequest) Event {
 	return Event{Name: constant.EventJoinRequestResolved, Data: f.b.JoinRequest(r)}
 }
 

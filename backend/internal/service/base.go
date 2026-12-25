@@ -137,14 +137,14 @@ type ConversationGroupInviteRepository interface {
 	DeleteExpired(ctx context.Context, now timer.Millis) error
 }
 
-type ConversationGroupMembershipRequestRepository interface {
-	Create(ctx context.Context, row *model.ConversationGroupMembershipRequest) (model.ConversationGroupMembershipRequest, error)
-	GetByID(ctx context.Context, id id.JoinRequest) (model.ConversationGroupMembershipRequest, error)
-	GetByIDWithResolved(ctx context.Context, id id.JoinRequest) (model.ConversationGroupMembershipRequest, error)
-	GetPending(ctx context.Context, groupConversationID id.Conversation, userID id.User) (model.ConversationGroupMembershipRequest, error)
-	ListPendingByGroup(ctx context.Context, groupConversationID id.Conversation) ([]model.ConversationGroupMembershipRequest, error)
-	ListByUser(ctx context.Context, userID id.User) ([]model.ConversationGroupMembershipRequest, error)
-	ListByUserWithResolved(ctx context.Context, userID id.User) ([]model.ConversationGroupMembershipRequest, error)
+type ConversationGroupJoinRequestRepository interface {
+	Create(ctx context.Context, row *model.ConversationGroupJoinRequest) (model.ConversationGroupJoinRequest, error)
+	GetByID(ctx context.Context, id id.JoinRequest) (model.ConversationGroupJoinRequest, error)
+	GetByIDWithResolved(ctx context.Context, id id.JoinRequest) (model.ConversationGroupJoinRequest, error)
+	GetPending(ctx context.Context, groupConversationID id.Conversation, userID id.User) (model.ConversationGroupJoinRequest, error)
+	ListPendingByGroup(ctx context.Context, groupConversationID id.Conversation) ([]model.ConversationGroupJoinRequest, error)
+	ListByUser(ctx context.Context, userID id.User) ([]model.ConversationGroupJoinRequest, error)
+	ListByUserWithResolved(ctx context.Context, userID id.User) ([]model.ConversationGroupJoinRequest, error)
 	Approve(ctx context.Context, requestID id.JoinRequest, at timer.Millis) error
 	Reject(ctx context.Context, requestID id.JoinRequest, at timer.Millis) error
 }
@@ -331,7 +331,7 @@ type ConversationRepos struct {
 type GroupRepos struct {
 	ConversationGroupRepository // repo.Conversation.Group.Get
 	Invite                      ConversationGroupInviteRepository
-	MembershipRequest           ConversationGroupMembershipRequestRepository
+	JoinRequest                 ConversationGroupJoinRequestRepository
 }
 
 type MemberRepos struct {

@@ -87,9 +87,9 @@ const (
 type JoinRequestStatus string
 
 const (
-	ConversationGroupMembershipRequestStatusPending  JoinRequestStatus = "pending"
-	ConversationGroupMembershipRequestStatusApproved JoinRequestStatus = "approved"
-	ConversationGroupMembershipRequestStatusRejected JoinRequestStatus = "rejected"
+	JoinRequestStatusPending  JoinRequestStatus = "pending"
+	JoinRequestStatusApproved JoinRequestStatus = "approved"
+	JoinRequestStatusRejected JoinRequestStatus = "rejected"
 )
 
 type MessageKind string

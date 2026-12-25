@@ -35,9 +35,9 @@ func TestFactoryNamesAndPayloads(t *testing.T) {
 	}
 	conv := model.Conversation{ID: 22, Type: constant.ConversationTypeDirect, CreatedBy: 33, CreatedAt: now, UpdatedAt: now}
 	member := model.Member{ID: 44, ConversationID: 22, UserID: 33, LastReadAt: now, UpdatedAt: now}
-	join := model.ConversationGroupMembershipRequest{
+	join := model.ConversationGroupJoinRequest{
 		ID: 55, ConversationGroupID: 22, UserID: 33,
-		Status: constant.ConversationGroupMembershipRequestStatusPending, CreatedAt: now, UpdatedAt: now,
+		Status: constant.JoinRequestStatusPending, CreatedAt: now, UpdatedAt: now,
 	}
 	invite := model.ConversationGroupInvite{Code: "abc", ConversationGroupID: 22, CreatedBy: 33, CreatedAt: now}
 	friend := model.UserFriendship{

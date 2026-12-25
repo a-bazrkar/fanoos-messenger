@@ -396,10 +396,10 @@ func TestRevokeResolveVerifyAcceptAndEditWrites(t *testing.T) {
 		t.Fatalf("increment used-up = %v", err)
 	}
 
-	requests := NewConversationGroupMembershipRequest(db)
-	request, err := requests.Create(ctx, &model.ConversationGroupMembershipRequest{
+	requests := NewConversationGroupJoinRequest(db)
+	request, err := requests.Create(ctx, &model.ConversationGroupJoinRequest{
 		ConversationGroupID: group.ID, UserID: other.ID,
-		Status: constant.ConversationGroupMembershipRequestStatusPending, CreatedAt: now, UpdatedAt: now,
+		Status: constant.JoinRequestStatusPending, CreatedAt: now, UpdatedAt: now,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -414,7 +414,7 @@ func TestRevokeResolveVerifyAcceptAndEditWrites(t *testing.T) {
 		t.Fatalf("second approve = %v", err)
 	}
 	resolved, err := requests.GetByIDWithResolved(ctx, request.ID)
-	if err != nil || resolved.Status != constant.ConversationGroupMembershipRequestStatusApproved || resolved.UpdatedAt != now+1 {
+	if err != nil || resolved.Status != constant.JoinRequestStatusApproved || resolved.UpdatedAt != now+1 {
 		t.Fatalf("resolve overwritten = %+v, %v", resolved, err)
 	}
 

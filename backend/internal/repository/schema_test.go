@@ -505,21 +505,21 @@ func TestSchemaRoundTrip(t *testing.T) {
 		t.Fatal("expected member delete to be gone")
 	}
 
-	membershipRequests := NewConversationGroupMembershipRequest(db)
-	request, err := membershipRequests.Create(ctx, &model.ConversationGroupMembershipRequest{
+	joinRequests := NewConversationGroupJoinRequest(db)
+	request, err := joinRequests.Create(ctx, &model.ConversationGroupJoinRequest{
 		ConversationGroupID: group.ID, UserID: pat.ID,
-		Status:    constant.ConversationGroupMembershipRequestStatusPending,
+		Status:    constant.JoinRequestStatusPending,
 		CreatedAt: now, UpdatedAt: now,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := membershipRequests.Approve(ctx, request.ID, now+1); err != nil {
+	if err := joinRequests.Approve(ctx, request.ID, now+1); err != nil {
 		t.Fatal(err)
 	}
-	approved, err := membershipRequests.GetByIDWithResolved(ctx, request.ID)
-	if err != nil || approved.Status != constant.ConversationGroupMembershipRequestStatusApproved {
-		t.Fatalf("membership request = %+v, %v", approved, err)
+	approved, err := joinRequests.GetByIDWithResolved(ctx, request.ID)
+	if err != nil || approved.Status != constant.JoinRequestStatusApproved {
+		t.Fatalf("join request = %+v, %v", approved, err)
 	}
 
 	shared := &model.Conversation{Type: constant.ConversationTypeGroup, CreatedBy: user.ID, CreatedAt: now, UpdatedAt: now}

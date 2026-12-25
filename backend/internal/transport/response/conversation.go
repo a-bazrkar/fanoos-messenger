@@ -104,7 +104,7 @@ func (b *Builder) Invite(invite model.ConversationGroupInvite) Invite {
 }
 
 // JoinRequest builds a client join request from fields already loaded on r.
-func (b *Builder) JoinRequest(r model.ConversationGroupMembershipRequest) JoinRequest {
+func (b *Builder) JoinRequest(r model.ConversationGroupJoinRequest) JoinRequest {
 	out := JoinRequest{
 		ID:             r.ID,
 		ConversationID: r.ConversationGroupID,

@@ -1,6 +1,6 @@
 PRAGMA foreign_keys = OFF;
 
-DROP TABLE IF EXISTS conversation_group_membership_requests;
+DROP TABLE IF EXISTS conversation_group_join_requests;
 DROP TABLE IF EXISTS member_message_deletes;
 DROP TABLE IF EXISTS member_message_text_pins;
 DROP TABLE IF EXISTS message_text_pins;

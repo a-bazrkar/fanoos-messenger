@@ -218,11 +218,11 @@ func TestInviteHidesUnusableRows(t *testing.T) {
 	}
 }
 
-func TestMembershipRequestHidesResolved(t *testing.T) {
+func TestJoinRequestHidesResolved(t *testing.T) {
 	ctx := context.Background()
 	db := openScopeDB(t)
 	now := timer.Millis(1_700_000_000_000)
-	requests := NewConversationGroupMembershipRequest(db)
+	requests := NewConversationGroupJoinRequest(db)
 	owner := createScopeUser(t, ctx, db, "ali", "ali@example.com", now)
 	pat := createScopeUser(t, ctx, db, "pat", "pat@example.com", now)
 	conv, err := NewConversation(db).Create(ctx, &model.Conversation{
@@ -235,9 +235,9 @@ func TestMembershipRequestHidesResolved(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	pending, err := requests.Create(ctx, &model.ConversationGroupMembershipRequest{
+	pending, err := requests.Create(ctx, &model.ConversationGroupJoinRequest{
 		ConversationGroupID: conv.ID, UserID: pat.ID,
-		Status: constant.ConversationGroupMembershipRequestStatusPending, CreatedAt: now, UpdatedAt: now,
+		Status: constant.JoinRequestStatusPending, CreatedAt: now, UpdatedAt: now,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -253,14 +253,14 @@ func TestMembershipRequestHidesResolved(t *testing.T) {
 		t.Fatalf("approve = %v", err)
 	}
 	approved, err := requests.GetByIDWithResolved(ctx, pending.ID)
-	if err != nil || approved.Status != constant.ConversationGroupMembershipRequestStatusApproved {
+	if err != nil || approved.Status != constant.JoinRequestStatusApproved {
 		t.Fatalf("approve reload = %+v, %v", approved, err)
 	}
 	if _, err := requests.GetByID(ctx, pending.ID); !errors.Is(err, errcore.New(ctx, errs.JoinRequestNotFoundKey)) {
 		t.Fatalf("get approved = %v", err)
 	}
 	got, err := requests.GetByIDWithResolved(ctx, pending.ID)
-	if err != nil || got.Status != constant.ConversationGroupMembershipRequestStatusApproved {
+	if err != nil || got.Status != constant.JoinRequestStatusApproved {
 		t.Fatalf("get approved with resolved = %+v, %v", got, err)
 	}
 	listed, err := requests.ListByUser(ctx, pat.ID)
