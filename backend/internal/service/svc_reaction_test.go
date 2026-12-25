@@ -36,7 +36,7 @@ func (p *reactionPub) PublishEvent(to []id.User, e event.Event) {
 	p.events = append(p.events, publishedReaction{to: append([]id.User(nil), to...), event: e})
 }
 
-func (p *reactionPub) PublishEventToDevice(id.User, id.Device, event.Event) {}
+func (p *reactionPub) PublishEventToSession(id.User, id.Session, event.Event) {}
 
 func TestSetReactionCreatesUnreadAndPublishes(t *testing.T) {
 	ctx := context.Background()

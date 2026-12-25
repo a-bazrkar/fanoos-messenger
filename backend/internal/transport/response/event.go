@@ -92,7 +92,7 @@ type UserLastSeen struct {
 
 // SessionRevoked is the payload of session.revoked.
 type SessionRevoked struct {
-	DeviceID id.Device `json:"device_id"`
+	SessionID id.Session `json:"session_id"`
 }
 
 // TypingData is the payload of typing.
@@ -194,8 +194,8 @@ func (b *Builder) UserLastSeen(userID id.User, lastSeenAt timer.Millis) UserLast
 }
 
 // SessionRevoked builds the payload of session.revoked.
-func (b *Builder) SessionRevoked(device id.Device) SessionRevoked {
-	return SessionRevoked{DeviceID: device}
+func (b *Builder) SessionRevoked(session id.Session) SessionRevoked {
+	return SessionRevoked{SessionID: session}
 }
 
 // TypingData builds the payload of typing.

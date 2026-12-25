@@ -20,9 +20,9 @@ func (m *Manager) Disconnect(user id.User) {
 	m.hub.KickUser(websocket.UserID(user))
 }
 
-// DisconnectDevice closes every open socket for user on device.
-func (m *Manager) DisconnectDevice(user id.User, device id.Device) {
-	m.hub.KickDevice(websocket.UserID(user), websocket.DeviceID(device.Int64()))
+// DisconnectSession closes every open socket for user on session.
+func (m *Manager) DisconnectSession(user id.User, session id.Session) {
+	m.hub.KickSession(websocket.UserID(user), websocket.SessionID(session.Int64()))
 }
 
 // IsOnline reports whether user has at least one open socket on this process.

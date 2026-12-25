@@ -18,6 +18,8 @@ func (s *Server) SetupRoutes(h *handler.Handler, log logger.Logger, socket http.
 	auth.POST("/register", authLimit, h.Register)
 	auth.POST("/login", authLimit, h.Login)
 	auth.POST("/refresh", authLimit, h.Refresh)
+	auth.POST("/login/sessions", authLimit, h.ListLoginSessions)
+	auth.POST("/login/sessions/:id/logout", authLimit, h.LogoutLoginSession)
 
 	protected := s.engine.Group("/auth", middleware.Auth(h.Service()))
 	protected.POST("/logout", h.Logout)

@@ -25,15 +25,15 @@ import (
 
 type nopPublisher struct{}
 
-func (nopPublisher) PublishEvent([]id.User, event.Event)                  {}
-func (nopPublisher) PublishEventToDevice(id.User, id.Device, event.Event) {}
+func (nopPublisher) PublishEvent([]id.User, event.Event)                    {}
+func (nopPublisher) PublishEventToSession(id.User, id.Session, event.Event) {}
 
 type stubSessions struct{}
 
-func (stubSessions) Disconnect(id.User)                  {}
-func (stubSessions) DisconnectDevice(id.User, id.Device) {}
-func (stubSessions) IsOnline(id.User) bool               { return false }
-func (stubSessions) ConnCount(id.User) int               { return 0 }
+func (stubSessions) Disconnect(id.User)                    {}
+func (stubSessions) DisconnectSession(id.User, id.Session) {}
+func (stubSessions) IsOnline(id.User) bool                 { return false }
+func (stubSessions) ConnCount(id.User) int                 { return 0 }
 func (stubSessions) CheckOnlineStatus(users []id.User) map[id.User]bool {
 	out := make(map[id.User]bool, len(users))
 	for _, user := range users {
@@ -111,7 +111,7 @@ func authFixture(t *testing.T) (*service.Service, string) {
 		Repo: service.Repository{
 			User: service.UserRepos{
 				UserRepository: repository.NewUser(db),
-				Device:         repository.NewUserDevice(db),
+				Session:        repository.NewUserSession(db),
 				RefreshToken:   repository.NewUserRefreshToken(db),
 				Settings:       repository.NewUserSettings(db),
 				Presence:       repository.NewUserPresence(db),
@@ -119,16 +119,17 @@ func authFixture(t *testing.T) (*service.Service, string) {
 			Conversation: service.ConversationRepos{ConversationRepository: repository.NewConversation(db)},
 			Member:       service.MemberRepos{MemberRepository: repository.NewMember(db)},
 		},
-		Clock:    timer.New(),
-		Token:    signer,
-		Pub:      nopPublisher{},
-		Events:   event.NewFactory(response.NewBuilder()),
-		Sessions: stubSessions{},
-		Log:      logger.Nop(),
+		Clock:             timer.New(),
+		Token:             signer,
+		MaxActiveSessions: 10,
+		Pub:               nopPublisher{},
+		Events:            event.NewFactory(response.NewBuilder()),
+		Sessions:          stubSessions{},
+		Log:               logger.Nop(),
 	})
 	registered, err := svc.Register(ctx, input.Register{
 		Username: "ali", Email: "ali@example.com", Password: "password1",
-		DisplayName: "Ali", DeviceKey: "phone-1",
+		DisplayName: "Ali", InstallationKey: "phone-1",
 	})
 	if err != nil {
 		t.Fatal(err)

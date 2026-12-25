@@ -32,6 +32,14 @@ type Session struct {
 	Current bool
 }
 
+// SessionLimitItem is one active session listed when login hits the session cap.
+type SessionLimitItem struct {
+	ID         id.Session   `json:"id"`
+	Name       *string      `json:"name"`
+	LastSeenAt timer.Millis `json:"last_seen_at"`
+	CreatedAt  timer.Millis `json:"created_at"`
+}
+
 // Identity is a verified access token.
 type Identity struct {
 	UserID    id.User

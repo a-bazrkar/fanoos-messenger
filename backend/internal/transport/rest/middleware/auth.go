@@ -29,7 +29,6 @@ func Auth(svc *service.Service) gin.HandlerFunc {
 		}
 		c.Set(constant.ContextUserID, identity.UserID)
 		c.Set(constant.ContextSessionID, identity.SessionID)
-		c.Set(constant.ContextDeviceID, identity.DeviceID)
 		ctx := errcore.WithUserID(c.Request.Context(), identity.UserID.Int64())
 		c.Request = c.Request.WithContext(ctx)
 		c.Next()
@@ -44,17 +43,10 @@ func UserID(c *gin.Context) id.User {
 }
 
 // SessionID returns the authenticated session id stored by Auth.
-func SessionID(c *gin.Context) id.RefreshToken {
+func SessionID(c *gin.Context) id.Session {
 	value, _ := c.Get(constant.ContextSessionID)
-	sessionID, _ := value.(id.RefreshToken)
+	sessionID, _ := value.(id.Session)
 	return sessionID
-}
-
-// DeviceID returns the authenticated device id stored by Auth.
-func DeviceID(c *gin.Context) id.Device {
-	value, _ := c.Get(constant.ContextDeviceID)
-	deviceID, _ := value.(id.Device)
-	return deviceID
 }
 
 func bearerToken(header string) string {
@@ -64,4 +56,3 @@ func bearerToken(header string) string {
 	}
 	return strings.TrimSpace(header[7:])
 }
-

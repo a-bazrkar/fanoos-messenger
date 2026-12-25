@@ -45,38 +45,34 @@ type UserPresenceRepository interface {
 	UpdateLastSeen(ctx context.Context, userID id.User, lastSeenAt timer.Millis) (model.UserPresence, error)
 }
 
-type UserDeviceRepository interface {
-	Create(ctx context.Context, row *model.UserDevice) (model.UserDevice, error)
-	Upsert(ctx context.Context, row *model.UserDevice) (model.UserDevice, error)
-	GetByID(ctx context.Context, id id.Device) (model.UserDevice, error)
-	GetByDeviceKey(ctx context.Context, userID id.User, deviceKey string) (model.UserDevice, error)
-	Update(ctx context.Context, deviceID id.Device, name, userAgent *string, lastSeenAt timer.Millis) error
-	ListActiveByUser(ctx context.Context, userID id.User, now timer.Millis) ([]model.UserDevice, error)
+type UserSessionRepository interface {
+	Create(ctx context.Context, row *model.UserSession) (model.UserSession, error)
+	GetByID(ctx context.Context, id id.Session) (model.UserSession, error)
+	GetActiveByInstallationKey(ctx context.Context, userID id.User, installationKey string) (model.UserSession, error)
+	Update(ctx context.Context, sessionID id.Session, name, userAgent *string, lastSeenAt timer.Millis) error
+	ListActiveByUser(ctx context.Context, userID id.User) ([]model.UserSession, error)
+	CountActiveByUser(ctx context.Context, userID id.User) (int64, error)
+	Revoke(ctx context.Context, sessionID id.Session, at timer.Millis) error
+	RevokeOthersByUser(ctx context.Context, userID id.User, keepID id.Session, at timer.Millis) error
+	RevokeAllByUser(ctx context.Context, userID id.User, at timer.Millis) error
 }
 
 type UserRefreshTokenRepository interface {
 	Create(ctx context.Context, row *model.UserRefreshToken) (model.UserRefreshToken, error)
 	GetByHash(ctx context.Context, tokenHash string, now timer.Millis) (model.UserRefreshToken, error)
-	GetByHashWithRevoked(ctx context.Context, tokenHash string) (model.UserRefreshToken, error)
-	GetByPreviousHash(ctx context.Context, previousHash string) (model.UserRefreshToken, error)
-	GetActiveByDevice(ctx context.Context, deviceID id.Device, now timer.Millis) (model.UserRefreshToken, error)
-	ListActiveByDevice(ctx context.Context, deviceID id.Device, now timer.Millis) ([]model.UserRefreshToken, error)
+	GetByHashWithRotate(ctx context.Context, tokenHash string) (model.UserRefreshToken, error)
+	GetActiveBySession(ctx context.Context, sessionID id.Session, now timer.Millis) (model.UserRefreshToken, error)
+	ListActiveBySession(ctx context.Context, sessionID id.Session, now timer.Millis) ([]model.UserRefreshToken, error)
 	GetByID(ctx context.Context, id id.RefreshToken, now timer.Millis) (model.UserRefreshToken, error)
-	GetByIDWithRevoked(ctx context.Context, id id.RefreshToken) (model.UserRefreshToken, error)
+	GetByIDWithRotate(ctx context.Context, id id.RefreshToken) (model.UserRefreshToken, error)
 	ListByUser(ctx context.Context, userID id.User, now timer.Millis) ([]model.UserRefreshToken, error)
 	ListActiveByUser(ctx context.Context, userID id.User, now timer.Millis) ([]model.UserRefreshToken, error)
 	CountActiveByUser(ctx context.Context, userID id.User, now timer.Millis) (int64, error)
-	CountActiveDevicesByUser(ctx context.Context, userID id.User, now timer.Millis) (int64, error)
-	OldestActiveByUser(ctx context.Context, userID id.User, now timer.Millis) (model.UserRefreshToken, error)
-	Revoke(ctx context.Context, tokenID id.RefreshToken, at timer.Millis) error
-	RevokeAllByUser(ctx context.Context, userID id.User, revokedAt timer.Millis) error
-	RevokeOthersByUser(ctx context.Context, userID id.User, keepID id.RefreshToken, revokedAt timer.Millis) error
-	RevokeByDevice(ctx context.Context, deviceID id.Device, revokedAt timer.Millis) error
-	Rotate(ctx context.Context, tokenID id.RefreshToken, oldHash, newHash string, expiresAt, now timer.Millis) error
+	Rotate(ctx context.Context, tokenID id.RefreshToken, oldHash string, now timer.Millis) error
 	UpdateExpiresAt(ctx context.Context, tokenID id.RefreshToken, expiresAt timer.Millis) (model.UserRefreshToken, error)
 	DeleteExpired(ctx context.Context, now timer.Millis) error
 	ListExpired(ctx context.Context, now timer.Millis, limit int) ([]model.UserRefreshToken, error)
-	ListUnrevoked(ctx context.Context, limit int) ([]model.UserRefreshToken, error)
+	ListUnrotated(ctx context.Context, limit int) ([]model.UserRefreshToken, error)
 	ListActive(ctx context.Context, now timer.Millis, limit int) ([]model.UserRefreshToken, error)
 }
 
@@ -319,7 +315,7 @@ type FileRepository interface {
 
 type UserRepos struct {
 	UserRepository // repo.User.GetByID
-	Device         UserDeviceRepository
+	Session        UserSessionRepository
 	RefreshToken   UserRefreshTokenRepository
 	Friendship     UserFriendshipRepository
 	Block          UserBlockRepository
@@ -371,15 +367,16 @@ type Repository struct {
 }
 
 type Dependencies struct {
-	Transactor *database.Transactor
-	Repo       Repository
-	Clock      *timer.Timer
-	Token      *token.Signer
-	Pub        Publisher
-	Events     *event.Factory
-	Sessions   Sessions
-	Cache      Caches
-	Log        logger.Logger
+	Transactor        *database.Transactor
+	Repo              Repository
+	Clock             *timer.Timer
+	Token             *token.Signer
+	MaxActiveSessions int
+	Pub               Publisher
+	Events            *event.Factory
+	Sessions          Sessions
+	Cache             Caches
+	Log               logger.Logger
 }
 
 type Caches struct {
@@ -387,27 +384,29 @@ type Caches struct {
 }
 
 type Service struct {
-	transactor *database.Transactor
-	repo       Repository
-	clock      *timer.Timer
-	token      *token.Signer
-	cache      Caches
-	pub        Publisher
-	events     *event.Factory
-	sessions   Sessions
-	log        logger.Logger
+	transactor        *database.Transactor
+	repo              Repository
+	clock             *timer.Timer
+	token             *token.Signer
+	maxActiveSessions int
+	cache             Caches
+	pub               Publisher
+	events            *event.Factory
+	sessions          Sessions
+	log               logger.Logger
 }
 
 func NewService(deps Dependencies) *Service {
 	return &Service{
-		transactor: deps.Transactor,
-		repo:       deps.Repo,
-		clock:      deps.Clock,
-		token:      deps.Token,
-		cache:      deps.Cache,
-		pub:        deps.Pub,
-		events:     deps.Events,
-		sessions:   deps.Sessions,
-		log:        deps.Log,
+		transactor:        deps.Transactor,
+		repo:              deps.Repo,
+		clock:             deps.Clock,
+		token:             deps.Token,
+		maxActiveSessions: deps.MaxActiveSessions,
+		cache:             deps.Cache,
+		pub:               deps.Pub,
+		events:            deps.Events,
+		sessions:          deps.Sessions,
+		log:               deps.Log,
 	}
 }

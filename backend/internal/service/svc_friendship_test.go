@@ -29,7 +29,7 @@ func (p *relationshipPub) PublishEvent(to []id.User, e event.Event) {
 	p.events = append(p.events, publishedRelationship{to: append([]id.User(nil), to...), event: e})
 }
 
-func (p *relationshipPub) PublishEventToDevice(id.User, id.Device, event.Event) {}
+func (p *relationshipPub) PublishEventToSession(id.User, id.Session, event.Event) {}
 
 func TestSendFriendRequestCreatesPendingAndPublishes(t *testing.T) {
 	ctx := context.Background()

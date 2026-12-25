@@ -16,6 +16,7 @@ import (
 // 			SetReaction
 // ================================
 
+// ✅ CHECKED
 // SetReaction sets the caller's reaction on a message.
 func (s *Service) SetReaction(ctx context.Context, in input.SetReaction) (model.MessageReaction, error) {
 
@@ -49,17 +50,15 @@ func (s *Service) SetReaction(ctx context.Context, in input.SetReaction) (model.
 	// Get the existing reaction
 	existingReaction, err := s.repo.Message.Reaction.Get(ctx, in.MessageID, in.UserID)
 
-	switch {
-
-	// Check if the reaction is already set
-	case err == nil && existingReaction.Emoji == in.Emoji:
+	if err == nil && existingReaction.Emoji == in.Emoji {
 		return existingReaction, nil // same reaction: no write, no unread row, no event
+	}
 
-	// Check if the error is not a not found error
-	case err != nil && !errcore.IsKey(err, errs.ReactionNotFoundKey):
+	if err != nil && !errcore.IsKey(err, errs.ReactionNotFoundKey) {
 		return model.MessageReaction{}, err
 	}
 
+	// Resolve the author notifiability
 	author, notify, err := s.resolveAuthorNotifiability(ctx, conversation, message, in.UserID)
 	if err != nil {
 		return model.MessageReaction{}, err
@@ -117,6 +116,7 @@ func (s *Service) SetReaction(ctx context.Context, in input.SetReaction) (model.
 // 		  RemoveReaction
 // ================================
 
+// ✅ CHECKED
 // RemoveReaction removes the caller's reaction from a message.
 func (s *Service) RemoveReaction(ctx context.Context, in input.RemoveReaction) error {
 
@@ -171,6 +171,7 @@ func (s *Service) RemoveReaction(ctx context.Context, in input.RemoveReaction) e
 // 		  Helper Functions
 // ================================
 
+// ✅ CHECKED
 // checkMessageAccessibility returns the message only if the user is still
 // allowed to see it, along with its conversation.
 func (s *Service) checkMessageAccessibility(ctx context.Context, conversationID id.Conversation, userID id.User, messageID id.Message,
@@ -217,6 +218,7 @@ func (s *Service) checkMessageAccessibility(ctx context.Context, conversationID 
 	return conversation, message, nil
 }
 
+// ✅ CHECKED
 // resolveAuthorNotifiability returns the message author's member row and true when a reaction
 // on this message should create an unread entry for them.
 func (s *Service) resolveAuthorNotifiability(ctx context.Context, conversation model.Conversation, message model.Message, actorID id.User,

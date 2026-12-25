@@ -30,44 +30,44 @@ import (
 
 type nopPublisher struct{}
 
-func (nopPublisher) PublishEvent([]id.User, event.Event)                  {}
-func (nopPublisher) PublishEventToDevice(id.User, id.Device, event.Event) {}
+func (nopPublisher) PublishEvent([]id.User, event.Event)                    {}
+func (nopPublisher) PublishEventToSession(id.User, id.Session, event.Event) {}
 
 type recordingAuthPub struct {
-	mu      sync.Mutex
-	devices []publishedDevice
+	mu       sync.Mutex
+	sessions []publishedSession
 }
 
-type publishedDevice struct {
-	user   id.User
-	device id.Device
-	event  event.Event
+type publishedSession struct {
+	user    id.User
+	session id.Session
+	event   event.Event
 }
 
 func (p *recordingAuthPub) PublishEvent([]id.User, event.Event) {}
 
-func (p *recordingAuthPub) PublishEventToDevice(user id.User, device id.Device, e event.Event) {
+func (p *recordingAuthPub) PublishEventToSession(user id.User, session id.Session, e event.Event) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.devices = append(p.devices, publishedDevice{user: user, device: device, event: e})
+	p.sessions = append(p.sessions, publishedSession{user: user, session: session, event: e})
 }
 
-func (p *recordingAuthPub) snapshot() []publishedDevice {
+func (p *recordingAuthPub) snapshot() []publishedSession {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return append([]publishedDevice(nil), p.devices...)
+	return append([]publishedSession(nil), p.sessions...)
 }
 
 type recordingSessions struct {
 	stubSessions
-	mu          sync.Mutex
-	userKicks   []id.User
-	deviceKicks []deviceKick
+	mu           sync.Mutex
+	userKicks    []id.User
+	sessionKicks []sessionKick
 }
 
-type deviceKick struct {
-	user   id.User
-	device id.Device
+type sessionKick struct {
+	user    id.User
+	session id.Session
 }
 
 func (s *recordingSessions) Disconnect(user id.User) {
@@ -76,16 +76,16 @@ func (s *recordingSessions) Disconnect(user id.User) {
 	s.userKicks = append(s.userKicks, user)
 }
 
-func (s *recordingSessions) DisconnectDevice(user id.User, device id.Device) {
+func (s *recordingSessions) DisconnectSession(user id.User, session id.Session) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.deviceKicks = append(s.deviceKicks, deviceKick{user: user, device: device})
+	s.sessionKicks = append(s.sessionKicks, sessionKick{user: user, session: session})
 }
 
-func (s *recordingSessions) kickedDevices() []deviceKick {
+func (s *recordingSessions) kickedSessions() []sessionKick {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return append([]deviceKick(nil), s.deviceKicks...)
+	return append([]sessionKick(nil), s.sessionKicks...)
 }
 
 func (s *recordingSessions) kickedUsers() []id.User {
@@ -113,7 +113,7 @@ func TestAuthRegisterLoginRefreshLogout(t *testing.T) {
 
 	registered, err := env.svc.Register(ctx, input.Register{
 		Username: "ali", Email: "ali@example.com", Password: "password1",
-		DisplayName: "Ali", DeviceKey: "phone-1", DeviceName: "Pixel",
+		DisplayName: "Ali", InstallationKey: "phone-1", Name: "Pixel",
 		UserAgent: "test",
 	})
 	if err != nil {
@@ -125,25 +125,28 @@ func TestAuthRegisterLoginRefreshLogout(t *testing.T) {
 
 	if _, err := env.svc.Register(ctx, input.Register{
 		Username: "ali", Email: "other@example.com", Password: "password1",
-		DisplayName: "Ali", DeviceKey: "phone-2",
+		DisplayName: "Ali", InstallationKey: "phone-2",
 	}); !errors.Is(err, errcore.New(ctx, errs.UserAlreadyExistsKey)) {
 		t.Fatalf("duplicate = %v", err)
 	}
 
 	if _, err := env.svc.Login(ctx, input.Login{
-		Login: "ali", Password: "wrong-password", DeviceKey: "phone-1",
+		Login: "ali", Password: "wrong-password", InstallationKey: "phone-1",
 	}); !errors.Is(err, errcore.New(ctx, errs.UserInvalidCredentialsKey)) {
 		t.Fatalf("bad password = %v", err)
 	}
 
 	loggedIn, err := env.svc.Login(ctx, input.Login{
-		Login: "ali@example.com", Password: "password1", DeviceKey: "phone-1", DeviceName: "Pixel",
+		Login: "ali@example.com", Password: "password1", InstallationKey: "phone-1", Name: "Pixel",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if loggedIn.SessionID != registered.SessionID {
-		t.Fatalf("same device login session = %d, want %d", loggedIn.SessionID, registered.SessionID)
+	if loggedIn.SessionID == registered.SessionID {
+		t.Fatalf("same installation login reused session %d", loggedIn.SessionID)
+	}
+	if _, err := env.svc.Authenticate(ctx, input.Authenticate{AccessToken: registered.AccessToken}); !errors.Is(err, errcore.New(ctx, errs.AuthInvalidTokenKey)) {
+		t.Fatalf("old session still live after re-login = %v", err)
 	}
 
 	identity, err := env.svc.Authenticate(ctx, input.Authenticate{AccessToken: loggedIn.AccessToken})
@@ -172,16 +175,16 @@ func TestAuthRegisterLoginRefreshLogout(t *testing.T) {
 
 	var tokenCount int64
 	if err := env.db.GORM(ctx).Model(&model.UserRefreshToken{}).
-		Where("user_id = ?", loggedIn.User.ID).
+		Where("session_id = ?", loggedIn.SessionID).
 		Count(&tokenCount).Error; err != nil {
 		t.Fatal(err)
 	}
-	if tokenCount != 1 {
+	if tokenCount != 2 {
 		t.Fatalf("token rows after refresh = %d", tokenCount)
 	}
 
 	again, err := env.svc.Login(ctx, input.Login{
-		Login: "ali", Password: "password1", DeviceKey: "laptop-1",
+		Login: "ali", Password: "password1", InstallationKey: "laptop-1",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -190,7 +193,7 @@ func TestAuthRegisterLoginRefreshLogout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sessions, err := env.svc.ListSessions(ctx, input.ListSessions{UserID: again.User.ID, DeviceID: identity.DeviceID})
+	sessions, err := env.svc.ListSessions(ctx, input.ListSessions{UserID: again.User.ID, SessionID: identity.SessionID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,7 +208,7 @@ func TestAuthRegisterLoginRefreshLogout(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := env.svc.Login(ctx, input.Login{
-		Login: "ali", Password: "password1", DeviceKey: "laptop-1",
+		Login: "ali", Password: "password1", InstallationKey: "laptop-1",
 	}); !errors.Is(err, errcore.New(ctx, errs.UserInvalidCredentialsKey)) {
 		t.Fatalf("old password = %v", err)
 	}
@@ -218,107 +221,75 @@ func TestAuthRegisterLoginRefreshLogout(t *testing.T) {
 	}
 }
 
-func TestAuthDeviceUpsertAndSessionName(t *testing.T) {
+func TestAuthSessionReloginAndName(t *testing.T) {
 	ctx := context.Background()
 	env := openAuthEnv(t)
 
 	registered, err := env.svc.Register(ctx, input.Register{
 		Username: "ali", Email: "ali@example.com", Password: "password1",
-		DisplayName: "Ali", DeviceKey: "phone-1", DeviceName: "Pixel",
+		DisplayName: "Ali", InstallationKey: "phone-1", Name: "Pixel",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if _, err := env.svc.Login(ctx, input.Login{
-		Login: "ali", Password: "password1", DeviceKey: "phone-1", DeviceName: "Pixel 8",
-	}); err != nil {
+	loggedIn, err := env.svc.Login(ctx, input.Login{
+		Login: "ali", Password: "password1", InstallationKey: "phone-1", Name: "Pixel 8",
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
 
-	var deviceCount int64
-	if err := env.db.GORM(ctx).Model(&model.UserDevice{}).
-		Where("user_id = ? AND device_key = ?", registered.User.ID, "phone-1").
-		Count(&deviceCount).Error; err != nil {
+	var sessionCount int64
+	if err := env.db.GORM(ctx).Model(&model.UserSession{}).
+		Where("user_id = ? AND installation_key = ?", registered.User.ID, "phone-1").
+		Count(&sessionCount).Error; err != nil {
 		t.Fatal(err)
 	}
-	if deviceCount != 1 {
-		t.Fatalf("device rows = %d", deviceCount)
+	if sessionCount != 2 {
+		t.Fatalf("session rows = %d", sessionCount)
 	}
-	device, err := repository.NewUserDevice(env.db).GetByDeviceKey(ctx, registered.User.ID, "phone-1")
+	session, err := repository.NewUserSession(env.db).GetActiveByInstallationKey(ctx, registered.User.ID, "phone-1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if device.Name == nil || *device.Name != "Pixel 8" {
-		t.Fatalf("device name = %v", device.Name)
+	if session.ID != loggedIn.SessionID {
+		t.Fatalf("active session = %d, want %d", session.ID, loggedIn.SessionID)
 	}
-
-	if _, err := env.svc.Login(ctx, input.Login{
-		Login: "ali", Password: "password1", DeviceKey: "phone-1",
-	}); err != nil {
-		t.Fatal(err)
-	}
-	device, err = repository.NewUserDevice(env.db).GetByDeviceKey(ctx, registered.User.ID, "phone-1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if device.Name == nil || *device.Name != "Pixel 8" {
-		t.Fatalf("empty device name overwrote stored name: %v", device.Name)
-	}
-
-	identity, err := env.svc.Authenticate(ctx, input.Authenticate{AccessToken: registered.AccessToken})
-	if err != nil {
-		t.Fatal(err)
-	}
-	sessions, err := env.svc.ListSessions(ctx, input.ListSessions{UserID: registered.User.ID, DeviceID: identity.DeviceID})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(sessions) == 0 {
-		t.Fatal("expected sessions")
-	}
-	for _, session := range sessions {
-		if session.Device.Name == nil || *session.Device.Name != "Pixel 8" {
-			t.Fatalf("session device = %+v", session.Device)
-		}
+	if session.Name == nil || *session.Name != "Pixel 8" {
+		t.Fatalf("session name = %v", session.Name)
 	}
 
 	other, err := env.svc.Register(ctx, input.Register{
 		Username: "bob", Email: "bob@example.com", Password: "password1",
-		DisplayName: "Bob", DeviceKey: "phone-1", DeviceName: "Bob Phone",
+		DisplayName: "Bob", InstallationKey: "phone-1", Name: "Bob Phone",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := env.db.GORM(ctx).Model(&model.UserDevice{}).
-		Where("device_key = ?", "phone-1").
-		Count(&deviceCount).Error; err != nil {
+	if err := env.db.GORM(ctx).Model(&model.UserSession{}).
+		Where("installation_key = ?", "phone-1").
+		Count(&sessionCount).Error; err != nil {
 		t.Fatal(err)
 	}
-	if deviceCount != 2 {
-		t.Fatalf("shared device_key rows = %d", deviceCount)
+	if sessionCount != 3 {
+		t.Fatalf("shared installation_key rows = %d", sessionCount)
 	}
-	if _, err := repository.NewUserDevice(env.db).GetByDeviceKey(ctx, other.User.ID, "phone-1"); err != nil {
+	if _, err := repository.NewUserSession(env.db).GetActiveByInstallationKey(ctx, other.User.ID, "phone-1"); err != nil {
 		t.Fatal(err)
 	}
 
 	cols := tableColumns(t, env, "user_refresh_tokens")
-	if _, ok := cols["last_used_at"]; ok {
-		t.Fatal("last_used_at should be dropped")
+	if _, ok := cols["revoked_at"]; ok {
+		t.Fatal("revoked_at should be dropped")
 	}
-	if _, ok := cols["device_name"]; ok {
-		t.Fatal("device_name should be dropped")
+	if _, ok := cols["previous_token_hash"]; ok {
+		t.Fatal("previous_token_hash should be dropped")
 	}
-	if _, ok := cols["previous_token_hash"]; !ok {
-		t.Fatal("previous_token_hash is missing")
+	if _, ok := cols["rotated_at"]; !ok {
+		t.Fatal("rotated_at is missing")
 	}
 
-	loggedIn, err := env.svc.Login(ctx, input.Login{
-		Login: "ali", Password: "password1", DeviceKey: "phone-1", DeviceName: "Pixel 8",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	refreshed, err := env.svc.Refresh(ctx, input.Refresh{
 		RefreshToken: loggedIn.RefreshToken, UserAgent: "test-refresh",
 	})
@@ -335,7 +306,7 @@ func TestRefreshUnknownHashIsInvalidOnly(t *testing.T) {
 	env := openAuthEnv(t)
 	registered, err := env.svc.Register(ctx, input.Register{
 		Username: "ali", Email: "ali@example.com", Password: "password1",
-		DisplayName: "Ali", DeviceKey: "phone-1",
+		DisplayName: "Ali", InstallationKey: "phone-1",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -349,19 +320,19 @@ func TestRefreshUnknownHashIsInvalidOnly(t *testing.T) {
 	}
 }
 
-func TestRefreshPreviousTokenRevokesOnlyThatDevice(t *testing.T) {
+func TestRefreshRotatedTokenRevokesOnlyThatSession(t *testing.T) {
 	ctx := context.Background()
 	env := openAuthEnv(t)
 
 	phone, err := env.svc.Register(ctx, input.Register{
 		Username: "ali", Email: "ali@example.com", Password: "password1",
-		DisplayName: "Ali", DeviceKey: "phone-1",
+		DisplayName: "Ali", InstallationKey: "phone-1",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	laptop, err := env.svc.Login(ctx, input.Login{
-		Login: "ali", Password: "password1", DeviceKey: "laptop-1",
+		Login: "ali", Password: "password1", InstallationKey: "laptop-1",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -372,125 +343,127 @@ func TestRefreshPreviousTokenRevokesOnlyThatDevice(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	env.pub.devices = nil
-	env.sessions.deviceKicks = nil
+	env.pub.sessions = nil
+	env.sessions.sessionKicks = nil
 	if _, err := env.svc.Refresh(ctx, input.Refresh{RefreshToken: phone.RefreshToken}); !errors.Is(err, errcore.New(ctx, errs.AuthInvalidTokenKey)) {
 		t.Fatalf("replay = %v", err)
 	}
 
 	if _, err := env.svc.Authenticate(ctx, input.Authenticate{AccessToken: refreshed.AccessToken}); !errors.Is(err, errcore.New(ctx, errs.AuthInvalidTokenKey)) {
-		t.Fatalf("replayed device still live = %v", err)
+		t.Fatalf("replayed session still live = %v", err)
 	}
 	if _, err := env.svc.Authenticate(ctx, input.Authenticate{AccessToken: laptop.AccessToken}); err != nil {
-		t.Fatalf("other device revoked by replay: %v", err)
+		t.Fatalf("other session revoked by replay: %v", err)
 	}
 
-	phoneIdentity, err := env.svc.Authenticate(ctx, input.Authenticate{AccessToken: phone.AccessToken})
-	if err == nil {
-		t.Fatalf("phone access still live after reuse: %+v", phoneIdentity)
-	}
-
-	kicks := env.sessions.kickedDevices()
+	kicks := env.sessions.kickedSessions()
 	if len(kicks) != 1 {
-		t.Fatalf("device kicks = %+v", kicks)
+		t.Fatalf("session kicks = %+v", kicks)
 	}
 	events := env.pub.snapshot()
-	if len(events) != 1 || events[0].event.Name != constant.EventSessionRevoked || events[0].device != kicks[0].device {
+	if len(events) != 1 || events[0].event.Name != constant.EventSessionRevoked || events[0].session != kicks[0].session {
 		t.Fatalf("reuse events = %+v", events)
 	}
 }
 
-func TestLoginSameDeviceKeepsOneLiveToken(t *testing.T) {
+func TestLoginSameInstallationCreatesNewSession(t *testing.T) {
 	ctx := context.Background()
 	env := openAuthEnv(t)
 
 	registered, err := env.svc.Register(ctx, input.Register{
 		Username: "ali", Email: "ali@example.com", Password: "password1",
-		DisplayName: "Ali", DeviceKey: "phone-1", DeviceName: "Pixel",
+		DisplayName: "Ali", InstallationKey: "phone-1", Name: "Pixel",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	loggedIn, err := env.svc.Login(ctx, input.Login{
-		Login: "ali", Password: "password1", DeviceKey: "phone-1", DeviceName: "Pixel",
+		Login: "ali", Password: "password1", InstallationKey: "phone-1", Name: "Pixel",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if loggedIn.SessionID != registered.SessionID {
-		t.Fatalf("session id changed: %d -> %d", registered.SessionID, loggedIn.SessionID)
+	if loggedIn.SessionID == registered.SessionID {
+		t.Fatalf("session id stayed %d", registered.SessionID)
 	}
 
-	device, err := repository.NewUserDevice(env.db).GetByDeviceKey(ctx, registered.User.ID, "phone-1")
+	session, err := repository.NewUserSession(env.db).GetActiveByInstallationKey(ctx, registered.User.ID, "phone-1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	live, err := repository.NewUserRefreshToken(env.db).ListActiveByDevice(ctx, device.ID, env.svc.clock.Now())
+	live, err := repository.NewUserRefreshToken(env.db).ListActiveBySession(ctx, session.ID, env.svc.clock.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(live) != 1 || live[0].ID != registered.SessionID {
+	if len(live) != 1 || live[0].SessionID != loggedIn.SessionID {
 		t.Fatalf("live tokens = %+v", live)
 	}
-	if _, err := env.svc.Authenticate(ctx, input.Authenticate{AccessToken: registered.AccessToken}); err != nil {
-		t.Fatalf("register access after same-device login = %v", err)
+	if _, err := env.svc.Authenticate(ctx, input.Authenticate{AccessToken: registered.AccessToken}); !errors.Is(err, errcore.New(ctx, errs.AuthInvalidTokenKey)) {
+		t.Fatalf("register access after same-installation login = %v", err)
 	}
 }
 
-func TestMaxActiveSessionsCountsDevices(t *testing.T) {
+func TestMaxActiveSessionsRejectsAndAllowsCredentialRevoke(t *testing.T) {
 	ctx := context.Background()
 	env := openAuthEnv(t)
+	env.svc.maxActiveSessions = 2
 
 	registered, err := env.svc.Register(ctx, input.Register{
 		Username: "ali", Email: "ali@example.com", Password: "password1",
-		DisplayName: "Ali", DeviceKey: "device-0",
+		DisplayName: "Ali", InstallationKey: "device-0",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	for i := 1; i < constant.MaxActiveSessions; i++ {
-		if _, err := env.svc.Login(ctx, input.Login{
-			Login: "ali", Password: "password1", DeviceKey: "device-" + strconv.Itoa(i),
-		}); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	device, err := repository.NewUserDevice(env.db).GetByDeviceKey(ctx, registered.User.ID, "device-0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	now := env.svc.clock.Now()
-	if _, err := repository.NewUserRefreshToken(env.db).Create(ctx, &model.UserRefreshToken{
-		UserID: registered.User.ID, DeviceID: device.ID, TokenHash: "extra-live-row",
-		CreatedAt: now, ExpiresAt: now.Add(time.Hour),
+	if _, err := env.svc.Login(ctx, input.Login{
+		Login: "ali", Password: "password1", InstallationKey: "device-1",
 	}); err != nil {
 		t.Fatal(err)
-	}
-
-	rows, err := repository.NewUserRefreshToken(env.db).CountActiveByUser(ctx, registered.User.ID, now)
-	if err != nil || rows != int64(constant.MaxActiveSessions+1) {
-		t.Fatalf("token rows = %d, %v", rows, err)
-	}
-	devices, err := repository.NewUserRefreshToken(env.db).CountActiveDevicesByUser(ctx, registered.User.ID, now)
-	if err != nil || devices != int64(constant.MaxActiveSessions) {
-		t.Fatalf("device count = %d, %v", devices, err)
 	}
 
 	if _, err := env.svc.Login(ctx, input.Login{
-		Login: "ali", Password: "password1", DeviceKey: "device-extra",
-	}); err != nil {
-		t.Fatal(err)
+		Login: "ali", Password: "password1", InstallationKey: "device-extra",
+	}); !errors.Is(err, errcore.New(ctx, errs.AuthSessionLimitKey)) {
+		t.Fatalf("cap login = %v", err)
 	}
 
-	listed, err := env.svc.ListSessions(ctx, input.ListSessions{UserID: registered.User.ID})
+	listed, err := env.svc.ListLoginSessions(ctx, input.ListLoginSessions{Login: "ali", Password: "password1"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(listed) != constant.MaxActiveSessions {
-		t.Fatalf("sessions after cap login = %d", len(listed))
+	if len(listed) != 2 {
+		t.Fatalf("credential sessions = %d", len(listed))
+	}
+	if err := env.svc.LogoutLoginSession(ctx, input.LogoutLoginSession{
+		Login: "ali", Password: "password1", TargetID: registered.SessionID,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.svc.Login(ctx, input.Login{
+		Login: "ali", Password: "password1", InstallationKey: "device-extra",
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMaxActiveSessionsZeroIsUnlimited(t *testing.T) {
+	ctx := context.Background()
+	env := openAuthEnv(t)
+	env.svc.maxActiveSessions = 0
+
+	if _, err := env.svc.Register(ctx, input.Register{
+		Username: "ali", Email: "ali@example.com", Password: "password1",
+		DisplayName: "Ali", InstallationKey: "device-0",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i < 12; i++ {
+		if _, err := env.svc.Login(ctx, input.Login{
+			Login: "ali", Password: "password1", InstallationKey: "device-" + strconv.Itoa(i),
+		}); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -499,7 +472,7 @@ func TestConcurrentRefreshLetsOneRotateWin(t *testing.T) {
 	env := openAuthEnv(t)
 	registered, err := env.svc.Register(ctx, input.Register{
 		Username: "ali", Email: "ali@example.com", Password: "password1",
-		DisplayName: "Ali", DeviceKey: "phone-1",
+		DisplayName: "Ali", InstallationKey: "phone-1",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -507,19 +480,24 @@ func TestConcurrentRefreshLetsOneRotateWin(t *testing.T) {
 
 	var wg sync.WaitGroup
 	results := make([]error, 2)
+	tokens := make([]string, 2)
 	wg.Add(2)
 	for i := 0; i < 2; i++ {
 		go func(i int) {
 			defer wg.Done()
-			_, results[i] = env.svc.Refresh(ctx, input.Refresh{RefreshToken: registered.RefreshToken})
+			out, err := env.svc.Refresh(ctx, input.Refresh{RefreshToken: registered.RefreshToken})
+			results[i] = err
+			tokens[i] = out.RefreshToken
 		}(i)
 	}
 	wg.Wait()
 
 	successes := 0
-	for _, err := range results {
+	var winner string
+	for i, err := range results {
 		if err == nil {
 			successes++
+			winner = tokens[i]
 			continue
 		}
 		if !errors.Is(err, errcore.New(ctx, errs.AuthInvalidTokenKey)) {
@@ -529,44 +507,46 @@ func TestConcurrentRefreshLetsOneRotateWin(t *testing.T) {
 	if successes != 1 {
 		t.Fatalf("successful rotates = %d, results = %v", successes, results)
 	}
+	if _, err := env.svc.Authenticate(ctx, input.Authenticate{AccessToken: registered.AccessToken}); err != nil {
+		t.Fatalf("winner session revoked by concurrent refresh: %v", err)
+	}
+	if _, err := env.svc.Refresh(ctx, input.Refresh{RefreshToken: winner}); err != nil {
+		t.Fatalf("winner refresh token unusable: %v", err)
+	}
 }
 
-func TestDeviceRevokePublishesAndKicksThatDevice(t *testing.T) {
+func TestSessionRevokePublishesAndKicksThatSession(t *testing.T) {
 	ctx := context.Background()
 	env := openAuthEnv(t)
 
 	phone, err := env.svc.Register(ctx, input.Register{
 		Username: "ali", Email: "ali@example.com", Password: "password1",
-		DisplayName: "Ali", DeviceKey: "phone-1",
+		DisplayName: "Ali", InstallationKey: "phone-1",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	laptop, err := env.svc.Login(ctx, input.Login{
-		Login: "ali", Password: "password1", DeviceKey: "laptop-1",
+		Login: "ali", Password: "password1", InstallationKey: "laptop-1",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	tablet, err := env.svc.Login(ctx, input.Login{
-		Login: "ali", Password: "password1", DeviceKey: "tablet-1",
+		Login: "ali", Password: "password1", InstallationKey: "tablet-1",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	phoneID := mustDeviceID(t, env, phone.AccessToken)
-	laptopID := mustDeviceID(t, env, laptop.AccessToken)
-	tabletID := mustDeviceID(t, env, tablet.AccessToken)
-
-	env.pub.devices = nil
-	env.sessions.deviceKicks = nil
+	env.pub.sessions = nil
+	env.sessions.sessionKicks = nil
 	if err := env.svc.LogoutSession(ctx, input.LogoutSession{
-		UserID: phone.User.ID, DeviceID: phoneID, TargetID: laptopID,
+		UserID: phone.User.ID, SessionID: phone.SessionID, TargetID: laptop.SessionID,
 	}); err != nil {
 		t.Fatal(err)
 	}
-	assertDeviceRevoked(t, env, phone.User.ID, laptopID)
+	assertSessionRevoked(t, env, phone.User.ID, laptop.SessionID)
 	if _, err := env.svc.Authenticate(ctx, input.Authenticate{AccessToken: laptop.AccessToken}); !errors.Is(err, errcore.New(ctx, errs.AuthInvalidTokenKey)) {
 		t.Fatalf("laptop after session logout = %v", err)
 	}
@@ -574,28 +554,27 @@ func TestDeviceRevokePublishesAndKicksThatDevice(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	env.pub.devices = nil
-	env.sessions.deviceKicks = nil
+	env.pub.sessions = nil
+	env.sessions.sessionKicks = nil
 	if err := env.svc.LogoutOtherSessions(ctx, input.LogoutOtherSessions{
 		UserID: phone.User.ID, SessionID: phone.SessionID,
 	}); err != nil {
 		t.Fatal(err)
 	}
-	assertDeviceRevoked(t, env, phone.User.ID, tabletID)
+	assertSessionRevoked(t, env, phone.User.ID, tablet.SessionID)
 	if _, err := env.svc.Authenticate(ctx, input.Authenticate{AccessToken: tablet.AccessToken}); !errors.Is(err, errcore.New(ctx, errs.AuthInvalidTokenKey)) {
 		t.Fatalf("tablet after logout others = %v", err)
 	}
 
 	other, err := env.svc.Login(ctx, input.Login{
-		Login: "ali", Password: "password1", DeviceKey: "watch-1",
+		Login: "ali", Password: "password1", InstallationKey: "watch-1",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	otherID := mustDeviceID(t, env, other.AccessToken)
 
-	env.pub.devices = nil
-	env.sessions.deviceKicks = nil
+	env.pub.sessions = nil
+	env.sessions.sessionKicks = nil
 	env.sessions.userKicks = nil
 	if err := env.svc.ChangePassword(ctx, input.ChangePassword{
 		UserID: phone.User.ID, SessionID: phone.SessionID,
@@ -603,55 +582,46 @@ func TestDeviceRevokePublishesAndKicksThatDevice(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	assertDeviceRevoked(t, env, phone.User.ID, otherID)
-	for _, kick := range env.sessions.kickedDevices() {
-		if kick.device == phoneID {
-			t.Fatal("password change disconnected the current device")
+	assertSessionRevoked(t, env, phone.User.ID, other.SessionID)
+	for _, kick := range env.sessions.kickedSessions() {
+		if kick.session == phone.SessionID {
+			t.Fatal("password change disconnected the current session")
 		}
 	}
 	if len(env.sessions.kickedUsers()) != 0 {
 		t.Fatalf("password change kicked the whole user: %+v", env.sessions.kickedUsers())
 	}
 	if _, err := env.svc.Authenticate(ctx, input.Authenticate{AccessToken: phone.AccessToken}); err != nil {
-		t.Fatalf("current device after password change = %v", err)
+		t.Fatalf("current session after password change = %v", err)
 	}
 
-	env.pub.devices = nil
-	env.sessions.deviceKicks = nil
+	env.pub.sessions = nil
+	env.sessions.sessionKicks = nil
 	if err := env.svc.Logout(ctx, input.Logout{UserID: phone.User.ID, SessionID: phone.SessionID}); err != nil {
 		t.Fatal(err)
 	}
-	assertDeviceRevoked(t, env, phone.User.ID, phoneID)
+	assertSessionRevoked(t, env, phone.User.ID, phone.SessionID)
 }
 
-func mustDeviceID(t *testing.T, env authEnv, access string) id.Device {
+func assertSessionRevoked(t *testing.T, env authEnv, user id.User, session id.Session) {
 	t.Helper()
-	identity, err := env.svc.Authenticate(context.Background(), input.Authenticate{AccessToken: access})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return identity.DeviceID
-}
-
-func assertDeviceRevoked(t *testing.T, env authEnv, user id.User, device id.Device) {
-	t.Helper()
-	kicks := env.sessions.kickedDevices()
+	kicks := env.sessions.kickedSessions()
 	found := false
 	for _, kick := range kicks {
-		if kick.user == user && kick.device == device {
+		if kick.user == user && kick.session == session {
 			found = true
 			break
 		}
 	}
 	if !found {
-		t.Fatalf("missing device kick for %d: %+v", device, kicks)
+		t.Fatalf("missing session kick for %d: %+v", session, kicks)
 	}
 	for _, event := range env.pub.snapshot() {
-		if event.user == user && event.device == device && event.event.Name == constant.EventSessionRevoked {
+		if event.user == user && event.session == session && event.event.Name == constant.EventSessionRevoked {
 			return
 		}
 	}
-	t.Fatalf("missing session.revoked for device %d: %+v", device, env.pub.snapshot())
+	t.Fatalf("missing session.revoked for session %d: %+v", session, env.pub.snapshot())
 }
 
 type authEnv struct {
@@ -710,7 +680,7 @@ func openAuthEnv(t *testing.T) authEnv {
 	repo := Repository{
 		User: UserRepos{
 			UserRepository: repository.NewUser(db),
-			Device:         repository.NewUserDevice(db),
+			Session:        repository.NewUserSession(db),
 			RefreshToken:   repository.NewUserRefreshToken(db),
 			Settings:       repository.NewUserSettings(db),
 			Presence:       repository.NewUserPresence(db),
@@ -721,13 +691,14 @@ func openAuthEnv(t *testing.T) authEnv {
 	pub := &recordingAuthPub{}
 	sessions := &recordingSessions{stubSessions: stubSessions{counts: map[id.User]int{}}}
 	return authEnv{svc: NewService(Dependencies{
-		Transactor: transactor,
-		Repo:       repo,
-		Clock:      timer.New(),
-		Token:      signer,
-		Pub:        pub,
-		Events:     event.NewFactory(response.NewBuilder()),
-		Sessions:   sessions,
-		Log:        logger.Nop(),
+		Transactor:        transactor,
+		Repo:              repo,
+		Clock:             timer.New(),
+		Token:             signer,
+		MaxActiveSessions: 10,
+		Pub:               pub,
+		Events:            event.NewFactory(response.NewBuilder()),
+		Sessions:          sessions,
+		Log:               logger.Nop(),
 	}), db: db, pub: pub, sessions: sessions}
 }

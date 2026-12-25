@@ -150,8 +150,8 @@ func (h *Handler) ChangePassword(c *gin.Context) {
 // ListSessions lists active sessions.
 func (h *Handler) ListSessions(c *gin.Context) {
 	sessions, err := h.service.ListSessions(c.Request.Context(), input.ListSessions{
-		UserID:   middleware.UserID(c),
-		DeviceID: middleware.DeviceID(c),
+		UserID:    middleware.UserID(c),
+		SessionID: middleware.SessionID(c),
 	})
 	if err != nil {
 		_ = c.Error(err)
@@ -171,7 +171,7 @@ func (h *Handler) LogoutSession(c *gin.Context) {
 		_ = c.Error(err)
 		return
 	}
-	err := h.service.LogoutSession(c.Request.Context(), req.ToInput(middleware.UserID(c), middleware.DeviceID(c)))
+	err := h.service.LogoutSession(c.Request.Context(), req.ToInput(middleware.UserID(c), middleware.SessionID(c)))
 	if err != nil {
 		_ = c.Error(err)
 		return
@@ -186,6 +186,47 @@ func (h *Handler) LogoutOtherSessions(c *gin.Context) {
 		SessionID: middleware.SessionID(c),
 	})
 	if err != nil {
+		_ = c.Error(err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+// ListLoginSessions lists active sessions after verifying credentials.
+func (h *Handler) ListLoginSessions(c *gin.Context) {
+	var req request.LoginSessions
+	if err := h.BindJSON(c, &req); err != nil {
+		_ = c.Error(err)
+		return
+	}
+	if err := h.validator.Validate(c.Request.Context(), &req); err != nil {
+		_ = c.Error(err)
+		return
+	}
+	sessions, err := h.service.ListLoginSessions(c.Request.Context(), req.ToInput())
+	if err != nil {
+		_ = c.Error(err)
+		return
+	}
+	c.JSON(http.StatusOK, h.response.Sessions(sessions))
+}
+
+// LogoutLoginSession revokes one session after verifying credentials.
+func (h *Handler) LogoutLoginSession(c *gin.Context) {
+	var req request.LogoutLoginSession
+	if err := h.BindURI(c, &req); err != nil {
+		_ = c.Error(err)
+		return
+	}
+	if err := h.BindJSON(c, &req); err != nil {
+		_ = c.Error(err)
+		return
+	}
+	if err := h.validator.Validate(c.Request.Context(), &req); err != nil {
+		_ = c.Error(err)
+		return
+	}
+	if err := h.service.LogoutLoginSession(c.Request.Context(), req.ToInput()); err != nil {
 		_ = c.Error(err)
 		return
 	}

@@ -305,14 +305,10 @@ func (s *Service) selfPresence(ctx context.Context, userID id.User) (string, *ti
 }
 
 func (s *Service) effectiveStatus(userID id.User, chosen constant.PresenceMode) constant.PresenceMode {
-	if !s.hubOnline(userID) {
+	if !s.sessions.IsOnline(userID) {
 		return constant.PresenceModeOffline
 	}
 	return chosen
-}
-
-func (s *Service) hubOnline(userID id.User) bool {
-	return s.sessions.IsOnline(userID)
 }
 
 func (s *Service) connCount(userID id.User) int {

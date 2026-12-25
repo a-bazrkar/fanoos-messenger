@@ -24,7 +24,7 @@ func Authenticate(svc *service.Service) websocket.Authenticator {
 		}
 		return websocket.Identity{
 			UserID:    websocket.UserID(identity.UserID.Int64()),
-			DeviceID:  websocket.DeviceID(identity.DeviceID.Int64()),
+			SessionID: websocket.SessionID(identity.SessionID.Int64()),
 			Platform:  r.URL.Query().Get("platform"),
 			ExpiresAt: identity.ExpiresAt,
 		}, nil

@@ -70,10 +70,10 @@ type Auth struct {
 	User         Account      `json:"user"`
 }
 
-// Session is a device session a client sees.
+// Session is a client session a client sees.
 type Session struct {
-	ID         id.Device    `json:"id"`
-	DeviceName *string      `json:"device_name"`
+	ID         id.Session   `json:"id"`
+	Name       *string      `json:"name"`
 	LastSeenAt timer.Millis `json:"last_seen_at"`
 	CreatedAt  timer.Millis `json:"created_at"`
 	Current    bool         `json:"current"`
@@ -179,14 +179,14 @@ func (b *Builder) Settings(s model.UserSettings) Settings {
 }
 
 // Session builds a client session from fields already loaded on s.
-func (b *Builder) Session(s model.UserDevice) Session {
+func (b *Builder) Session(s model.UserSession) Session {
 	name := s.Name
 	if name == nil {
 		name = s.UserAgent
 	}
 	return Session{
 		ID:         s.ID,
-		DeviceName: name,
+		Name:       name,
 		LastSeenAt: s.LastSeenAt,
 		CreatedAt:  s.CreatedAt,
 	}
@@ -196,7 +196,7 @@ func (b *Builder) Session(s model.UserDevice) Session {
 func (b *Builder) Sessions(rows []output.Session) SessionList {
 	items := make([]Session, 0, len(rows))
 	for _, row := range rows {
-		item := b.Session(row.Device)
+		item := b.Session(row.Session)
 		item.Current = row.Current
 		items = append(items, item)
 	}
