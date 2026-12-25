@@ -42,6 +42,24 @@ When someone else reacts, or changes their reaction, the message author gets a `
 
 A message still lists reactions as one item per user: `id`, `user_id`, `emoji`, and `created_at`. Clients can group those items by emoji.
 
+## User relationships
+
+A friendship is one row per unordered pair. Status is `pending` or `accepted`. A block is directional: the caller blocks another user.
+
+Sending a friend request creates a pending row with the caller as requester. Sending the same outgoing request again returns the existing row and publishes nothing. If the other user already sent a pending request, sending accepts it. Already accepted friends get `friend.already_exists`.
+
+A new request is denied when either user has blocked the other, or when the target's `who_can_friend_request` is `nobody`. Existing friends and already-pending requests skip that privacy check. Accepting an incoming request, including the auto-accept on send, still checks blocks and skips `who_can_friend_request`.
+
+Only the addressee can accept. The requester accepting gets `friend.access_denied`. Accepting an already accepted pair returns the row.
+
+Removing a friendship cancels an outgoing request, declines an incoming one, or unfriends. A missing pair is `friend.not_found`.
+
+Blocking another user inserts the block and deletes any friendship or pending request in the same transaction. Blocking again returns the existing block and publishes nothing. Unblocking deletes the caller's block. Unblocking when no block exists succeeds and publishes nothing. Unblocking does not restore friendship. Blocking does not close a direct chat.
+
+`friendship.created`, `friendship.updated`, and `friendship.deleted` go to both users. `block.added` and `block.removed` go to the blocker only. Events publish only after a change commits.
+
+Mutual friends are accepted friends shared by two users. A block in either direction denies that list.
+
 ## 1. Where a call belongs
 
 | Layer | What it does | What it does not do |
