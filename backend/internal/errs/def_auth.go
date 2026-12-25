@@ -19,3 +19,7 @@ func (Auth) TokenExpired() errcore.Definition {
 func (Auth) InvalidToken() errcore.Definition {
 	return errcore.Def(AuthInvalidTokenCode, AuthInvalidTokenKey, AuthenticationCategory, "Invalid token").CloseSocket(errcore.CloseWithoutEvent)
 }
+
+func (Auth) SessionLimit() errcore.Definition {
+	return errcore.Def(AuthSessionLimitCode, AuthSessionLimitKey, ConflictCategory, "Active session limit reached")
+}

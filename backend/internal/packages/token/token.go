@@ -24,20 +24,16 @@ type subjectID = hashid.ID[subjectKind]
 type sessionKind struct{}
 type sessionID = hashid.ID[sessionKind]
 
-type deviceKind struct{}
-type deviceID = hashid.ID[deviceKind]
-
 // Access is a parsed access token.
 type Access struct {
 	UserID    int64
 	SessionID int64
-	DeviceID  int64
 	ExpiresAt time.Time
 }
 
 type accessClaims struct {
 	jwt.RegisteredClaims
-	Device string `json:"did"`
+	Session string `json:"sid"`
 }
 
 // Signer issues and checks HMAC access tokens.
@@ -65,31 +61,26 @@ func (s *Signer) RefreshTTL() time.Duration {
 	return s.refreshTTL
 }
 
-// Sign returns an access token for userID, sessionID, and deviceID, and the time it expires.
-func (s *Signer) Sign(userID, sessionIDRaw, deviceIDRaw int64) (string, time.Time, error) {
+// Sign returns an access token for userID and sessionID, and the time it expires.
+func (s *Signer) Sign(userID, sessionIDRaw int64) (string, time.Time, error) {
 	sub, err := subjectID(userID).MarshalText()
 	if err != nil {
 		return "", time.Time{}, fmt.Errorf("token: subject: %w", err)
 	}
-	jti, err := sessionID(sessionIDRaw).MarshalText()
+	sid, err := sessionID(sessionIDRaw).MarshalText()
 	if err != nil {
 		return "", time.Time{}, fmt.Errorf("token: session: %w", err)
-	}
-	did, err := deviceID(deviceIDRaw).MarshalText()
-	if err != nil {
-		return "", time.Time{}, fmt.Errorf("token: device: %w", err)
 	}
 	now := time.Now()
 	expiresAt := now.Add(s.accessTTL)
 	claims := accessClaims{
 		RegisteredClaims: jwt.RegisteredClaims{
 			Subject:   string(sub),
-			ID:        string(jti),
 			Issuer:    s.issuer,
 			IssuedAt:  jwt.NewNumericDate(now),
 			ExpiresAt: jwt.NewNumericDate(expiresAt),
 		},
-		Device: string(did),
+		Session: string(sid),
 	}
 	signed, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(s.secret)
 	if err != nil {
@@ -121,12 +112,8 @@ func (s *Signer) Parse(raw string) (Access, error) {
 		return Access{}, fmt.Errorf("%w: subject: %w", ErrInvalid, err)
 	}
 	var sid sessionID
-	if err := sid.UnmarshalParam(claims.ID); err != nil {
+	if err := sid.UnmarshalParam(claims.Session); err != nil {
 		return Access{}, fmt.Errorf("%w: session: %w", ErrInvalid, err)
-	}
-	var did deviceID
-	if err := did.UnmarshalParam(claims.Device); err != nil {
-		return Access{}, fmt.Errorf("%w: device: %w", ErrInvalid, err)
 	}
 	expiresAt := time.Time{}
 	if claims.ExpiresAt != nil {
@@ -135,7 +122,6 @@ func (s *Signer) Parse(raw string) (Access, error) {
 	return Access{
 		UserID:    userID.Int64(),
 		SessionID: sid.Int64(),
-		DeviceID:  did.Int64(),
 		ExpiresAt: expiresAt,
 	}, nil
 }

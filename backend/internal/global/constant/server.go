@@ -11,5 +11,3 @@ const (
 	PageDefaultLimit = 50
 	PageMaxLimit     = 100
 )
-
-const MaxActiveSessions = 10

@@ -148,10 +148,10 @@ func (h *Hub) SendToUsers(userIDs []UserID, ev Event) {
 	h.publish(targets, ev)
 }
 
-// SendToDevice sends ev to every open socket for userID on deviceID.
-// A zero device id sends nothing.
-func (h *Hub) SendToDevice(userID UserID, deviceID DeviceID, ev Event) {
-	h.publish(h.deviceConns(userID, deviceID), ev)
+// SendToSession sends ev to every open socket for userID on sessionID.
+// A zero session id sends nothing.
+func (h *Hub) SendToSession(userID UserID, sessionID SessionID, ev Event) {
+	h.publish(h.sessionConns(userID, sessionID), ev)
 }
 
 func (h *Hub) publish(targets []*Conn, ev Event) {
@@ -184,9 +184,9 @@ func (h *Hub) KickConn(userID UserID, connID string) bool {
 	return true
 }
 
-// KickDevice closes every connection for userID on deviceID and returns how many it found.
-func (h *Hub) KickDevice(userID UserID, deviceID DeviceID) int {
-	conns := h.deviceConns(userID, deviceID)
+// KickSession closes every connection for userID on sessionID and returns how many it found.
+func (h *Hub) KickSession(userID UserID, sessionID SessionID) int {
+	conns := h.sessionConns(userID, sessionID)
 	for _, c := range conns {
 		c.kick()
 	}
@@ -243,13 +243,13 @@ func (h *Hub) lookup(userID UserID, connID string) *Conn {
 	return h.conns[userID][connID]
 }
 
-func (h *Hub) deviceConns(userID UserID, deviceID DeviceID) []*Conn {
+func (h *Hub) sessionConns(userID UserID, sessionID SessionID) []*Conn {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	set := h.conns[userID]
 	conns := make([]*Conn, 0, len(set))
 	for _, c := range set {
-		if c.deviceID == deviceID {
+		if c.sessionID == sessionID {
 			conns = append(conns, c)
 		}
 	}

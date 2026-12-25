@@ -57,40 +57,52 @@ CREATE TABLE user_presence (
 ) STRICT;
 
 
--- ---------------------------- DEVICES -------------------------------------
+-- ---------------------------- SESSIONS ------------------------------------
 
-CREATE TABLE user_devices (
-    id           INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id      INTEGER NOT NULL REFERENCES users(id),
-    device_key    TEXT NOT NULL,
-    name          TEXT,
-    user_agent    TEXT,
-    created_at    INTEGER NOT NULL,
-    last_seen_at  INTEGER NOT NULL,
-
-    UNIQUE (user_id, device_key)
+CREATE TABLE user_sessions (
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id          INTEGER NOT NULL REFERENCES users(id),
+    installation_key TEXT NOT NULL,
+    name             TEXT,
+    user_agent        TEXT,
+    created_at        INTEGER NOT NULL,
+    last_seen_at      INTEGER NOT NULL,
+    revoked_at        INTEGER
 ) STRICT;
+
+-- Only one active session per client installation.
+CREATE UNIQUE INDEX user_sessions_active_installation_uq
+    ON user_sessions (user_id, installation_key)
+    WHERE revoked_at IS NULL;
+
+CREATE INDEX user_sessions_user_idx
+    ON user_sessions (user_id);
 
 
 -- ---------------------------- REFRESH TOKENS --------------------------------
 
 CREATE TABLE user_refresh_tokens (
-    id           INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id      INTEGER NOT NULL REFERENCES users(id),
-    device_id    INTEGER NOT NULL REFERENCES user_devices(id),
-    token_hash           TEXT NOT NULL UNIQUE,
-    previous_token_hash  TEXT,
-    created_at           INTEGER NOT NULL,
-    expires_at           INTEGER NOT NULL,
-    revoked_at           INTEGER
-
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id     INTEGER NOT NULL REFERENCES users(id),
+    session_id  INTEGER NOT NULL REFERENCES user_sessions(id),
+    token_hash  TEXT NOT NULL UNIQUE,
+    created_at  INTEGER NOT NULL,
+    expires_at  INTEGER NOT NULL,
+    rotated_at  INTEGER
 ) STRICT;
 
-CREATE INDEX user_refresh_tokens_user_idx    ON user_refresh_tokens (user_id);
-CREATE INDEX user_refresh_tokens_device_idx  ON user_refresh_tokens (device_id);
-CREATE INDEX user_refresh_tokens_expires_idx ON user_refresh_tokens (expires_at);
-CREATE UNIQUE INDEX user_refresh_tokens_previous_hash_uq
-    ON user_refresh_tokens (previous_token_hash) WHERE previous_token_hash IS NOT NULL;
+CREATE INDEX user_refresh_tokens_user_idx
+    ON user_refresh_tokens (user_id);
+
+CREATE INDEX user_refresh_tokens_session_idx
+    ON user_refresh_tokens (session_id);
+
+CREATE INDEX user_refresh_tokens_expires_idx
+    ON user_refresh_tokens (expires_at);
+
+CREATE UNIQUE INDEX user_refresh_tokens_live_uq
+    ON user_refresh_tokens (session_id)
+    WHERE rotated_at IS NULL;
 
 
 -- ---------------------------- FRIENDSHIPS --------------------------------

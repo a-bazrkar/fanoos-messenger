@@ -52,18 +52,18 @@ func TestUserAndMessageMarshalHashids(t *testing.T) {
 		t.Fatalf("message = %d", message)
 	}
 
-	deviceText, err := Device(7).MarshalText()
-	if err != nil || len(deviceText) < 10 {
-		t.Fatalf("device hashid = %q, %v", deviceText, err)
+	sessionText, err := Session(7).MarshalText()
+	if err != nil || len(sessionText) < 10 {
+		t.Fatalf("session hashid = %q, %v", sessionText, err)
 	}
-	if string(deviceText) != string(userText) {
-		t.Fatalf("device %q user %q", deviceText, userText)
+	if string(sessionText) != string(userText) {
+		t.Fatalf("session %q user %q", sessionText, userText)
 	}
-	var device Device
-	if err := json.Unmarshal(raw, &device); err != nil {
+	var session Session
+	if err := json.Unmarshal(raw, &session); err != nil {
 		t.Fatal(err)
 	}
-	if device != 7 {
-		t.Fatalf("device = %d", device)
+	if session != 7 {
+		t.Fatalf("session = %d", session)
 	}
 }

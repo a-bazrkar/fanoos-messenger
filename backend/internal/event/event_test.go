@@ -93,7 +93,7 @@ func TestFactoryNamesAndPayloads(t *testing.T) {
 		{"user presence", f.UserPresenceChanged(33, constant.PresenceModeOnline), constant.EventUserPresenceChanged, []string{"user_id", "status"}},
 		{"user last seen", f.UserLastSeenUpdated(33, now), constant.EventUserLastSeenUpdated, []string{"user_id", "last_seen_at"}},
 		{"user settings", f.UserSettingsUpdated(settings), constant.EventUserSettingsUpdated, []string{"presence_mode"}},
-		{"session revoked", f.SessionRevoked(99), constant.EventSessionRevoked, []string{"device_id"}},
+		{"session revoked", f.SessionRevoked(99), constant.EventSessionRevoked, []string{"session_id"}},
 		{"typing", f.Typing(22, 33), constant.EventTyping, []string{"conversation_id", "user_id"}},
 	}
 

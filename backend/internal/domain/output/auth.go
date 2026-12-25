@@ -14,7 +14,7 @@ type Auth struct {
 	RefreshToken string
 	ExpiresAt    time.Time
 	User         model.User
-	SessionID    id.RefreshToken
+	SessionID    id.Session
 	Status       string
 	LastSeenAt   *timer.Millis
 }
@@ -26,16 +26,15 @@ type Account struct {
 	LastSeenAt *timer.Millis
 }
 
-// Session is one device that still has an active refresh token.
+// Session is one active client session.
 type Session struct {
-	Device  model.UserDevice
+	Session model.UserSession
 	Current bool
 }
 
 // Identity is a verified access token.
 type Identity struct {
 	UserID    id.User
-	SessionID id.RefreshToken
-	DeviceID  id.Device
+	SessionID id.Session
 	ExpiresAt time.Time
 }

@@ -5,7 +5,7 @@ type UserID int64
 
 func (id UserID) Int64() int64 { return int64(id) }
 
-// DeviceID is the authenticated device attached to a connection.
-type DeviceID int64
+// SessionID is the authenticated session attached to a connection.
+type SessionID int64
 
-func (id DeviceID) Int64() int64 { return int64(id) }
+func (id SessionID) Int64() int64 { return int64(id) }

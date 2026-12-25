@@ -276,38 +276,38 @@ func TestRevokeResolveVerifyAcceptAndEditWrites(t *testing.T) {
 
 	user := createScopeUser(t, ctx, db, "ali", "ali@example.com", now)
 	other := createScopeUser(t, ctx, db, "sam", "sam@example.com", now)
-	device, err := NewUserDevice(db).Create(ctx, &model.UserDevice{
-		UserID: user.ID, DeviceKey: "phone-1", CreatedAt: now, LastSeenAt: now,
+	session, err := NewUserSession(db).Create(ctx, &model.UserSession{
+		UserID: user.ID, InstallationKey: "phone-1", CreatedAt: now, LastSeenAt: now,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	tokens := NewUserRefreshToken(db)
 	token, err := tokens.Create(ctx, &model.UserRefreshToken{
-		UserID: user.ID, DeviceID: device.ID, TokenHash: "hash", CreatedAt: now, ExpiresAt: now + 10,
+		UserID: user.ID, SessionID: session.ID, TokenHash: "hash", CreatedAt: now, ExpiresAt: now + 10,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := tokens.Revoke(ctx, token.ID, now+1); err != nil {
+	if err := tokens.Rotate(ctx, token.ID, "hash", now+1); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := tokens.UpdateExpiresAt(ctx, token.ID, now+20); !errors.Is(err, errcore.New(ctx, errs.RefreshTokenNotFoundKey)) {
-		t.Fatalf("expires on revoked token = %v", err)
+		t.Fatalf("expires on rotated token = %v", err)
 	}
-	revoked, err := tokens.GetByIDWithRevoked(ctx, token.ID)
-	if err != nil || revoked.RevokedAt == nil || *revoked.RevokedAt != now+1 {
-		t.Fatalf("revoked = %+v, %v", revoked, err)
+	rotated, err := tokens.GetByIDWithRotate(ctx, token.ID)
+	if err != nil || rotated.RotatedAt == nil || *rotated.RotatedAt != now+1 {
+		t.Fatalf("rotated = %+v, %v", rotated, err)
 	}
-	if err := tokens.Revoke(ctx, token.ID, now+2); !errors.Is(err, errcore.New(ctx, errs.RefreshTokenNotFoundKey)) {
-		t.Fatalf("second revoke = %v", err)
+	if err := tokens.Rotate(ctx, token.ID, "hash", now+2); !errors.Is(err, errcore.New(ctx, errs.AuthInvalidTokenKey)) {
+		t.Fatalf("second rotate = %v", err)
 	}
-	still, err := tokens.GetByIDWithRevoked(ctx, token.ID)
-	if err != nil || still.RevokedAt == nil || *still.RevokedAt != now+1 {
-		t.Fatalf("revoke overwritten = %+v, %v", still, err)
+	still, err := tokens.GetByIDWithRotate(ctx, token.ID)
+	if err != nil || still.RotatedAt == nil || *still.RotatedAt != now+1 {
+		t.Fatalf("rotate overwritten = %+v, %v", still, err)
 	}
-	if err := tokens.Revoke(ctx, 0, now+3); !errors.Is(err, errcore.New(ctx, errs.RefreshTokenNotFoundKey)) {
-		t.Fatalf("missing revoke = %v", err)
+	if err := tokens.Rotate(ctx, 0, "hash", now+3); !errors.Is(err, errcore.New(ctx, errs.AuthInvalidTokenKey)) {
+		t.Fatalf("missing rotate = %v", err)
 	}
 
 	group, err := NewConversation(db).Create(ctx, &model.Conversation{

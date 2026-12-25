@@ -24,7 +24,7 @@ func TestMain(m *testing.M) {
 
 func TestSignParseRoundTrip(t *testing.T) {
 	signer := testSigner(t)
-	raw, expires, err := signer.Sign(int64(7), int64(11), int64(13))
+	raw, expires, err := signer.Sign(int64(7), int64(11))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +35,7 @@ func TestSignParseRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.UserID != 7 || got.SessionID != 11 || got.DeviceID != 13 {
+	if got.UserID != 7 || got.SessionID != 11 {
 		t.Fatalf("access = %+v", got)
 	}
 	if got.ExpiresAt.IsZero() {
@@ -49,11 +49,8 @@ func TestSignParseRoundTrip(t *testing.T) {
 	if claims.Subject == "7" || claims.Subject == "" {
 		t.Fatalf("subject = %q", claims.Subject)
 	}
-	if claims.ID == "11" || claims.ID == "" {
-		t.Fatalf("jti = %q", claims.ID)
-	}
-	if claims.Device == "13" || claims.Device == "" {
-		t.Fatalf("did = %q", claims.Device)
+	if claims.Session == "11" || claims.Session == "" {
+		t.Fatalf("sid = %q", claims.Session)
 	}
 }
 
@@ -74,23 +71,18 @@ func TestParseExpired(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	jti, err := hashid.ID[sessionKind](11).MarshalText()
-	if err != nil {
-		t.Fatal(err)
-	}
-	did, err := hashid.ID[deviceKind](13).MarshalText()
+	sid, err := hashid.ID[sessionKind](11).MarshalText()
 	if err != nil {
 		t.Fatal(err)
 	}
 	claims := accessClaims{
 		RegisteredClaims: jwt.RegisteredClaims{
 			Subject:   string(sub),
-			ID:        string(jti),
 			Issuer:    "love",
 			IssuedAt:  jwt.NewNumericDate(now.Add(-2 * time.Minute)),
 			ExpiresAt: jwt.NewNumericDate(now.Add(-time.Minute)),
 		},
-		Device: string(did),
+		Session: string(sid),
 	}
 	raw, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(strings.Repeat("k", 32)))
 	if err != nil {

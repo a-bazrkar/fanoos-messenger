@@ -180,8 +180,8 @@ func (f *Factory) UserSettingsUpdated(settings model.UserSettings) Event {
 }
 
 // SessionRevoked builds a session.revoked event.
-func (f *Factory) SessionRevoked(device id.Device) Event {
-	return Event{Name: constant.EventSessionRevoked, Data: f.b.SessionRevoked(device)}
+func (f *Factory) SessionRevoked(session id.Session) Event {
+	return Event{Name: constant.EventSessionRevoked, Data: f.b.SessionRevoked(session)}
 }
 
 // Typing builds a typing event.

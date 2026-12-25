@@ -58,6 +58,7 @@ func Load() (*Config, error) {
 			AccessTTL:  loadDuration("TOKEN_ACCESS_TTL"),
 			RefreshTTL: loadDuration("TOKEN_REFRESH_TTL"),
 		},
+		MaxActiveSessions: loadInt("AUTH_MAX_ACTIVE_SESSIONS"),
 		HashID: hashid.Config{
 			Salt:      loadString("HASHID_SALT"),
 			MinLength: loadInt("HASHID_MIN_LENGTH"),

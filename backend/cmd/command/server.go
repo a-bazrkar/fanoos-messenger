@@ -116,7 +116,7 @@ func (cmd *Server) main(ctx context.Context, cfg *config.Config) error {
 	repo := service.Repository{
 		User: service.UserRepos{
 			UserRepository: repository.NewUser(db),
-			Device:         repository.NewUserDevice(db),
+			Session:        repository.NewUserSession(db),
 			RefreshToken:   repository.NewUserRefreshToken(db),
 			Friendship:     repository.NewUserFriendship(db),
 			Block:          repository.NewUserBlock(db),
@@ -161,15 +161,16 @@ func (cmd *Server) main(ctx context.Context, cfg *config.Config) error {
 
 	// create service
 	svc := service.NewService(service.Dependencies{
-		Transactor: transactor,
-		Repo:       repo,
-		Clock:      clock,
-		Token:      signer,
-		Pub:        pub,
-		Events:     factory,
-		Sessions:   sessions,
-		Cache:      cache,
-		Log:        cmd.logger,
+		Transactor:        transactor,
+		Repo:              repo,
+		Clock:             clock,
+		Token:             signer,
+		MaxActiveSessions: cfg.MaxActiveSessions,
+		Pub:               pub,
+		Events:            factory,
+		Sessions:          sessions,
+		Cache:             cache,
+		Log:               cmd.logger,
 	})
 
 	// create HTTP and WebSocket handlers

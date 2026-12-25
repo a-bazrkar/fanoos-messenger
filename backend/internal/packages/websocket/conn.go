@@ -20,7 +20,7 @@ import (
 // Identity is the user attached to a connection at upgrade time.
 type Identity struct {
 	UserID    UserID
-	DeviceID  DeviceID
+	SessionID SessionID
 	Platform  string
 	ExpiresAt time.Time
 }
@@ -32,11 +32,11 @@ type outbound struct {
 	normalClose bool
 }
 
-// Conn is one accepted socket. UserID, DeviceID, and Platform do not change after creation.
+// Conn is one accepted socket. UserID, SessionID, and Platform do not change after creation.
 type Conn struct {
 	id        string
 	userID    UserID
-	deviceID  DeviceID
+	sessionID SessionID
 	platform  string
 	expiresAt time.Time
 	raw       *gorillaws.Conn
@@ -66,7 +66,7 @@ func newConn(raw *gorillaws.Conn, hub *Hub, id string, identity Identity, parent
 	return &Conn{
 		id:        id,
 		userID:    identity.UserID,
-		deviceID:  identity.DeviceID,
+		sessionID: identity.SessionID,
 		platform:  identity.Platform,
 		expiresAt: identity.ExpiresAt,
 		raw:       raw,
@@ -98,9 +98,9 @@ func (c *Conn) UserID() UserID {
 	return c.userID
 }
 
-// DeviceID returns the authenticated device captured at upgrade. Zero means none was set.
-func (c *Conn) DeviceID() DeviceID {
-	return c.deviceID
+// SessionID returns the authenticated session captured at upgrade. Zero means none was set.
+func (c *Conn) SessionID() SessionID {
+	return c.sessionID
 }
 
 // Platform returns the optional client platform captured at upgrade.

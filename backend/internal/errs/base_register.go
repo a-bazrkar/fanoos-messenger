@@ -19,7 +19,7 @@ func Catalogs() []any {
 		Invite{},
 		JoinRequest{},
 		RefreshToken{},
-		Device{},
+		Session{},
 		Validation{},
 		Database{},
 		Platform{},

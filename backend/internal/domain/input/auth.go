@@ -7,22 +7,22 @@ import (
 
 // Register creates an account and the first session.
 type Register struct {
-	Username    string
-	Email       string
-	Password    string
-	DisplayName string
-	DeviceKey   string
-	DeviceName  string
-	UserAgent   string
+	Username        string
+	Email           string
+	Password        string
+	DisplayName     string
+	InstallationKey string
+	Name            string
+	UserAgent       string
 }
 
 // Login starts a session for an existing account.
 type Login struct {
-	Login      string
-	Password   string
-	DeviceKey  string
-	DeviceName string
-	UserAgent  string
+	Login           string
+	Password        string
+	InstallationKey string
+	Name            string
+	UserAgent       string
 }
 
 // Refresh rotates a refresh token.
@@ -34,7 +34,7 @@ type Refresh struct {
 // Logout revokes the current session.
 type Logout struct {
 	UserID    id.User
-	SessionID id.RefreshToken
+	SessionID id.Session
 }
 
 // LogoutAll revokes every session for the user.
@@ -50,33 +50,46 @@ type Me struct {
 // ChangePassword updates the password and revokes other sessions.
 type ChangePassword struct {
 	UserID          id.User
-	SessionID       id.RefreshToken
+	SessionID       id.Session
 	CurrentPassword string
 	NewPassword     string
 }
 
 // ListSessions lists active sessions for the user.
 type ListSessions struct {
-	UserID   id.User
-	DeviceID id.Device
+	UserID    id.User
+	SessionID id.Session
 }
 
-// LogoutSession revokes one other session.
+// LogoutSession revokes one session.
 type LogoutSession struct {
-	UserID   id.User
-	DeviceID id.Device
-	TargetID id.Device
+	UserID    id.User
+	SessionID id.Session
+	TargetID  id.Session
 }
 
 // LogoutOtherSessions revokes every session except the current one.
 type LogoutOtherSessions struct {
 	UserID    id.User
-	SessionID id.RefreshToken
+	SessionID id.Session
 }
 
 // Authenticate checks a presented access token.
 type Authenticate struct {
 	AccessToken string
+}
+
+// ListLoginSessions lists active sessions after verifying credentials.
+type ListLoginSessions struct {
+	Login    string
+	Password string
+}
+
+// LogoutLoginSession revokes one session after verifying credentials.
+type LogoutLoginSession struct {
+	Login    string
+	Password string
+	TargetID id.Session
 }
 
 // GetSettings loads the authenticated user's settings.

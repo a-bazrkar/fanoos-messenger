@@ -39,6 +39,9 @@ const (
 
 	AuthInvalidTokenCode errcore.Code = 10024
 	AuthInvalidTokenKey  errcore.Key  = "auth.invalid_token"
+
+	AuthSessionLimitCode errcore.Code = 10025
+	AuthSessionLimitKey  errcore.Key  = "auth.session_limit"
 )
 
 // Friend codes
@@ -152,10 +155,10 @@ const (
 	RefreshTokenNotFoundKey  errcore.Key  = "refresh_token.not_found"
 )
 
-// Device codes
+// Session codes
 const (
-	DeviceNotFoundCode errcore.Code = 10173
-	DeviceNotFoundKey  errcore.Key  = "device.not_found"
+	SessionNotFoundCode errcore.Code = 10173
+	SessionNotFoundKey  errcore.Key  = "session.not_found"
 )
 
 // Validation codes

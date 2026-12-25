@@ -95,63 +95,69 @@ func TestMemberGroupHidesLeftMembers(t *testing.T) {
 	}
 }
 
-func TestRefreshTokenHidesRevokedAndExpired(t *testing.T) {
+func TestRefreshTokenHidesRotatedAndExpired(t *testing.T) {
 	ctx := context.Background()
 	db := openScopeDB(t)
 	now := timer.Millis(1_700_000_000_000)
 	tokens := NewUserRefreshToken(db)
 	user := createScopeUser(t, ctx, db, "ali", "ali@example.com", now)
-	device, err := NewUserDevice(db).Create(ctx, &model.UserDevice{
-		UserID: user.ID, DeviceKey: "phone-1", CreatedAt: now, LastSeenAt: now,
+	session, err := NewUserSession(db).Create(ctx, &model.UserSession{
+		UserID: user.ID, InstallationKey: "phone-1", CreatedAt: now, LastSeenAt: now,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	live, err := tokens.Create(ctx, &model.UserRefreshToken{
-		UserID: user.ID, DeviceID: device.ID, TokenHash: "live", CreatedAt: now, ExpiresAt: now + 10,
+		UserID: user.ID, SessionID: session.ID, TokenHash: "live", CreatedAt: now, ExpiresAt: now + 10,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	revoked, err := tokens.Create(ctx, &model.UserRefreshToken{
-		UserID: user.ID, DeviceID: device.ID, TokenHash: "revoked", CreatedAt: now, ExpiresAt: now + 10,
+	if err := tokens.Rotate(ctx, live.ID, "live", now+1); err != nil {
+		t.Fatal(err)
+	}
+	next, err := tokens.Create(ctx, &model.UserRefreshToken{
+		UserID: user.ID, SessionID: session.ID, TokenHash: "next", CreatedAt: now, ExpiresAt: now + 10,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := tokens.Revoke(ctx, revoked.ID, now+1); err != nil {
+	expiredSession, err := NewUserSession(db).Create(ctx, &model.UserSession{
+		UserID: user.ID, InstallationKey: "phone-2", CreatedAt: now, LastSeenAt: now,
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
 	expired, err := tokens.Create(ctx, &model.UserRefreshToken{
-		UserID: user.ID, DeviceID: device.ID, TokenHash: "expired", CreatedAt: now, ExpiresAt: now,
+		UserID: user.ID, SessionID: expiredSession.ID, TokenHash: "expired", CreatedAt: now, ExpiresAt: now,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if _, err := tokens.GetByHash(ctx, "live", now); err != nil {
+	if _, err := tokens.GetByHash(ctx, "next", now); err != nil {
 		t.Fatalf("get live hash = %v", err)
 	}
-	if _, err := tokens.GetByHashWithRevoked(ctx, "live"); err != nil {
-		t.Fatalf("get live hash with revoked = %v", err)
+	if _, err := tokens.GetByHashWithRotate(ctx, "next"); err != nil {
+		t.Fatalf("get live hash with rotate = %v", err)
 	}
-	if _, err := tokens.GetByHash(ctx, "revoked", now); !errors.Is(err, errcore.New(ctx, errs.RefreshTokenNotFoundKey)) {
-		t.Fatalf("get revoked hash = %v", err)
+	if _, err := tokens.GetByHash(ctx, "live", now); !errors.Is(err, errcore.New(ctx, errs.RefreshTokenNotFoundKey)) {
+		t.Fatalf("get rotated hash = %v", err)
 	}
-	gotRevoked, err := tokens.GetByHashWithRevoked(ctx, "revoked")
-	if err != nil || gotRevoked.RevokedAt == nil {
-		t.Fatalf("get revoked with revoked = %+v, %v", gotRevoked, err)
+	gotRotated, err := tokens.GetByHashWithRotate(ctx, "live")
+	if err != nil || gotRotated.RotatedAt == nil {
+		t.Fatalf("get rotated with rotate = %+v, %v", gotRotated, err)
 	}
 	if _, err := tokens.GetByID(ctx, expired.ID, now); !errors.Is(err, errcore.New(ctx, errs.RefreshTokenNotFoundKey)) {
 		t.Fatalf("get expired = %v", err)
 	}
-	gotExpired, err := tokens.GetByIDWithRevoked(ctx, expired.ID)
+	gotExpired, err := tokens.GetByIDWithRotate(ctx, expired.ID)
 	if err != nil || gotExpired.ID != expired.ID {
-		t.Fatalf("get expired with revoked = %+v, %v", gotExpired, err)
+		t.Fatalf("get expired with rotate = %+v, %v", gotExpired, err)
 	}
 	listed, err := tokens.ListByUser(ctx, user.ID, now)
-	if err != nil || len(listed) != 1 || listed[0].ID != live.ID {
+	if err != nil || len(listed) != 1 || listed[0].ID != next.ID {
 		t.Fatalf("list = %+v, %v", listed, err)
 	}
 }

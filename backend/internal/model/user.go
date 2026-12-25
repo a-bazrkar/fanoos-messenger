@@ -55,36 +55,36 @@ func (UserPresence) TableName() string {
 	return "user_presence"
 }
 
-type UserDevice struct {
-	ID         id.Device
-	UserID     id.User
-	DeviceKey  string
-	Name       *string
-	UserAgent  *string
-	CreatedAt  timer.Millis `gorm:"autoCreateTime:false"`
-	LastSeenAt timer.Millis
+type UserSession struct {
+	ID              id.Session
+	UserID          id.User
+	InstallationKey string
+	Name            *string
+	UserAgent       *string
+	CreatedAt       timer.Millis `gorm:"autoCreateTime:false"`
+	LastSeenAt      timer.Millis
+	RevokedAt       *timer.Millis
 
 	// relations
 	User *User
 }
 
-func (UserDevice) TableName() string {
-	return "user_devices"
+func (UserSession) TableName() string {
+	return "user_sessions"
 }
 
 type UserRefreshToken struct {
-	ID                id.RefreshToken
-	UserID            id.User
-	DeviceID          id.Device
-	TokenHash         string
-	PreviousTokenHash *string
-	CreatedAt         timer.Millis `gorm:"autoCreateTime:false"`
-	ExpiresAt         timer.Millis
-	RevokedAt         *timer.Millis
+	ID        id.RefreshToken
+	UserID    id.User
+	SessionID id.Session
+	TokenHash string
+	CreatedAt timer.Millis `gorm:"autoCreateTime:false"`
+	ExpiresAt timer.Millis
+	RotatedAt *timer.Millis
 
 	// relations
-	User   *User
-	Device *UserDevice
+	User    *User
+	Session *UserSession
 }
 
 func (UserRefreshToken) TableName() string {
