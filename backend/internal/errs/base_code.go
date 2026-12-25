@@ -140,6 +140,24 @@ const (
 	InviteAccessDeniedKey  errcore.Key  = "invite.access_denied"
 )
 
+// Join request codes
+const (
+	JoinRequestNotFoundCode errcore.Code = 10171
+	JoinRequestNotFoundKey  errcore.Key  = "join_request.not_found"
+)
+
+// Refresh token codes
+const (
+	RefreshTokenNotFoundCode errcore.Code = 10172
+	RefreshTokenNotFoundKey  errcore.Key  = "refresh_token.not_found"
+)
+
+// Device codes
+const (
+	DeviceNotFoundCode errcore.Code = 10173
+	DeviceNotFoundKey  errcore.Key  = "device.not_found"
+)
+
 // Validation codes
 const (
 	ValidationInvalidInputCode errcore.Code = 10121

@@ -53,7 +53,7 @@ type MemberPin struct {
 }
 
 // Member builds a client member from fields already loaded on m.
-func (b *Builder) Member(m model.Member) Member {
+func (b *Builder) Member(m model.Member, now timer.Millis) Member {
 	out := Member{
 		ID:                     m.ID,
 		ConversationID:         m.ConversationID,
@@ -86,7 +86,7 @@ func (b *Builder) Member(m model.Member) Member {
 			JoinedAt:                m.Group.JoinedAt,
 			LeftAt:                  m.Group.LeftAt,
 			LeftReason:              leftReason,
-			IsSilenced:              m.Group.IsSilenced,
+			IsSilenced:              m.Group.Silenced(now),
 			SilencedUntil:           m.Group.SilencedUntil,
 		}
 	}

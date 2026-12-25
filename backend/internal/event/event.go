@@ -65,13 +65,13 @@ func (f *Factory) ReactionRemoved(conv id.Conversation, msg id.Message, user id.
 }
 
 // ConversationCreated builds a conversation.created event.
-func (f *Factory) ConversationCreated(c model.Conversation) Event {
-	return Event{Name: constant.EventConversationCreated, Data: f.b.Conversation(c)}
+func (f *Factory) ConversationCreated(c model.Conversation, now timer.Millis) Event {
+	return Event{Name: constant.EventConversationCreated, Data: f.b.Conversation(c, now)}
 }
 
 // ConversationUpdated builds a conversation.updated event.
-func (f *Factory) ConversationUpdated(c model.Conversation) Event {
-	return Event{Name: constant.EventConversationUpdated, Data: f.b.Conversation(c)}
+func (f *Factory) ConversationUpdated(c model.Conversation, now timer.Millis) Event {
+	return Event{Name: constant.EventConversationUpdated, Data: f.b.Conversation(c, now)}
 }
 
 // ConversationDeleted builds a conversation.deleted event.
@@ -90,23 +90,23 @@ func (f *Factory) ConversationCleared(conv id.Conversation, clearedBefore *id.Me
 }
 
 // MemberJoined builds a member.joined event.
-func (f *Factory) MemberJoined(m model.Member) Event {
-	return Event{Name: constant.EventMemberJoined, Data: f.b.Member(m)}
+func (f *Factory) MemberJoined(m model.Member, now timer.Millis) Event {
+	return Event{Name: constant.EventMemberJoined, Data: f.b.Member(m, now)}
 }
 
 // MemberUpdated builds a member.updated event.
-func (f *Factory) MemberUpdated(m model.Member) Event {
-	return Event{Name: constant.EventMemberUpdated, Data: f.b.Member(m)}
+func (f *Factory) MemberUpdated(m model.Member, now timer.Millis) Event {
+	return Event{Name: constant.EventMemberUpdated, Data: f.b.Member(m, now)}
 }
 
 // MemberLeft builds a member.left event.
-func (f *Factory) MemberLeft(m model.Member) Event {
-	return Event{Name: constant.EventMemberLeft, Data: f.b.Member(m)}
+func (f *Factory) MemberLeft(m model.Member, now timer.Millis) Event {
+	return Event{Name: constant.EventMemberLeft, Data: f.b.Member(m, now)}
 }
 
 // MemberPreferencesUpdated builds a member.preferences_updated event.
-func (f *Factory) MemberPreferencesUpdated(m model.Member) Event {
-	return Event{Name: constant.EventMemberPreferencesUpdated, Data: f.b.Member(m)}
+func (f *Factory) MemberPreferencesUpdated(m model.Member, now timer.Millis) Event {
+	return Event{Name: constant.EventMemberPreferencesUpdated, Data: f.b.Member(m, now)}
 }
 
 // JoinRequestSent builds a join_request.sent event.

@@ -14,6 +14,7 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/repository/dbutil"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // Conversation persists conversation rows.
@@ -113,13 +114,20 @@ func (r *Conversation) GetByIdempotencyKey(ctx context.Context, createdBy id.Use
 	return conversation, nil
 }
 
-// UpdateTimestamp updates a conversation's updated_at and returns the reloaded row.
-func (r *Conversation) UpdateTimestamp(ctx context.Context, id id.Conversation, updatedAt timer.Millis) (model.Conversation, error) {
-	err := r.db.GORM(ctx).Model(&model.Conversation{}).Where("id = ?", id).Update("updated_at", updatedAt).Error
-	if err != nil {
-		return model.Conversation{}, dbutil.ClassifyError(ctx, err)
+// UpdateTimestamp updates a conversation's updated_at and returns the stored row.
+func (r *Conversation) UpdateTimestamp(ctx context.Context, convID id.Conversation, updatedAt timer.Millis) (model.Conversation, error) {
+	var conversation model.Conversation
+	res := r.db.GORM(ctx).Model(&conversation).
+		Clauses(clause.Returning{}).
+		Where("id = ? AND deleted_at IS NULL", convID).
+		Update("updated_at", updatedAt)
+	if res.Error != nil {
+		return model.Conversation{}, dbutil.ClassifyError(ctx, res.Error)
 	}
-	return r.GetByID(ctx, id)
+	if res.RowsAffected == 0 {
+		return model.Conversation{}, errcore.New(ctx, errs.ConversationNotFoundKey)
+	}
+	return conversation, nil
 }
 
 // SoftDelete marks a conversation deleted. It returns the not-found error when no live row matched.
@@ -134,16 +142,4 @@ func (r *Conversation) SoftDelete(ctx context.Context, convID id.Conversation, a
 		return errcore.New(ctx, errs.ConversationNotFoundKey)
 	}
 	return nil
-}
-
-// Restore clears soft-delete on a conversation and returns the reloaded row.
-func (r *Conversation) Restore(ctx context.Context, id id.Conversation, updatedAt timer.Millis) (model.Conversation, error) {
-	err := r.db.GORM(ctx).Model(&model.Conversation{}).Where("id = ?", id).Updates(map[string]any{
-		"deleted_at": nil,
-		"updated_at": updatedAt,
-	}).Error
-	if err != nil {
-		return model.Conversation{}, dbutil.ClassifyError(ctx, err)
-	}
-	return r.GetByID(ctx, id)
 }

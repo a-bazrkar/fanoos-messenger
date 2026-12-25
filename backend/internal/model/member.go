@@ -60,6 +60,11 @@ func (MemberGroup) TableName() string {
 	return "member_groups"
 }
 
+// Silenced reports whether this group member is silenced at now.
+func (g MemberGroup) Silenced(now timer.Millis) bool {
+	return g.IsSilenced && (g.SilencedUntil == nil || *g.SilencedUntil > now)
+}
+
 type MemberMessageDelete struct {
 	MessageID id.Message `gorm:"primaryKey"`
 	MemberID  id.Member  `gorm:"primaryKey"`

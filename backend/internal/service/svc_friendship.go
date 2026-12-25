@@ -117,7 +117,10 @@ func (s *Service) SendFriendRequest(ctx context.Context, in input.SendFriendRequ
 			return model.UserFriendship{}, err
 		}
 
-		accepted, err := s.repo.User.Friendship.Accept(ctx, pair.RequesterID, pair.AddresseeID, s.clock.Now())
+		if err := s.repo.User.Friendship.Accept(ctx, pair.RequesterID, pair.AddresseeID, s.clock.Now()); err != nil {
+			return model.UserFriendship{}, err
+		}
+		accepted, err := s.repo.User.Friendship.GetPair(ctx, pair.RequesterID, pair.AddresseeID)
 		if err != nil {
 			return model.UserFriendship{}, err
 		}
@@ -171,7 +174,10 @@ func (s *Service) AcceptFriendRequest(ctx context.Context, in input.AcceptFriend
 		return model.UserFriendship{}, err
 	}
 
-	accepted, err := s.repo.User.Friendship.Accept(ctx, pair.RequesterID, pair.AddresseeID, s.clock.Now())
+	if err := s.repo.User.Friendship.Accept(ctx, pair.RequesterID, pair.AddresseeID, s.clock.Now()); err != nil {
+		return model.UserFriendship{}, err
+	}
+	accepted, err := s.repo.User.Friendship.GetPair(ctx, pair.RequesterID, pair.AddresseeID)
 	if err != nil {
 		return model.UserFriendship{}, err
 	}

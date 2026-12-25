@@ -13,6 +13,7 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/repository/dbutil"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // UserPresence persists user presence rows.
@@ -43,11 +44,18 @@ func (r *UserPresence) Get(ctx context.Context, userID id.User) (model.UserPrese
 	return presence, nil
 }
 
-// UpdateLastSeen writes last_seen_at and returns the reloaded row.
+// UpdateLastSeen writes last_seen_at and returns the stored row.
 func (r *UserPresence) UpdateLastSeen(ctx context.Context, userID id.User, lastSeenAt timer.Millis) (model.UserPresence, error) {
-	err := r.db.GORM(ctx).Model(&model.UserPresence{}).Where("user_id = ?", userID).Update("last_seen_at", lastSeenAt).Error
-	if err != nil {
-		return model.UserPresence{}, dbutil.ClassifyError(ctx, err)
+	var presence model.UserPresence
+	res := r.db.GORM(ctx).Model(&presence).
+		Clauses(clause.Returning{}).
+		Where("user_id = ?", userID).
+		Update("last_seen_at", lastSeenAt)
+	if res.Error != nil {
+		return model.UserPresence{}, dbutil.ClassifyError(ctx, res.Error)
 	}
-	return r.Get(ctx, userID)
+	if res.RowsAffected == 0 {
+		return model.UserPresence{}, errcore.New(ctx, errs.UserNotFoundKey)
+	}
+	return presence, nil
 }

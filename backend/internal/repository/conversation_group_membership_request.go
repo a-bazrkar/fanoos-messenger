@@ -2,14 +2,18 @@ package repository
 
 import (
 	"context"
+	"errors"
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
 
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/errs"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/constant"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/repository/dbutil"
+	"gorm.io/gorm"
 )
 
 // ConversationGroupMembershipRequest persists group membership requests.
@@ -27,11 +31,30 @@ func (r *ConversationGroupMembershipRequest) Create(ctx context.Context, row *mo
 	return dbutil.CreateOne(ctx, r.db, row)
 }
 
-// GetByID loads a membership request by primary key.
+// GetByID loads a pending membership request by primary key.
 func (r *ConversationGroupMembershipRequest) GetByID(ctx context.Context, id id.JoinRequest) (model.ConversationGroupMembershipRequest, error) {
+	var request model.ConversationGroupMembershipRequest
+	err := r.db.GORM(ctx).
+		Where("id = ? AND status = ?", id, constant.ConversationGroupMembershipRequestStatusPending).
+		First(&request).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return model.ConversationGroupMembershipRequest{}, errcore.New(ctx, errs.JoinRequestNotFoundKey)
+		}
+		return model.ConversationGroupMembershipRequest{}, dbutil.ClassifyError(ctx, err)
+	}
+
+	return request, nil
+}
+
+// GetByIDWithResolved loads a membership request by primary key, including an approved or rejected row.
+func (r *ConversationGroupMembershipRequest) GetByIDWithResolved(ctx context.Context, id id.JoinRequest) (model.ConversationGroupMembershipRequest, error) {
 	var request model.ConversationGroupMembershipRequest
 	err := r.db.GORM(ctx).Where("id = ?", id).First(&request).Error
 	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return model.ConversationGroupMembershipRequest{}, errcore.New(ctx, errs.JoinRequestNotFoundKey)
+		}
 		return model.ConversationGroupMembershipRequest{}, dbutil.ClassifyError(ctx, err)
 	}
 
@@ -48,6 +71,9 @@ func (r *ConversationGroupMembershipRequest) GetPending(ctx context.Context, gro
 		).
 		First(&request).Error
 	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return model.ConversationGroupMembershipRequest{}, errcore.New(ctx, errs.JoinRequestNotFoundKey)
+		}
 		return model.ConversationGroupMembershipRequest{}, dbutil.ClassifyError(ctx, err)
 	}
 
@@ -68,8 +94,22 @@ func (r *ConversationGroupMembershipRequest) ListPendingByGroup(ctx context.Cont
 	return requests, nil
 }
 
-// ListByUser lists membership requests for a user, newest first.
+// ListByUser lists pending membership requests for a user, newest first.
 func (r *ConversationGroupMembershipRequest) ListByUser(ctx context.Context, userID id.User) ([]model.ConversationGroupMembershipRequest, error) {
+	var requests []model.ConversationGroupMembershipRequest
+	err := r.db.GORM(ctx).
+		Where("user_id = ? AND status = ?", userID, constant.ConversationGroupMembershipRequestStatusPending).
+		Order("updated_at DESC, id DESC").
+		Find(&requests).Error
+	if err != nil {
+		return nil, dbutil.ClassifyError(ctx, err)
+	}
+
+	return requests, nil
+}
+
+// ListByUserWithResolved lists membership requests for a user, including approved or rejected rows, newest first.
+func (r *ConversationGroupMembershipRequest) ListByUserWithResolved(ctx context.Context, userID id.User) ([]model.ConversationGroupMembershipRequest, error) {
 	var requests []model.ConversationGroupMembershipRequest
 	err := r.db.GORM(ctx).
 		Where("user_id = ?", userID).
@@ -82,14 +122,36 @@ func (r *ConversationGroupMembershipRequest) ListByUser(ctx context.Context, use
 	return requests, nil
 }
 
-// UpdateStatus updates status and returns the reloaded request.
-func (r *ConversationGroupMembershipRequest) UpdateStatus(ctx context.Context, id id.JoinRequest, status constant.JoinRequestStatus, updatedAt timer.Millis) (model.ConversationGroupMembershipRequest, error) {
-	err := r.db.GORM(ctx).Model(&model.ConversationGroupMembershipRequest{}).Where("id = ?", id).Updates(map[string]any{
-		"status":     status,
-		"updated_at": updatedAt,
-	}).Error
-	if err != nil {
-		return model.ConversationGroupMembershipRequest{}, dbutil.ClassifyError(ctx, err)
+// Approve marks a pending membership request approved. It returns the not-found error when no pending row matched.
+func (r *ConversationGroupMembershipRequest) Approve(ctx context.Context, requestID id.JoinRequest, at timer.Millis) error {
+	res := r.db.GORM(ctx).Model(&model.ConversationGroupMembershipRequest{}).
+		Where("id = ? AND status = ?", requestID, constant.ConversationGroupMembershipRequestStatusPending).
+		Updates(map[string]any{
+			"status":     constant.ConversationGroupMembershipRequestStatusApproved,
+			"updated_at": at,
+		})
+	if res.Error != nil {
+		return dbutil.ClassifyError(ctx, res.Error)
 	}
-	return r.GetByID(ctx, id)
+	if res.RowsAffected == 0 {
+		return errcore.New(ctx, errs.JoinRequestNotFoundKey)
+	}
+	return nil
+}
+
+// Reject marks a pending membership request rejected. It returns the not-found error when no pending row matched.
+func (r *ConversationGroupMembershipRequest) Reject(ctx context.Context, requestID id.JoinRequest, at timer.Millis) error {
+	res := r.db.GORM(ctx).Model(&model.ConversationGroupMembershipRequest{}).
+		Where("id = ? AND status = ?", requestID, constant.ConversationGroupMembershipRequestStatusPending).
+		Updates(map[string]any{
+			"status":     constant.ConversationGroupMembershipRequestStatusRejected,
+			"updated_at": at,
+		})
+	if res.Error != nil {
+		return dbutil.ClassifyError(ctx, res.Error)
+	}
+	if res.RowsAffected == 0 {
+		return errcore.New(ctx, errs.JoinRequestNotFoundKey)
+	}
+	return nil
 }

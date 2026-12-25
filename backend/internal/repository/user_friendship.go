@@ -78,18 +78,21 @@ func (r *UserFriendship) ListByUser(ctx context.Context, userID id.User) ([]mode
 	return friendships, nil
 }
 
-// Accept marks a directed request as accepted and returns the reloaded friendship.
-func (r *UserFriendship) Accept(ctx context.Context, requesterID, addresseeID id.User, updatedAt timer.Millis) (model.UserFriendship, error) {
-	err := r.db.GORM(ctx).Model(&model.UserFriendship{}).
-		Where("requester_id = ? AND addressee_id = ?", requesterID, addresseeID).
+// Accept marks a pending directed request as accepted. It returns the not-found error when no pending row matched.
+func (r *UserFriendship) Accept(ctx context.Context, requesterID, addresseeID id.User, at timer.Millis) error {
+	res := r.db.GORM(ctx).Model(&model.UserFriendship{}).
+		Where("requester_id = ? AND addressee_id = ? AND status = ?", requesterID, addresseeID, constant.FriendshipStatusPending).
 		Updates(map[string]any{
 			"status":     constant.FriendshipStatusAccepted,
-			"updated_at": updatedAt,
-		}).Error
-	if err != nil {
-		return model.UserFriendship{}, dbutil.ClassifyError(ctx, err)
+			"updated_at": at,
+		})
+	if res.Error != nil {
+		return dbutil.ClassifyError(ctx, res.Error)
 	}
-	return r.GetPair(ctx, requesterID, addresseeID)
+	if res.RowsAffected == 0 {
+		return errcore.New(ctx, errs.FriendNotFoundKey)
+	}
+	return nil
 }
 
 // DeletePair hard-deletes the friendship row in either direction between two users.

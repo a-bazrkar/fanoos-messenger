@@ -55,14 +55,17 @@ func (r *MessageText) GetByMessageIDs(ctx context.Context, messageIDs []id.Messa
 	return texts, nil
 }
 
-// Update edits a text message and returns the reloaded row.
-func (r *MessageText) Update(ctx context.Context, messageID id.Message, content *string, editedAt timer.Millis) (model.MessageText, error) {
-	err := r.db.GORM(ctx).Model(&model.MessageText{}).Where("message_id = ?", messageID).Updates(map[string]any{
+// Update edits a text message. It returns the not-found error when no text row matched.
+func (r *MessageText) Update(ctx context.Context, messageID id.Message, content *string, editedAt timer.Millis) error {
+	res := r.db.GORM(ctx).Model(&model.MessageText{}).Where("message_id = ?", messageID).Updates(map[string]any{
 		"content":   content,
 		"edited_at": editedAt,
-	}).Error
-	if err != nil {
-		return model.MessageText{}, dbutil.ClassifyError(ctx, err)
+	})
+	if res.Error != nil {
+		return dbutil.ClassifyError(ctx, res.Error)
 	}
-	return r.Get(ctx, messageID)
+	if res.RowsAffected == 0 {
+		return errcore.New(ctx, errs.MessageNotFoundKey)
+	}
+	return nil
 }

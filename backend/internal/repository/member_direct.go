@@ -53,22 +53,26 @@ func (r *MemberDirect) ListByMemberIDs(ctx context.Context, memberIDs []id.Membe
 	return memberDirects, nil
 }
 
-// SetClosed updates closed state and returns the reloaded row.
-func (r *MemberDirect) SetClosed(ctx context.Context, memberID id.Member, closed bool) (model.MemberDirect, error) {
-	err := r.db.GORM(ctx).Model(&model.MemberDirect{}).Where("member_id = ?", memberID).
+// SetClosed sets is_closed on a direct membership.
+// The service must have loaded the member first.
+func (r *MemberDirect) SetClosed(ctx context.Context, memberID id.Member, closed bool) error {
+	err := r.db.GORM(ctx).Model(&model.MemberDirect{}).
+		Where("member_id = ?", memberID).
 		Update("is_closed", closed).Error
 	if err != nil {
-		return model.MemberDirect{}, dbutil.ClassifyError(ctx, err)
+		return dbutil.ClassifyError(ctx, err)
 	}
-	return r.Get(ctx, memberID)
+	return nil
 }
 
-// SetMuted updates muted state and returns the reloaded row.
-func (r *MemberDirect) SetMuted(ctx context.Context, memberID id.Member, muted bool) (model.MemberDirect, error) {
-	err := r.db.GORM(ctx).Model(&model.MemberDirect{}).Where("member_id = ?", memberID).
+// SetMuted sets is_muted on a direct membership.
+// The service must have loaded the member first.
+func (r *MemberDirect) SetMuted(ctx context.Context, memberID id.Member, muted bool) error {
+	err := r.db.GORM(ctx).Model(&model.MemberDirect{}).
+		Where("member_id = ?", memberID).
 		Update("is_muted", muted).Error
 	if err != nil {
-		return model.MemberDirect{}, dbutil.ClassifyError(ctx, err)
+		return dbutil.ClassifyError(ctx, err)
 	}
-	return r.Get(ctx, memberID)
+	return nil
 }

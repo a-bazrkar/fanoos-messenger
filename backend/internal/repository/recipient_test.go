@@ -50,7 +50,7 @@ func TestActiveAdminUserIDs(t *testing.T) {
 		}
 		if leftAt != nil {
 			reason := constant.LeftReasonLeft
-			if _, err := groups.SetLeft(ctx, row.ID, leftAt, &reason); err != nil {
+			if err := groups.MarkLeft(ctx, row.ID, *leftAt, reason); err != nil {
 				t.Fatal(err)
 			}
 		}

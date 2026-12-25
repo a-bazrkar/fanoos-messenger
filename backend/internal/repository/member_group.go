@@ -53,8 +53,25 @@ func (r *MemberGroup) ActiveAdminUserIDs(ctx context.Context, conv id.Conversati
 	return userIDs, nil
 }
 
-// Get loads group membership metadata by member id.
+// Get loads active group membership metadata by member id.
 func (r *MemberGroup) Get(ctx context.Context, memberID id.Member) (model.MemberGroup, error) {
+	var memberGroup model.MemberGroup
+	err := r.db.
+		GORM(ctx).
+		Where("member_id = ? AND left_at IS NULL", memberID).
+		First(&memberGroup).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return model.MemberGroup{}, errcore.New(ctx, errs.MemberNotFoundKey)
+		}
+		return model.MemberGroup{}, dbutil.ClassifyError(ctx, err)
+	}
+
+	return memberGroup, nil
+}
+
+// GetWithLeft loads group membership metadata by member id, including a member who left.
+func (r *MemberGroup) GetWithLeft(ctx context.Context, memberID id.Member) (model.MemberGroup, error) {
 	var memberGroup model.MemberGroup
 	err := r.db.
 		GORM(ctx).
@@ -70,10 +87,10 @@ func (r *MemberGroup) Get(ctx context.Context, memberID id.Member) (model.Member
 	return memberGroup, nil
 }
 
-// ListByMemberIDs lists group membership rows for the given member id.
+// ListByMemberIDs lists active group membership rows for the given member id.
 func (r *MemberGroup) ListByMemberIDs(ctx context.Context, memberIDs []id.Member) ([]model.MemberGroup, error) {
 	var memberGroups []model.MemberGroup
-	err := r.db.GORM(ctx).Where("member_id IN ?", memberIDs).Find(&memberGroups).Error
+	err := r.db.GORM(ctx).Where("member_id IN ? AND left_at IS NULL", memberIDs).Find(&memberGroups).Error
 	if err != nil {
 		return nil, dbutil.ClassifyError(ctx, err)
 	}
@@ -81,58 +98,113 @@ func (r *MemberGroup) ListByMemberIDs(ctx context.Context, memberIDs []id.Member
 	return memberGroups, nil
 }
 
-// SetRole updates a group member's role and returns the reloaded row.
-func (r *MemberGroup) SetRole(ctx context.Context, memberID id.Member, role constant.MemberRole) (model.MemberGroup, error) {
-	err := r.db.GORM(ctx).Model(&model.MemberGroup{}).Where("member_id = ?", memberID).
-		Update("role", role).Error
-	if err != nil {
-		return model.MemberGroup{}, dbutil.ClassifyError(ctx, err)
+// SetRole updates a group member's role. It returns the not-found error when no active row matched.
+func (r *MemberGroup) SetRole(ctx context.Context, memberID id.Member, role constant.MemberRole) error {
+	res := r.db.GORM(ctx).Model(&model.MemberGroup{}).
+		Where("member_id = ? AND left_at IS NULL", memberID).
+		Update("role", role)
+	if res.Error != nil {
+		return dbutil.ClassifyError(ctx, res.Error)
 	}
-	return r.Get(ctx, memberID)
+	if res.RowsAffected == 0 {
+		return errcore.New(ctx, errs.MemberNotFoundKey)
+	}
+	return nil
 }
 
-// SetNotification updates a group member's notification level and returns the reloaded row.
-func (r *MemberGroup) SetNotification(ctx context.Context, memberID id.Member, level constant.NotificationLevel) (model.MemberGroup, error) {
-	err := r.db.GORM(ctx).Model(&model.MemberGroup{}).Where("member_id = ?", memberID).
-		Update("notification_level", level).Error
-	if err != nil {
-		return model.MemberGroup{}, dbutil.ClassifyError(ctx, err)
+// SetNotification updates a group member's notification level. It returns the not-found error when no active row matched.
+func (r *MemberGroup) SetNotification(ctx context.Context, memberID id.Member, level constant.NotificationLevel) error {
+	res := r.db.GORM(ctx).Model(&model.MemberGroup{}).
+		Where("member_id = ? AND left_at IS NULL", memberID).
+		Update("notification_level", level)
+	if res.Error != nil {
+		return dbutil.ClassifyError(ctx, res.Error)
 	}
-	return r.Get(ctx, memberID)
+	if res.RowsAffected == 0 {
+		return errcore.New(ctx, errs.MemberNotFoundKey)
+	}
+	return nil
 }
 
-// SetNotificationsMutedUntil updates mute-until and returns the reloaded row.
-func (r *MemberGroup) SetNotificationsMutedUntil(ctx context.Context, memberID id.Member, until *timer.Millis) (model.MemberGroup, error) {
-	err := r.db.GORM(ctx).Model(&model.MemberGroup{}).Where("member_id = ?", memberID).
-		Update("notifications_muted_until", until).Error
-	if err != nil {
-		return model.MemberGroup{}, dbutil.ClassifyError(ctx, err)
+// SetNotificationsMutedUntil updates mute-until. It returns the not-found error when no active row matched.
+func (r *MemberGroup) SetNotificationsMutedUntil(ctx context.Context, memberID id.Member, until *timer.Millis) error {
+	res := r.db.GORM(ctx).Model(&model.MemberGroup{}).
+		Where("member_id = ? AND left_at IS NULL", memberID).
+		Update("notifications_muted_until", until)
+	if res.Error != nil {
+		return dbutil.ClassifyError(ctx, res.Error)
 	}
-	return r.Get(ctx, memberID)
+	if res.RowsAffected == 0 {
+		return errcore.New(ctx, errs.MemberNotFoundKey)
+	}
+	return nil
 }
 
-// SetLeft updates leave timestamp/reason and returns the reloaded row.
-func (r *MemberGroup) SetLeft(ctx context.Context, memberID id.Member, leftAt *timer.Millis, reason *constant.LeftReason) (model.MemberGroup, error) {
-	err := r.db.GORM(ctx).Model(&model.MemberGroup{}).Where("member_id = ?", memberID).
+// MarkLeft marks an active group member as left. It returns the not-found error when no active row matched.
+func (r *MemberGroup) MarkLeft(ctx context.Context, memberID id.Member, at timer.Millis, reason constant.LeftReason) error {
+	res := r.db.GORM(ctx).Model(&model.MemberGroup{}).
+		Where("member_id = ? AND left_at IS NULL", memberID).
 		Updates(map[string]any{
-			"left_at":     leftAt,
+			"left_at":     at,
 			"left_reason": reason,
-		}).Error
-	if err != nil {
-		return model.MemberGroup{}, dbutil.ClassifyError(ctx, err)
+		})
+	if res.Error != nil {
+		return dbutil.ClassifyError(ctx, res.Error)
 	}
-	return r.Get(ctx, memberID)
+	if res.RowsAffected == 0 {
+		return errcore.New(ctx, errs.MemberNotFoundKey)
+	}
+	return nil
 }
 
-// SetMemberMuted updates silence state and returns the reloaded row.
-func (r *MemberGroup) SetMemberMuted(ctx context.Context, memberID id.Member, muted bool, until *timer.Millis) (model.MemberGroup, error) {
-	err := r.db.GORM(ctx).Model(&model.MemberGroup{}).Where("member_id = ?", memberID).
+// MarkRejoined clears leave state on a member who left. It returns the not-found error when no left row matched.
+func (r *MemberGroup) MarkRejoined(ctx context.Context, memberID id.Member) error {
+	res := r.db.GORM(ctx).Model(&model.MemberGroup{}).
+		Where("member_id = ? AND left_at IS NOT NULL", memberID).
 		Updates(map[string]any{
-			"is_silenced":    muted,
-			"silenced_until": until,
-		}).Error
-	if err != nil {
-		return model.MemberGroup{}, dbutil.ClassifyError(ctx, err)
+			"left_at":     nil,
+			"left_reason": nil,
+		})
+	if res.Error != nil {
+		return dbutil.ClassifyError(ctx, res.Error)
 	}
-	return r.Get(ctx, memberID)
+	if res.RowsAffected == 0 {
+		return errcore.New(ctx, errs.MemberNotFoundKey)
+	}
+	return nil
+}
+
+// MarkSilenced silences an active group member. until == nil means indefinitely.
+// It also replaces an existing or expired silence.
+func (r *MemberGroup) MarkSilenced(ctx context.Context, memberID id.Member, until *timer.Millis) error {
+	res := r.db.GORM(ctx).Model(&model.MemberGroup{}).
+		Where("member_id = ? AND left_at IS NULL", memberID).
+		Updates(map[string]any{
+			"is_silenced":    1,
+			"silenced_until": until,
+		})
+	if res.Error != nil {
+		return dbutil.ClassifyError(ctx, res.Error)
+	}
+	if res.RowsAffected == 0 {
+		return errcore.New(ctx, errs.MemberNotFoundKey)
+	}
+	return nil
+}
+
+// MarkUnsilenced clears silence on an active group member. It returns the not-found error when no active row matched.
+func (r *MemberGroup) MarkUnsilenced(ctx context.Context, memberID id.Member) error {
+	res := r.db.GORM(ctx).Model(&model.MemberGroup{}).
+		Where("member_id = ? AND left_at IS NULL", memberID).
+		Updates(map[string]any{
+			"is_silenced":    false,
+			"silenced_until": nil,
+		})
+	if res.Error != nil {
+		return dbutil.ClassifyError(ctx, res.Error)
+	}
+	if res.RowsAffected == 0 {
+		return errcore.New(ctx, errs.MemberNotFoundKey)
+	}
+	return nil
 }

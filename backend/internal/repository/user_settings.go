@@ -13,6 +13,7 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/repository/dbutil"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // UserSettings persists user settings rows.
@@ -43,15 +44,22 @@ func (r *UserSettings) Get(ctx context.Context, userID id.User) (model.UserSetti
 	return settings, nil
 }
 
-// Update writes the given settings fields and returns the reloaded row.
+// Update writes the given settings fields and returns the stored row.
 func (r *UserSettings) Update(ctx context.Context, userID id.User, values map[string]any, updatedAt timer.Millis) (model.UserSettings, error) {
 	if values == nil {
 		values = map[string]any{}
 	}
 	values["updated_at"] = updatedAt
-	err := r.db.GORM(ctx).Model(&model.UserSettings{}).Where("user_id = ?", userID).Updates(values).Error
-	if err != nil {
-		return model.UserSettings{}, dbutil.ClassifyError(ctx, err)
+	var settings model.UserSettings
+	res := r.db.GORM(ctx).Model(&settings).
+		Clauses(clause.Returning{}).
+		Where("user_id = ?", userID).
+		Updates(values)
+	if res.Error != nil {
+		return model.UserSettings{}, dbutil.ClassifyError(ctx, res.Error)
 	}
-	return r.Get(ctx, userID)
+	if res.RowsAffected == 0 {
+		return model.UserSettings{}, errcore.New(ctx, errs.UserNotFoundKey)
+	}
+	return settings, nil
 }

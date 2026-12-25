@@ -14,6 +14,7 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/repository/dbutil"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // Message persists message rows.
@@ -330,13 +331,20 @@ func (r *Message) ListBySenderBefore(ctx context.Context, senderID id.User, befo
 	return messages, nil
 }
 
-// UpdateTimestamp updates a message's updated_at and returns the reloaded row.
-func (r *Message) UpdateTimestamp(ctx context.Context, id id.Message, updatedAt timer.Millis) (model.Message, error) {
-	err := r.db.GORM(ctx).Model(&model.Message{}).Where("id = ?", id).Update("updated_at", updatedAt).Error
-	if err != nil {
-		return model.Message{}, dbutil.ClassifyError(ctx, err)
+// UpdateTimestamp updates a message's updated_at and returns the stored row.
+func (r *Message) UpdateTimestamp(ctx context.Context, messageID id.Message, updatedAt timer.Millis) (model.Message, error) {
+	var message model.Message
+	res := r.db.GORM(ctx).Model(&message).
+		Clauses(clause.Returning{}).
+		Where("id = ? AND deleted_at IS NULL", messageID).
+		Update("updated_at", updatedAt)
+	if res.Error != nil {
+		return model.Message{}, dbutil.ClassifyError(ctx, res.Error)
 	}
-	return r.GetByID(ctx, id)
+	if res.RowsAffected == 0 {
+		return model.Message{}, errcore.New(ctx, errs.MessageNotFoundKey)
+	}
+	return message, nil
 }
 
 // SoftDelete marks a message deleted. It returns the not-found error when no live row matched.
@@ -351,18 +359,6 @@ func (r *Message) SoftDelete(ctx context.Context, messageID id.Message, at timer
 		return errcore.New(ctx, errs.MessageNotFoundKey)
 	}
 	return nil
-}
-
-// Restore clears soft-delete on a message and returns the reloaded row.
-func (r *Message) Restore(ctx context.Context, id id.Message, updatedAt timer.Millis) (model.Message, error) {
-	err := r.db.GORM(ctx).Model(&model.Message{}).Where("id = ?", id).Updates(map[string]any{
-		"deleted_at": nil,
-		"updated_at": updatedAt,
-	}).Error
-	if err != nil {
-		return model.Message{}, dbutil.ClassifyError(ctx, err)
-	}
-	return r.GetByID(ctx, id)
 }
 
 // TODO: needs to be refactored

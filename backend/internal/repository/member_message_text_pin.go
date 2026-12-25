@@ -2,12 +2,16 @@ package repository
 
 import (
 	"context"
+	"errors"
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/errs"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/repository/dbutil"
+	"gorm.io/gorm"
 )
 
 // MemberMessageTextPin persists per-member text message pins.
@@ -32,6 +36,9 @@ func (r *MemberMessageTextPin) Get(ctx context.Context, messageTextID id.Message
 		Where("message_text_id = ? AND member_id = ?", messageTextID, memberID).
 		First(&pin).Error
 	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return model.MemberMessageTextPin{}, errcore.New(ctx, errs.MessageNotFoundKey)
+		}
 		return model.MemberMessageTextPin{}, dbutil.ClassifyError(ctx, err)
 	}
 

@@ -242,7 +242,7 @@ func (s *Service) resolveAuthorNotifiability(ctx context.Context, conversation m
 	if conversation.Type == constant.ConversationTypeGroup {
 
 		// Get the author group information
-		groupMember, err := s.repo.Member.Group.Get(ctx, author.ID)
+		groupMember, err := s.repo.Member.Group.GetWithLeft(ctx, author.ID)
 		if err != nil {
 			return model.Member{}, false, err
 		}

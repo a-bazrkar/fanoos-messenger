@@ -36,6 +36,7 @@ func (r *Member) CreateMany(ctx context.Context, rows []model.Member) ([]model.M
 }
 
 // Get loads a membership by conversation and user.
+// It returns the members row even after a group leave; left_at lives only on member_groups.
 func (r *Member) Get(ctx context.Context, conversationID id.Conversation, userID id.User) (model.Member, error) {
 	var member model.Member
 	err := r.db.GORM(ctx).
@@ -65,10 +66,14 @@ func (r *Member) GetByID(ctx context.Context, id id.Member) (model.Member, error
 	return member, nil
 }
 
-// ListByConversation lists memberships in a conversation.
+// ListByConversation lists active memberships in a conversation.
+// Direct members always count. Group members count when member_groups.left_at is NULL.
 func (r *Member) ListByConversation(ctx context.Context, conversationID id.Conversation) ([]model.Member, error) {
 	var members []model.Member
-	err := r.db.GORM(ctx).Where("conversation_id = ?", conversationID).Find(&members).Error
+	err := r.db.GORM(ctx).Model(&model.Member{}).
+		Joins("LEFT JOIN member_groups g ON g.member_id = members.id").
+		Where("members.conversation_id = ? AND g.left_at IS NULL", conversationID).
+		Find(&members).Error
 	if err != nil {
 		return nil, dbutil.ClassifyError(ctx, err)
 	}
@@ -76,10 +81,14 @@ func (r *Member) ListByConversation(ctx context.Context, conversationID id.Conve
 	return members, nil
 }
 
-// ListByUser lists memberships for a user across conversations.
+// ListByUser lists active memberships for a user across conversations.
+// Direct members always count. Group members count when member_groups.left_at is NULL.
 func (r *Member) ListByUser(ctx context.Context, userID id.User) ([]model.Member, error) {
 	var members []model.Member
-	err := r.db.GORM(ctx).Where("user_id = ?", userID).Find(&members).Error
+	err := r.db.GORM(ctx).Model(&model.Member{}).
+		Joins("LEFT JOIN member_groups g ON g.member_id = members.id").
+		Where("members.user_id = ? AND g.left_at IS NULL", userID).
+		Find(&members).Error
 	if err != nil {
 		return nil, dbutil.ClassifyError(ctx, err)
 	}
@@ -103,12 +112,14 @@ func (r *Member) ActiveUserIDs(ctx context.Context, conv id.Conversation) ([]id.
 	return userIDs, nil
 }
 
-// ListUserIDs lists user ids of every member in a conversation.
+// ListUserIDs lists user ids of active members in a conversation.
+// Direct members always count. Group members count when member_groups.left_at is NULL.
 func (r *Member) ListUserIDs(ctx context.Context, conversationID id.Conversation) ([]id.User, error) {
 	var userIDs []id.User
 	err := r.db.GORM(ctx).Model(&model.Member{}).
-		Where("conversation_id = ?", conversationID).
-		Pluck("user_id", &userIDs).Error
+		Joins("LEFT JOIN member_groups g ON g.member_id = members.id").
+		Where("members.conversation_id = ? AND g.left_at IS NULL", conversationID).
+		Pluck("members.user_id", &userIDs).Error
 	if err != nil {
 		return nil, dbutil.ClassifyError(ctx, err)
 	}
@@ -116,10 +127,14 @@ func (r *Member) ListUserIDs(ctx context.Context, conversationID id.Conversation
 	return userIDs, nil
 }
 
-// CountByConversation counts memberships in a conversation.
+// CountByConversation counts active memberships in a conversation.
+// Direct members always count. Group members count when member_groups.left_at is NULL.
 func (r *Member) CountByConversation(ctx context.Context, conversationID id.Conversation) (int64, error) {
 	var count int64
-	err := r.db.GORM(ctx).Model(&model.Member{}).Where("conversation_id = ?", conversationID).Count(&count).Error
+	err := r.db.GORM(ctx).Model(&model.Member{}).
+		Joins("LEFT JOIN member_groups g ON g.member_id = members.id").
+		Where("members.conversation_id = ? AND g.left_at IS NULL", conversationID).
+		Count(&count).Error
 	if err != nil {
 		return 0, dbutil.ClassifyError(ctx, err)
 	}
@@ -127,33 +142,32 @@ func (r *Member) CountByConversation(ctx context.Context, conversationID id.Conv
 	return count, nil
 }
 
-// SetLastRead updates the last-read cursor and returns the reloaded membership.
-func (r *Member) SetLastRead(ctx context.Context, conversationID id.Conversation, userID id.User, readAt timer.Millis, messageID *id.Message, updatedAt timer.Millis) (model.Member, error) {
-	err := r.db.GORM(ctx).Model(&model.Member{}).
-		Where("conversation_id = ? AND user_id = ?", conversationID, userID).
+// SetLastRead moves the last-read marker forward.
+// The service must have loaded the member first. It reports whether the marker moved (false = already at or past messageID).
+func (r *Member) SetLastRead(ctx context.Context, memberID id.Member, readAt timer.Millis, messageID id.Message, at timer.Millis) (bool, error) {
+	res := r.db.GORM(ctx).Model(&model.Member{}).
+		Where("id = ? AND (last_read_message_id IS NULL OR last_read_message_id < ?)", memberID, messageID).
 		Updates(map[string]any{
 			"last_read_at":         readAt,
 			"last_read_message_id": messageID,
-			"updated_at":           updatedAt,
-		}).Error
-	if err != nil {
-		return model.Member{}, dbutil.ClassifyError(ctx, err)
+			"updated_at":           at,
+		})
+	if res.Error != nil {
+		return false, dbutil.ClassifyError(ctx, res.Error)
 	}
-	return r.Get(ctx, conversationID, userID)
+	return res.RowsAffected > 0, nil
 }
 
-// SetClearedBefore updates the cleared-before cursor and returns the reloaded membership.
-func (r *Member) SetClearedBefore(ctx context.Context, conversationID id.Conversation, userID id.User, messageID *id.Message, updatedAt timer.Millis) (model.Member, error) {
-	err := r.db.GORM(ctx).Model(&model.Member{}).
-		Where("conversation_id = ? AND user_id = ?", conversationID, userID).
-		Updates(map[string]any{
-			"cleared_before_message_id": messageID,
-			"updated_at":                updatedAt,
-		}).Error
-	if err != nil {
-		return model.Member{}, dbutil.ClassifyError(ctx, err)
+// SetClearedBefore moves the clear-history marker forward.
+// The service must have loaded the member first. It reports whether the marker moved (false = already at or past messageID).
+func (r *Member) SetClearedBefore(ctx context.Context, memberID id.Member, messageID id.Message, at timer.Millis) (bool, error) {
+	res := r.db.GORM(ctx).Model(&model.Member{}).
+		Where("id = ? AND (cleared_before_message_id IS NULL OR cleared_before_message_id < ?)", memberID, messageID).
+		Updates(map[string]any{"cleared_before_message_id": messageID, "updated_at": at})
+	if res.Error != nil {
+		return false, dbutil.ClassifyError(ctx, res.Error)
 	}
-	return r.Get(ctx, conversationID, userID)
+	return res.RowsAffected > 0, nil
 }
 
 // ListMutualGroupIDs lists active group conversations both users still belong to.

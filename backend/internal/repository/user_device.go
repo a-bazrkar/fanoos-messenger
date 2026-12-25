@@ -2,13 +2,17 @@ package repository
 
 import (
 	"context"
+	"errors"
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
 
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/errs"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/repository/dbutil"
+	"gorm.io/gorm"
 )
 
 // UserDevice persists user device rows.
@@ -31,6 +35,9 @@ func (r *UserDevice) GetByID(ctx context.Context, id id.Device) (model.UserDevic
 	var device model.UserDevice
 	err := r.db.GORM(ctx).Where("id = ?", id).First(&device).Error
 	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return model.UserDevice{}, errcore.New(ctx, errs.DeviceNotFoundKey)
+		}
 		return model.UserDevice{}, dbutil.ClassifyError(ctx, err)
 	}
 	return device, nil
@@ -43,20 +50,26 @@ func (r *UserDevice) GetByDeviceKey(ctx context.Context, userID id.User, deviceK
 		Where("user_id = ? AND device_key = ?", userID, deviceKey).
 		First(&device).Error
 	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return model.UserDevice{}, errcore.New(ctx, errs.DeviceNotFoundKey)
+		}
 		return model.UserDevice{}, dbutil.ClassifyError(ctx, err)
 	}
 	return device, nil
 }
 
 // Update writes name, user agent, and last seen for a device.
-func (r *UserDevice) Update(ctx context.Context, id id.Device, name, userAgent *string, lastSeenAt timer.Millis) error {
-	err := r.db.GORM(ctx).Model(&model.UserDevice{}).Where("id = ?", id).Updates(map[string]any{
+func (r *UserDevice) Update(ctx context.Context, deviceID id.Device, name, userAgent *string, lastSeenAt timer.Millis) error {
+	res := r.db.GORM(ctx).Model(&model.UserDevice{}).Where("id = ?", deviceID).Updates(map[string]any{
 		"name":         name,
 		"user_agent":   userAgent,
 		"last_seen_at": lastSeenAt,
-	}).Error
-	if err != nil {
-		return dbutil.ClassifyError(ctx, err)
+	})
+	if res.Error != nil {
+		return dbutil.ClassifyError(ctx, res.Error)
+	}
+	if res.RowsAffected == 0 {
+		return errcore.New(ctx, errs.DeviceNotFoundKey)
 	}
 	return nil
 }

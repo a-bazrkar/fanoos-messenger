@@ -28,6 +28,7 @@ func NewMessageReaction(db *database.DB) *MessageReaction {
 // Upsert inserts a reaction or updates emoji and created_at on a unique-pair conflict.
 // GORM writes the stored id onto reaction.
 func (r *MessageReaction) Upsert(ctx context.Context, reaction *model.MessageReaction) error {
+
 	err := r.db.GORM(ctx).Omit(clause.Associations).Clauses(
 		clause.OnConflict{
 			Columns:   []clause.Column{{Name: "message_id"}, {Name: "user_id"}},
@@ -35,6 +36,7 @@ func (r *MessageReaction) Upsert(ctx context.Context, reaction *model.MessageRea
 		},
 		clause.Returning{Columns: []clause.Column{{Name: "id"}}},
 	).Create(reaction).Error
+
 	if err != nil {
 		return dbutil.ClassifyError(ctx, err)
 	}

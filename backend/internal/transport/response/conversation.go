@@ -57,7 +57,7 @@ type JoinRequest struct {
 }
 
 // Conversation builds a client conversation from fields already loaded on c.
-func (b *Builder) Conversation(c model.Conversation) Conversation {
+func (b *Builder) Conversation(c model.Conversation, now timer.Millis) Conversation {
 	out := Conversation{
 		ID:        c.ID,
 		Type:      string(c.Type),
@@ -83,7 +83,7 @@ func (b *Builder) Conversation(c model.Conversation) Conversation {
 	if c.Members != nil {
 		out.Members = make([]Member, 0, len(c.Members))
 		for _, member := range c.Members {
-			out.Members = append(out.Members, b.Member(member))
+			out.Members = append(out.Members, b.Member(member, now))
 		}
 	}
 	return out

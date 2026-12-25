@@ -128,7 +128,7 @@ func TestSetSameEmojiIsNoop(t *testing.T) {
 	if same.ID != first.ID || same.CreatedAt != first.CreatedAt {
 		t.Fatalf("same = %+v first = %+v", same, first)
 	}
-	if _, err := repository.NewMemberUnreadReaction(env.db).Get(ctx, first.ID); !errors.Is(err, errcore.New(ctx, errs.DatabaseNotFoundKey)) {
+	if _, err := repository.NewMemberUnreadReaction(env.db).Get(ctx, first.ID); !errors.Is(err, errcore.New(ctx, errs.ReactionNotFoundKey)) {
 		t.Fatalf("unread recreated = %v", err)
 	}
 	if len(env.pub.events) != 0 {
@@ -158,7 +158,7 @@ func TestRemoveReactionDeletesUnreadAndPublishes(t *testing.T) {
 	if _, err := repository.NewMessageReaction(env.db).Get(ctx, msg.ID, actor.user.ID); !errors.Is(err, errcore.New(ctx, errs.ReactionNotFoundKey)) {
 		t.Fatalf("reaction still present = %v", err)
 	}
-	if _, err := repository.NewMemberUnreadReaction(env.db).Get(ctx, got.ID); !errors.Is(err, errcore.New(ctx, errs.DatabaseNotFoundKey)) {
+	if _, err := repository.NewMemberUnreadReaction(env.db).Get(ctx, got.ID); !errors.Is(err, errcore.New(ctx, errs.ReactionNotFoundKey)) {
 		t.Fatalf("unread still present = %v", err)
 	}
 	if len(env.pub.events) != 1 || env.pub.events[0].event.Name != constant.EventReactionRemoved {
@@ -198,7 +198,7 @@ func TestOwnMessageReactionCreatesNoUnread(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := repository.NewMemberUnreadReaction(env.db).Get(ctx, got.ID); !errors.Is(err, errcore.New(ctx, errs.DatabaseNotFoundKey)) {
+	if _, err := repository.NewMemberUnreadReaction(env.db).Get(ctx, got.ID); !errors.Is(err, errcore.New(ctx, errs.ReactionNotFoundKey)) {
 		t.Fatalf("own reaction unread = %v", err)
 	}
 }
@@ -269,7 +269,7 @@ func TestSetReactionSkipsUnreadWhenAuthorLeftGroup(t *testing.T) {
 	author, actor, conv, msg := env.groupPair(t, now)
 
 	reason := constant.LeftReasonLeft
-	if _, err := repository.NewMemberGroup(env.db).SetLeft(ctx, author.member.ID, &now, &reason); err != nil {
+	if err := repository.NewMemberGroup(env.db).MarkLeft(ctx, author.member.ID, now, reason); err != nil {
 		t.Fatal(err)
 	}
 
@@ -282,7 +282,7 @@ func TestSetReactionSkipsUnreadWhenAuthorLeftGroup(t *testing.T) {
 	if got.Emoji != "👍" || got.ID == 0 {
 		t.Fatalf("reaction = %+v", got)
 	}
-	if _, err := repository.NewMemberUnreadReaction(env.db).Get(ctx, got.ID); !errors.Is(err, errcore.New(ctx, errs.DatabaseNotFoundKey)) {
+	if _, err := repository.NewMemberUnreadReaction(env.db).Get(ctx, got.ID); !errors.Is(err, errcore.New(ctx, errs.ReactionNotFoundKey)) {
 		t.Fatalf("unread for left author = %v", err)
 	}
 }
@@ -293,8 +293,9 @@ func TestSetReactionSkipsUnreadWhenAuthorClearedHistory(t *testing.T) {
 	now := timer.Millis(1_700_000_000_000)
 	author, actor, conv, msg := env.directPair(t, now)
 
-	if _, err := repository.NewMember(env.db).SetClearedBefore(ctx, conv.ID, author.user.ID, &msg.ID, now); err != nil {
-		t.Fatal(err)
+	moved, err := repository.NewMember(env.db).SetClearedBefore(ctx, author.member.ID, msg.ID, now)
+	if err != nil || !moved {
+		t.Fatalf("clear history = %v, %v", moved, err)
 	}
 
 	got, err := env.svc.SetReaction(ctx, input.SetReaction{
@@ -306,7 +307,7 @@ func TestSetReactionSkipsUnreadWhenAuthorClearedHistory(t *testing.T) {
 	if got.Emoji != "👍" || got.ID == 0 {
 		t.Fatalf("reaction = %+v", got)
 	}
-	if _, err := repository.NewMemberUnreadReaction(env.db).Get(ctx, got.ID); !errors.Is(err, errcore.New(ctx, errs.DatabaseNotFoundKey)) {
+	if _, err := repository.NewMemberUnreadReaction(env.db).Get(ctx, got.ID); !errors.Is(err, errcore.New(ctx, errs.ReactionNotFoundKey)) {
 		t.Fatalf("unread for cleared author = %v", err)
 	}
 }

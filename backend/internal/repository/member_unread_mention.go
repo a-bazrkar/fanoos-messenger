@@ -2,12 +2,16 @@ package repository
 
 import (
 	"context"
+	"errors"
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/errs"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/repository/dbutil"
+	"gorm.io/gorm"
 )
 
 // MemberUnreadMention persists per-member unread mention rows.
@@ -37,6 +41,9 @@ func (r *MemberUnreadMention) Get(ctx context.Context, memberID id.Member, messa
 		Where("member_id = ? AND message_id = ?", memberID, messageID).
 		First(&mention).Error
 	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return model.MemberUnreadMention{}, errcore.New(ctx, errs.MessageNotFoundKey)
+		}
 		return model.MemberUnreadMention{}, dbutil.ClassifyError(ctx, err)
 	}
 

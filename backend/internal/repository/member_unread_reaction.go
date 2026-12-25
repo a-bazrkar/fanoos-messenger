@@ -2,12 +2,16 @@ package repository
 
 import (
 	"context"
+	"errors"
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/errs"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/repository/dbutil"
+	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
 
@@ -40,6 +44,9 @@ func (r *MemberUnreadReaction) Get(ctx context.Context, reactionID id.Reaction) 
 	var reaction model.MemberUnreadReaction
 	err := r.db.GORM(ctx).Where("reaction_id = ?", reactionID).First(&reaction).Error
 	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return model.MemberUnreadReaction{}, errcore.New(ctx, errs.ReactionNotFoundKey)
+		}
 		return model.MemberUnreadReaction{}, dbutil.ClassifyError(ctx, err)
 	}
 

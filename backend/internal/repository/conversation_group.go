@@ -11,6 +11,7 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/repository/dbutil"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // ConversationGroup persists group conversation metadata.
@@ -42,36 +43,68 @@ func (r *ConversationGroup) Get(ctx context.Context, conversationID id.Conversat
 	return group, nil
 }
 
-// UpdateName updates a group's name and returns the reloaded row.
+// UpdateName updates a group's name and returns the stored row.
 func (r *ConversationGroup) UpdateName(ctx context.Context, conversationID id.Conversation, name string) (model.ConversationGroup, error) {
-	if err := r.update(ctx, conversationID, map[string]any{"name": name}); err != nil {
-		return model.ConversationGroup{}, err
+	var group model.ConversationGroup
+	res := r.db.GORM(ctx).Model(&group).
+		Clauses(clause.Returning{}).
+		Where("conversation_id = ?", conversationID).
+		Update("name", name)
+	if res.Error != nil {
+		return model.ConversationGroup{}, dbutil.ClassifyError(ctx, res.Error)
 	}
-	return r.Get(ctx, conversationID)
+	if res.RowsAffected == 0 {
+		return model.ConversationGroup{}, errcore.New(ctx, errs.ConversationNotFoundKey)
+	}
+	return group, nil
 }
 
-// UpdateDescription updates a group's description and returns the reloaded row.
+// UpdateDescription updates a group's description and returns the stored row.
 func (r *ConversationGroup) UpdateDescription(ctx context.Context, conversationID id.Conversation, description *string) (model.ConversationGroup, error) {
-	if err := r.update(ctx, conversationID, map[string]any{"description": description}); err != nil {
-		return model.ConversationGroup{}, err
+	var group model.ConversationGroup
+	res := r.db.GORM(ctx).Model(&group).
+		Clauses(clause.Returning{}).
+		Where("conversation_id = ?", conversationID).
+		Update("description", description)
+	if res.Error != nil {
+		return model.ConversationGroup{}, dbutil.ClassifyError(ctx, res.Error)
 	}
-	return r.Get(ctx, conversationID)
+	if res.RowsAffected == 0 {
+		return model.ConversationGroup{}, errcore.New(ctx, errs.ConversationNotFoundKey)
+	}
+	return group, nil
 }
 
-// UpdateAvatar updates a group's avatar and returns the reloaded row.
+// UpdateAvatar updates a group's avatar and returns the stored row.
 func (r *ConversationGroup) UpdateAvatar(ctx context.Context, conversationID id.Conversation, avatarFileID *id.File) (model.ConversationGroup, error) {
-	if err := r.update(ctx, conversationID, map[string]any{"avatar_file_id": avatarFileID}); err != nil {
-		return model.ConversationGroup{}, err
+	var group model.ConversationGroup
+	res := r.db.GORM(ctx).Model(&group).
+		Clauses(clause.Returning{}).
+		Where("conversation_id = ?", conversationID).
+		Update("avatar_file_id", avatarFileID)
+	if res.Error != nil {
+		return model.ConversationGroup{}, dbutil.ClassifyError(ctx, res.Error)
 	}
-	return r.Get(ctx, conversationID)
+	if res.RowsAffected == 0 {
+		return model.ConversationGroup{}, errcore.New(ctx, errs.ConversationNotFoundKey)
+	}
+	return group, nil
 }
 
-// UpdateViewHistory updates history visibility and returns the reloaded row.
+// UpdateViewHistory updates history visibility and returns the stored row.
 func (r *ConversationGroup) UpdateViewHistory(ctx context.Context, conversationID id.Conversation, viewHistory bool) (model.ConversationGroup, error) {
-	if err := r.update(ctx, conversationID, map[string]any{"is_history_visible": viewHistory}); err != nil {
-		return model.ConversationGroup{}, err
+	var group model.ConversationGroup
+	res := r.db.GORM(ctx).Model(&group).
+		Clauses(clause.Returning{}).
+		Where("conversation_id = ?", conversationID).
+		Update("is_history_visible", viewHistory)
+	if res.Error != nil {
+		return model.ConversationGroup{}, dbutil.ClassifyError(ctx, res.Error)
 	}
-	return r.Get(ctx, conversationID)
+	if res.RowsAffected == 0 {
+		return model.ConversationGroup{}, errcore.New(ctx, errs.ConversationNotFoundKey)
+	}
+	return group, nil
 }
 
 // SearchByName finds groups by name prefix.
@@ -89,13 +122,4 @@ func (r *ConversationGroup) SearchByName(ctx context.Context, query string, limi
 	}
 
 	return groups, nil
-}
-
-func (r *ConversationGroup) update(ctx context.Context, conversationID id.Conversation, values map[string]any) error {
-	err := r.db.GORM(ctx).Model(&model.ConversationGroup{}).Where("conversation_id = ?", conversationID).Updates(values).Error
-	if err != nil {
-		return dbutil.ClassifyError(ctx, err)
-	}
-
-	return nil
 }

@@ -172,7 +172,7 @@ func TestSchemaRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	file = &createdFile
-	byHash, err := files.ListBySHA256(ctx, file.SHA256)
+	byHash, err := files.ListBySHA256WithPending(ctx, file.SHA256)
 	if err != nil || len(byHash) != 1 || byHash[0].ID != file.ID {
 		t.Fatalf("files by sha256 = %+v, %v", byHash, err)
 	}
@@ -219,8 +219,10 @@ func TestSchemaRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	desc := "hello"
-	if _, err := groupConvos.UpdateName(ctx, group.ID, name); err != nil {
-		t.Fatal(err)
+	renamed := "room-2"
+	updatedGroup, err := groupConvos.UpdateName(ctx, group.ID, renamed)
+	if err != nil || updatedGroup.Name != renamed {
+		t.Fatalf("update name = %+v, %v", updatedGroup, err)
 	}
 	if _, err := groupConvos.UpdateDescription(ctx, group.ID, &desc); err != nil {
 		t.Fatal(err)
@@ -240,7 +242,7 @@ func TestSchemaRoundTrip(t *testing.T) {
 	if _, err := directMembers.Create(ctx, &model.MemberDirect{MemberID: member.ID}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := directMembers.SetClosed(ctx, member.ID, true); err != nil {
+	if err := directMembers.SetClosed(ctx, member.ID, true); err != nil {
 		t.Fatal(err)
 	}
 	gotDirect, err := directMembers.Get(ctx, member.ID)
@@ -270,10 +272,10 @@ func TestSchemaRoundTrip(t *testing.T) {
 	}
 	leftAt := now
 	reason := constant.LeftReasonLeft
-	if _, err := groupMembers.SetLeft(ctx, groupMember.ID, &leftAt, &reason); err != nil {
+	if err := groupMembers.MarkLeft(ctx, groupMember.ID, leftAt, reason); err != nil {
 		t.Fatal(err)
 	}
-	left, err := groupMembers.Get(ctx, groupMember.ID)
+	left, err := groupMembers.GetWithLeft(ctx, groupMember.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -304,7 +306,7 @@ func TestSchemaRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	edited := "hi!"
-	if _, err := textMessages.Update(ctx, msg.ID, &edited, now+1); err != nil {
+	if err := textMessages.Update(ctx, msg.ID, &edited, now+1); err != nil {
 		t.Fatal(err)
 	}
 	text, err := textMessages.Get(ctx, msg.ID)
@@ -512,10 +514,10 @@ func TestSchemaRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := membershipRequests.UpdateStatus(ctx, request.ID, constant.ConversationGroupMembershipRequestStatusApproved, now+1); err != nil {
+	if err := membershipRequests.Approve(ctx, request.ID, now+1); err != nil {
 		t.Fatal(err)
 	}
-	approved, err := membershipRequests.GetByID(ctx, request.ID)
+	approved, err := membershipRequests.GetByIDWithResolved(ctx, request.ID)
 	if err != nil || approved.Status != constant.ConversationGroupMembershipRequestStatusApproved {
 		t.Fatalf("membership request = %+v, %v", approved, err)
 	}

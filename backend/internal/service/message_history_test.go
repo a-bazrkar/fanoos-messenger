@@ -60,8 +60,9 @@ func TestMessagesAroundWindow(t *testing.T) {
 	}
 
 	cleared := ids[1]
-	if _, err := repository.NewMember(env.db).SetClearedBefore(ctx, conv.ID, ali.ID, &cleared, now); err != nil {
-		t.Fatal(err)
+	moved, err := repository.NewMember(env.db).SetClearedBefore(ctx, aliMember.ID, cleared, now)
+	if err != nil || !moved {
+		t.Fatalf("clear history = %v, %v", moved, err)
 	}
 	if _, err := env.svc.MessagesAround(ctx, ali.ID, input.MessagesAround{
 		ConversationID: conv.ID, Anchor: ids[1], Limit: 1,

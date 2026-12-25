@@ -131,9 +131,9 @@ func (s *Service) Login(ctx context.Context, in input.Login) (output.Auth, error
 // Refresh rotates a refresh token and issues a new access token.
 func (s *Service) Refresh(ctx context.Context, in input.Refresh) (output.Auth, error) {
 	now := s.clock.Now()
-	stored, err := s.repo.User.RefreshToken.GetByHash(ctx, token.HashRefresh(in.RefreshToken))
+	stored, err := s.repo.User.RefreshToken.GetByHashWithRevoked(ctx, token.HashRefresh(in.RefreshToken))
 	if err != nil {
-		if errors.Is(err, errcore.New(ctx, errs.DatabaseNotFoundKey)) {
+		if errors.Is(err, errcore.New(ctx, errs.RefreshTokenNotFoundKey)) {
 			return output.Auth{}, errcore.New(ctx, errs.AuthInvalidTokenKey)
 		}
 		return output.Auth{}, err
@@ -156,8 +156,12 @@ func (s *Service) Refresh(ctx context.Context, in input.Refresh) (output.Auth, e
 	}
 
 	var result output.Auth
+	reuse := false
 	err = s.transactor.Run(ctx, func(ctx context.Context) error {
-		if _, err := s.repo.User.RefreshToken.Revoke(ctx, stored.ID, now); err != nil {
+		if err := s.repo.User.RefreshToken.Revoke(ctx, stored.ID, now); err != nil {
+			if errors.Is(err, errcore.New(ctx, errs.RefreshTokenNotFoundKey)) {
+				reuse = true
+			}
 			return err
 		}
 		device, err := s.repo.User.Device.GetByID(ctx, stored.DeviceID)
@@ -174,6 +178,11 @@ func (s *Service) Refresh(ctx context.Context, in input.Refresh) (output.Auth, e
 		result = issued
 		return nil
 	})
+	if reuse {
+		_ = s.repo.User.RefreshToken.RevokeAllByUser(ctx, stored.UserID, now)
+		s.sessions.Disconnect(stored.UserID)
+		return output.Auth{}, errcore.New(ctx, errs.AuthInvalidTokenKey)
+	}
 	if err != nil {
 		return output.Auth{}, err
 	}
@@ -187,7 +196,7 @@ func (s *Service) Logout(ctx context.Context, in input.Logout) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.repo.User.RefreshToken.Revoke(ctx, session.ID, now)
+	err = s.repo.User.RefreshToken.Revoke(ctx, session.ID, now)
 	return err
 }
 
@@ -261,7 +270,7 @@ func (s *Service) LogoutSession(ctx context.Context, in input.LogoutSession) err
 	now := s.clock.Now()
 	target, err := s.repo.User.Device.GetByID(ctx, in.TargetID)
 	if err != nil {
-		if errors.Is(err, errcore.New(ctx, errs.DatabaseNotFoundKey)) {
+		if errors.Is(err, errcore.New(ctx, errs.DeviceNotFoundKey)) {
 			return errcore.New(ctx, errs.AuthInvalidTokenKey)
 		}
 		return err
@@ -331,9 +340,9 @@ func (s *Service) userForLogin(ctx context.Context, login string) (model.User, e
 }
 
 func (s *Service) liveSession(ctx context.Context, userID id.User, sessionID id.RefreshToken, now timer.Millis) (model.UserRefreshToken, error) {
-	session, err := s.repo.User.RefreshToken.GetByID(ctx, sessionID)
+	session, err := s.repo.User.RefreshToken.GetByID(ctx, sessionID, now)
 	if err != nil {
-		if errors.Is(err, errcore.New(ctx, errs.DatabaseNotFoundKey)) {
+		if errors.Is(err, errcore.New(ctx, errs.RefreshTokenNotFoundKey)) {
 			return model.UserRefreshToken{}, errcore.New(ctx, errs.AuthInvalidTokenKey)
 		}
 		return model.UserRefreshToken{}, err
@@ -355,7 +364,7 @@ func (s *Service) issueSession(ctx context.Context, user model.User, deviceKey, 
 		device.Name = name
 		device.UserAgent = ua
 		device.LastSeenAt = now
-	} else if errors.Is(err, errcore.New(ctx, errs.DatabaseNotFoundKey)) {
+	} else if errors.Is(err, errcore.New(ctx, errs.DeviceNotFoundKey)) {
 		device, err = s.repo.User.Device.Create(ctx, &model.UserDevice{
 			UserID:     user.ID,
 			DeviceKey:  deviceKey,
@@ -383,7 +392,7 @@ func (s *Service) issueToken(ctx context.Context, user model.User, device model.
 		if err != nil {
 			return output.Auth{}, err
 		}
-		if _, err := s.repo.User.RefreshToken.Revoke(ctx, oldest.ID, now); err != nil {
+		if err := s.repo.User.RefreshToken.Revoke(ctx, oldest.ID, now); err != nil {
 			return output.Auth{}, err
 		}
 	}
