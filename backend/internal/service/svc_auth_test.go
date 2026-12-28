@@ -3,6 +3,7 @@ package service
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"os"
 	"path/filepath"
@@ -322,7 +323,7 @@ func TestRefreshUnknownHashIsInvalidOnly(t *testing.T) {
 
 func TestRefreshRotatedTokenRevokesOnlyThatSession(t *testing.T) {
 	ctx := context.Background()
-	env := openAuthEnv(t)
+	env := openAuthEnvGrace(t, 0)
 
 	phone, err := env.svc.Register(ctx, input.Register{
 		Username: "ali", Email: "ali@example.com", Password: "password1",
@@ -349,6 +350,13 @@ func TestRefreshRotatedTokenRevokesOnlyThatSession(t *testing.T) {
 		t.Fatalf("replay = %v", err)
 	}
 
+	session, err := repository.NewUserSession(env.db).GetByID(ctx, phone.SessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if session.RevokedAt == nil {
+		t.Fatal("reuse did not revoke the session")
+	}
 	if _, err := env.svc.Authenticate(ctx, input.Authenticate{AccessToken: refreshed.AccessToken}); !errors.Is(err, errcore.New(ctx, errs.AuthInvalidTokenKey)) {
 		t.Fatalf("replayed session still live = %v", err)
 	}
@@ -363,6 +371,130 @@ func TestRefreshRotatedTokenRevokesOnlyThatSession(t *testing.T) {
 	events := env.pub.snapshot()
 	if len(events) != 1 || events[0].event.Name != constant.EventSessionRevoked || events[0].session != kicks[0].session {
 		t.Fatalf("reuse events = %+v", events)
+	}
+}
+
+func TestRefreshGraceRetryIssuesNewToken(t *testing.T) {
+	ctx := context.Background()
+	env := openAuthEnv(t)
+	registered, err := env.svc.Register(ctx, input.Register{
+		Username: "ali", Email: "ali@example.com", Password: "password1",
+		DisplayName: "Ali", InstallationKey: "phone-1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	first, err := env.svc.Refresh(ctx, input.Refresh{RefreshToken: registered.RefreshToken})
+	if err != nil {
+		t.Fatal(err)
+	}
+	retry, err := env.svc.Refresh(ctx, input.Refresh{RefreshToken: registered.RefreshToken})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if retry.RefreshToken == first.RefreshToken || retry.RefreshToken == registered.RefreshToken {
+		t.Fatal("grace retry did not issue a new refresh token")
+	}
+	if _, err := env.svc.Authenticate(ctx, input.Authenticate{AccessToken: retry.AccessToken}); err != nil {
+		t.Fatalf("session after grace retry = %v", err)
+	}
+	if _, err := env.svc.Refresh(ctx, input.Refresh{RefreshToken: retry.RefreshToken}); err != nil {
+		t.Fatalf("retry refresh token unusable: %v", err)
+	}
+
+	live, err := repository.NewUserRefreshToken(env.db).ListUnrotated(ctx, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessionLive := 0
+	for _, row := range live {
+		if row.SessionID == registered.SessionID {
+			sessionLive++
+		}
+	}
+	if sessionLive != 1 {
+		t.Fatalf("unrotated tokens for session = %d", sessionLive)
+	}
+}
+
+func TestRefreshReuseAfterWindowRevokesSession(t *testing.T) {
+	ctx := context.Background()
+	env := openAuthEnv(t)
+	registered, err := env.svc.Register(ctx, input.Register{
+		Username: "ali", Email: "ali@example.com", Password: "password1",
+		DisplayName: "Ali", InstallationKey: "phone-1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	refreshed, err := env.svc.Refresh(ctx, input.Refresh{RefreshToken: registered.RefreshToken})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	oldHash := token.HashRefresh(registered.RefreshToken)
+	rotatedAt := env.svc.clock.Now().Add(-11 * time.Second)
+	if err := env.db.GORM(ctx).Model(&model.UserRefreshToken{}).
+		Where("token_hash = ?", oldHash).
+		Update("rotated_at", rotatedAt).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	env.pub.sessions = nil
+	env.sessions.sessionKicks = nil
+	if _, err := env.svc.Refresh(ctx, input.Refresh{RefreshToken: registered.RefreshToken}); !errors.Is(err, errcore.New(ctx, errs.AuthInvalidTokenKey)) {
+		t.Fatalf("reuse after window = %v", err)
+	}
+	session, err := repository.NewUserSession(env.db).GetByID(ctx, registered.SessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if session.RevokedAt == nil {
+		t.Fatal("reuse after window did not revoke the session")
+	}
+	if _, err := env.svc.Authenticate(ctx, input.Authenticate{AccessToken: refreshed.AccessToken}); !errors.Is(err, errcore.New(ctx, errs.AuthInvalidTokenKey)) {
+		t.Fatalf("session still live after reuse = %v", err)
+	}
+	kicks := env.sessions.kickedSessions()
+	if len(kicks) != 1 || kicks[0].session != registered.SessionID {
+		t.Fatalf("session kicks = %+v", kicks)
+	}
+}
+
+func TestRefreshReturnsNewLiveToken(t *testing.T) {
+	ctx := context.Background()
+	env := openAuthEnv(t)
+	registered, err := env.svc.Register(ctx, input.Register{
+		Username: "ali", Email: "ali@example.com", Password: "password1",
+		DisplayName: "Ali", InstallationKey: "phone-1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tokens := repository.NewUserRefreshToken(env.db)
+	before, err := tokens.GetByHashWithRotate(ctx, token.HashRefresh(registered.RefreshToken))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	refreshed, err := env.svc.Refresh(ctx, input.Refresh{RefreshToken: registered.RefreshToken})
+	if err != nil {
+		t.Fatal(err)
+	}
+	live, err := tokens.GetByHash(ctx, token.HashRefresh(refreshed.RefreshToken), env.svc.clock.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if live.ID == before.ID {
+		t.Fatal("refresh kept the old token id")
+	}
+	active, err := tokens.GetActiveBySession(ctx, registered.SessionID, env.svc.clock.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if active.ID != live.ID {
+		t.Fatalf("live token id = %d, want %d", active.ID, live.ID)
 	}
 }
 
@@ -481,6 +613,7 @@ func TestConcurrentRefreshLetsOneRotateWin(t *testing.T) {
 	var wg sync.WaitGroup
 	results := make([]error, 2)
 	tokens := make([]string, 2)
+	access := make([]string, 2)
 	wg.Add(2)
 	for i := 0; i < 2; i++ {
 		go func(i int) {
@@ -488,30 +621,32 @@ func TestConcurrentRefreshLetsOneRotateWin(t *testing.T) {
 			out, err := env.svc.Refresh(ctx, input.Refresh{RefreshToken: registered.RefreshToken})
 			results[i] = err
 			tokens[i] = out.RefreshToken
+			access[i] = out.AccessToken
 		}(i)
 	}
 	wg.Wait()
 
-	successes := 0
-	var winner string
 	for i, err := range results {
-		if err == nil {
-			successes++
-			winner = tokens[i]
-			continue
+		if err != nil {
+			t.Fatalf("concurrent refresh %d = %v", i, err)
 		}
-		if !errors.Is(err, errcore.New(ctx, errs.AuthInvalidTokenKey)) {
-			t.Fatalf("refresh error = %v", err)
+		if tokens[i] == "" || tokens[i] == registered.RefreshToken {
+			t.Fatalf("concurrent refresh %d token = %q", i, tokens[i])
+		}
+		if _, err := env.svc.Authenticate(ctx, input.Authenticate{AccessToken: access[i]}); err != nil {
+			t.Fatalf("concurrent refresh %d session = %v", i, err)
 		}
 	}
-	if successes != 1 {
-		t.Fatalf("successful rotates = %d, results = %v", successes, results)
+	if tokens[0] == tokens[1] {
+		t.Fatal("concurrent refreshes returned the same token")
 	}
-	if _, err := env.svc.Authenticate(ctx, input.Authenticate{AccessToken: registered.AccessToken}); err != nil {
-		t.Fatalf("winner session revoked by concurrent refresh: %v", err)
+
+	live, err := repository.NewUserRefreshToken(env.db).ListActiveBySession(ctx, registered.SessionID, env.svc.clock.Now())
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, err := env.svc.Refresh(ctx, input.Refresh{RefreshToken: winner}); err != nil {
-		t.Fatalf("winner refresh token unusable: %v", err)
+	if len(live) != 1 {
+		t.Fatalf("unrotated tokens after concurrent refresh = %d", len(live))
 	}
 }
 
@@ -654,6 +789,11 @@ func tableColumns(t *testing.T, env authEnv, table string) map[string]struct{} {
 
 func openAuthEnv(t *testing.T) authEnv {
 	t.Helper()
+	return openAuthEnvGrace(t, 10*time.Second)
+}
+
+func openAuthEnvGrace(t *testing.T, grace time.Duration) authEnv {
+	t.Helper()
 	ctx := context.Background()
 	db, transactor, err := database.New(ctx, database.Config{
 		Path: ":memory:", MaxOpenConns: 1, MaxIdleConns: 1,
@@ -671,8 +811,9 @@ func openAuthEnv(t *testing.T) authEnv {
 		t.Fatal(err)
 	}
 	signer, err := token.New(token.Config{
-		Secret: strings.Repeat("k", 32), Issuer: "love",
-		AccessTTL: time.Minute, RefreshTTL: time.Hour,
+		Keys:      "test:" + base64.StdEncoding.EncodeToString([]byte(strings.Repeat("k", 32))),
+		ActiveKID: "test", Issuer: "love",
+		AccessTTL: time.Minute, RefreshTTL: time.Hour, RefreshReuseGrace: grace,
 	})
 	if err != nil {
 		t.Fatal(err)

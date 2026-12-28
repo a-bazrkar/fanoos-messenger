@@ -18,7 +18,7 @@ type Register struct {
 
 // Login starts a session for an existing account.
 type Login struct {
-	Login           string
+	Login           string // username or email
 	Password        string
 	InstallationKey string
 	Name            string

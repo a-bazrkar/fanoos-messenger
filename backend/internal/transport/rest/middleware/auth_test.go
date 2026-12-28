@@ -3,6 +3,7 @@ package middleware
 
 import (
 	"context"
+	"encoding/base64"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -100,8 +101,9 @@ func authFixture(t *testing.T) (*service.Service, string) {
 		t.Fatal(err)
 	}
 	signer, err := token.New(token.Config{
-		Secret: strings.Repeat("k", 32), Issuer: "love",
-		AccessTTL: time.Minute, RefreshTTL: time.Hour,
+		Keys:      "test:" + base64.StdEncoding.EncodeToString([]byte(strings.Repeat("k", 32))),
+		ActiveKID: "test", Issuer: "love",
+		AccessTTL: time.Minute, RefreshTTL: time.Hour, RefreshReuseGrace: 10 * time.Second,
 	})
 	if err != nil {
 		t.Fatal(err)

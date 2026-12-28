@@ -6,6 +6,19 @@ The engine itself, field by field, is [error-handling.md](error-handling.md). Fr
 
 One slice runs through every layer: load a user by public id. A second, shorter slice stores a file. Handlers and service methods are not filled in yet. The snippets below are the shape to put in those files.
 
+## Signing keys
+
+Access tokens are HS256 JWTs. `TOKEN_KEYS` is a comma-separated list of `kid:secret` pairs. Each secret is standard base64 and must decode to at least 32 bytes. `TOKEN_ACTIVE_KID` is the kid used to sign new tokens and must be one of the configured kids. Parse accepts a token signed with any kid that is still in `TOKEN_KEYS`.
+
+`TOKEN_REFRESH_REUSE_GRACE` is a Go duration such as `10s`. When unset it defaults to `10s`. `0` disables the grace window. A negative value fails startup. Inside the window, presenting a just-rotated refresh token is treated as a retry of a lost response. After the window, reuse revokes that session.
+
+### Rotating the signing key
+
+1. Add the new `kid:secret` pair to `TOKEN_KEYS`.
+2. Set `TOKEN_ACTIVE_KID` to the new kid so new tokens are signed with it.
+3. Keep the old key in `TOKEN_KEYS` for at least the access-token lifetime (`TOKEN_ACCESS_TTL`).
+4. Remove the old key. Tokens signed with that kid then fail verification.
+
 ## Auth sessions
 
 `GET /auth/sessions` returns one row per device that still has an unrevoked, unexpired refresh token, ordered by `last_seen_at` descending.

@@ -38,27 +38,40 @@ type accessClaims struct {
 
 // Signer issues and checks HMAC access tokens.
 type Signer struct {
-	secret     []byte
-	issuer     string
-	accessTTL  time.Duration
-	refreshTTL time.Duration
+	keys              map[string][]byte // map: KID -> Secret
+	activeKID         string
+	issuer            string
+	accessTTL         time.Duration
+	refreshTTL        time.Duration
+	refreshReuseGrace time.Duration
 }
 
 func New(cfg Config) (*Signer, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
+	keys, err := parseKeys(cfg.Keys)
+	if err != nil {
+		return nil, err
+	}
 	return &Signer{
-		secret:     []byte(cfg.Secret),
-		issuer:     cfg.Issuer,
-		accessTTL:  cfg.AccessTTL,
-		refreshTTL: cfg.RefreshTTL,
+		keys:              keys,
+		activeKID:         cfg.ActiveKID,
+		issuer:            cfg.Issuer,
+		accessTTL:         cfg.AccessTTL,
+		refreshTTL:        cfg.RefreshTTL,
+		refreshReuseGrace: cfg.RefreshReuseGrace,
 	}, nil
 }
 
 // RefreshTTL is the configured refresh-token lifetime.
 func (s *Signer) RefreshTTL() time.Duration {
 	return s.refreshTTL
+}
+
+// RefreshReuseGrace is how long a rotated refresh token may be retried.
+func (s *Signer) RefreshReuseGrace() time.Duration {
+	return s.refreshReuseGrace
 }
 
 // Sign returns an access token for userID and sessionID, and the time it expires.
@@ -82,7 +95,9 @@ func (s *Signer) Sign(userID, sessionIDRaw int64) (string, time.Time, error) {
 		},
 		Session: string(sid),
 	}
-	signed, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(s.secret)
+	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
+	token.Header["kid"] = s.activeKID
+	signed, err := token.SignedString(s.keys[s.activeKID])
 	if err != nil {
 		return "", time.Time{}, fmt.Errorf("token: sign: %w", err)
 	}
@@ -95,8 +110,16 @@ func (s *Signer) Parse(raw string) (Access, error) {
 		if t.Method != jwt.SigningMethodHS256 {
 			return nil, fmt.Errorf("token: unexpected signing method")
 		}
-		return s.secret, nil
-	}, jwt.WithIssuer(s.issuer), jwt.WithExpirationRequired())
+		kid, _ := t.Header["kid"].(string)
+		if kid == "" {
+			return nil, fmt.Errorf("token: missing kid")
+		}
+		key, ok := s.keys[kid]
+		if !ok {
+			return nil, fmt.Errorf("token: unknown kid")
+		}
+		return key, nil
+	}, jwt.WithIssuer(s.issuer), jwt.WithExpirationRequired(), jwt.WithValidMethods([]string{"HS256"}))
 	if err != nil {
 		if errors.Is(err, jwt.ErrTokenExpired) {
 			return Access{}, fmt.Errorf("%w: %w", ErrExpired, err)

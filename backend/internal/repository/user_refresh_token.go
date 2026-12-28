@@ -175,6 +175,17 @@ func (r *UserRefreshToken) Rotate(ctx context.Context, tokenID id.RefreshToken, 
 	return nil
 }
 
+// RotateLiveBySession marks the session's unrotated token rotated.
+func (r *UserRefreshToken) RotateLiveBySession(ctx context.Context, sessionID id.Session, now timer.Millis) error {
+	err := r.db.GORM(ctx).Model(&model.UserRefreshToken{}).
+		Where("session_id = ? AND rotated_at IS NULL", sessionID).
+		Update("rotated_at", now).Error
+	if err != nil {
+		return dbutil.ClassifyError(ctx, err)
+	}
+	return nil
+}
+
 // UpdateExpiresAt updates expires_at and returns the stored token.
 func (r *UserRefreshToken) UpdateExpiresAt(ctx context.Context, tokenID id.RefreshToken, expiresAt timer.Millis) (model.UserRefreshToken, error) {
 	var token model.UserRefreshToken

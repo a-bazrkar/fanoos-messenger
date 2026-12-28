@@ -101,18 +101,15 @@ func (r *UserSession) CountActiveByUser(ctx context.Context, userID id.User) (in
 	return count, nil
 }
 
-// Revoke marks an active session revoked. Zero rows returns the not-found error.
-func (r *UserSession) Revoke(ctx context.Context, sessionID id.Session, at timer.Millis) error {
+// Revoke revokes a user's active session. It reports whether the session was active.
+func (r *UserSession) Revoke(ctx context.Context, userID id.User, sessionID id.Session, at timer.Millis) (bool, error) {
 	res := r.db.GORM(ctx).Model(&model.UserSession{}).
-		Where("id = ? AND revoked_at IS NULL", sessionID).
+		Where("id = ? AND user_id = ? AND revoked_at IS NULL", sessionID, userID).
 		Update("revoked_at", at)
 	if res.Error != nil {
-		return dbutil.ClassifyError(ctx, res.Error)
+		return false, dbutil.ClassifyError(ctx, res.Error)
 	}
-	if res.RowsAffected == 0 {
-		return errcore.New(ctx, errs.SessionNotFoundKey)
-	}
-	return nil
+	return res.RowsAffected > 0, nil
 }
 
 // RevokeOthersByUser revokes every active session for a user except keepID.

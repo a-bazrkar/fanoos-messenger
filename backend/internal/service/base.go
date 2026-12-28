@@ -52,7 +52,7 @@ type UserSessionRepository interface {
 	Update(ctx context.Context, sessionID id.Session, name, userAgent *string, lastSeenAt timer.Millis) error
 	ListActiveByUser(ctx context.Context, userID id.User) ([]model.UserSession, error)
 	CountActiveByUser(ctx context.Context, userID id.User) (int64, error)
-	Revoke(ctx context.Context, sessionID id.Session, at timer.Millis) error
+	Revoke(ctx context.Context, userID id.User, sessionID id.Session, at timer.Millis) (bool, error)
 	RevokeOthersByUser(ctx context.Context, userID id.User, keepID id.Session, at timer.Millis) error
 	RevokeAllByUser(ctx context.Context, userID id.User, at timer.Millis) error
 }
@@ -69,6 +69,7 @@ type UserRefreshTokenRepository interface {
 	ListActiveByUser(ctx context.Context, userID id.User, now timer.Millis) ([]model.UserRefreshToken, error)
 	CountActiveByUser(ctx context.Context, userID id.User, now timer.Millis) (int64, error)
 	Rotate(ctx context.Context, tokenID id.RefreshToken, oldHash string, now timer.Millis) error
+	RotateLiveBySession(ctx context.Context, sessionID id.Session, now timer.Millis) error
 	UpdateExpiresAt(ctx context.Context, tokenID id.RefreshToken, expiresAt timer.Millis) (model.UserRefreshToken, error)
 	DeleteExpired(ctx context.Context, now timer.Millis) error
 	ListExpired(ctx context.Context, now timer.Millis, limit int) ([]model.UserRefreshToken, error)

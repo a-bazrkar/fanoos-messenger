@@ -14,12 +14,12 @@ import (
 type Config struct {
 	Debug             bool
 	Metrics           bool
+	MaxActiveSessions int
 	Logger            logger.Config
 	Database          database.Config
 	Storage           storage.Config
 	HTTP              rest.Config
 	Token             token.Config
-	MaxActiveSessions int
 	HashID            hashid.Config
 	WebSocket         websocket.Config
 }

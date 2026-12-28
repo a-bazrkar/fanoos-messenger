@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/hashid"
@@ -53,10 +54,12 @@ func Load() (*Config, error) {
 			TrustedProxies: loadSliceString("HTTP_TRUSTED_PROXIES"),
 		},
 		Token: token.Config{
-			Secret:     loadString("TOKEN_SECRET"),
-			Issuer:     loadString("TOKEN_ISSUER"),
-			AccessTTL:  loadDuration("TOKEN_ACCESS_TTL"),
-			RefreshTTL: loadDuration("TOKEN_REFRESH_TTL"),
+			Keys:              loadString("TOKEN_KEYS"),
+			ActiveKID:         loadString("TOKEN_ACTIVE_KID"),
+			Issuer:            loadString("TOKEN_ISSUER"),
+			AccessTTL:         loadDuration("TOKEN_ACCESS_TTL"),
+			RefreshTTL:        loadDuration("TOKEN_REFRESH_TTL"),
+			RefreshReuseGrace: loadDurationWithDefault("TOKEN_REFRESH_REUSE_GRACE", 10*time.Second),
 		},
 		MaxActiveSessions: loadInt("AUTH_MAX_ACTIVE_SESSIONS"),
 		HashID: hashid.Config{
