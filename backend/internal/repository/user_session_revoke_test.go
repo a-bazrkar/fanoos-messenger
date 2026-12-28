@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/domain"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/helper"
@@ -54,7 +55,7 @@ func TestRevokeAllAndOthersReturnEveryID(t *testing.T) {
 	}
 	assertSessionIDs(t, others, laptop.ID, tablet.ID, watch.ID)
 
-	live, err := sessions.ListActiveByUser(ctx, user.ID)
+	live, err := sessions.ListActiveByUser(ctx, user.ID, now+1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,14 +121,17 @@ func TestSessionUpdateKeepsEmptyNameAndUserAgent(t *testing.T) {
 	sessions := NewUserSession(db)
 
 	created, err := sessions.Create(ctx, &model.UserSession{
-		UserID: user.ID, InstallationKey: "phone-1",
+		UserID: user.ID, InstallationKey: "phone-1", RefreshHash: "hash-1",
 		Name: helper.OptionalString("Pixel"), UserAgent: helper.OptionalString("test-agent"),
-		CreatedAt: now, LastSeenAt: now,
+		CreatedAt: now, LastSeenAt: now, ExpiresAt: now + 3_600_000,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := sessions.Update(ctx, created.ID, nil, nil, now+5); err != nil {
+	if err := sessions.RotateRefresh(ctx, domain.SessionRotation{
+		SessionID: created.ID, OldHash: "hash-1", NewHash: "hash-2",
+		ExpiresAt: now + 3_600_000, RotatedAt: now + 5, LastSeenAt: now + 5,
+	}); err != nil {
 		t.Fatal(err)
 	}
 	got, err := sessions.GetByID(ctx, created.ID)
@@ -140,15 +144,16 @@ func TestSessionUpdateKeepsEmptyNameAndUserAgent(t *testing.T) {
 	if got.UserAgent == nil || *got.UserAgent != "test-agent" {
 		t.Fatalf("user agent = %v", got.UserAgent)
 	}
-	if got.LastSeenAt != now+5 {
-		t.Fatalf("last seen = %d", got.LastSeenAt)
+	if got.LastSeenAt != now+5 || got.RefreshHash != "hash-2" {
+		t.Fatalf("rotated = %+v", got)
 	}
 }
 
 func createScopeSession(t *testing.T, ctx context.Context, sessions *UserSession, userID id.User, installationKey string, now timer.Millis) model.UserSession {
 	t.Helper()
 	row, err := sessions.Create(ctx, &model.UserSession{
-		UserID: userID, InstallationKey: installationKey, CreatedAt: now, LastSeenAt: now,
+		UserID: userID, InstallationKey: installationKey, RefreshHash: installationKey + "-hash",
+		CreatedAt: now, LastSeenAt: now, ExpiresAt: now + 3_600_000,
 	})
 	if err != nil {
 		t.Fatal(err)

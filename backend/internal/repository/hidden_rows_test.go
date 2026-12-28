@@ -95,70 +95,31 @@ func TestMemberGroupHidesLeftMembers(t *testing.T) {
 	}
 }
 
-func TestRefreshTokenHidesRotatedAndExpired(t *testing.T) {
+func TestExpiredSessionIsNotActive(t *testing.T) {
 	ctx := context.Background()
 	db := openScopeDB(t)
 	now := timer.Millis(1_700_000_000_000)
-	tokens := NewUserRefreshToken(db)
 	user := createScopeUser(t, ctx, db, "ali", "ali@example.com", now)
-	session, err := NewUserSession(db).Create(ctx, &model.UserSession{
-		UserID: user.ID, InstallationKey: "phone-1", CreatedAt: now, LastSeenAt: now,
-	})
-	if err != nil {
+	sessions := NewUserSession(db)
+	if _, err := sessions.Create(ctx, &model.UserSession{
+		UserID: user.ID, InstallationKey: "phone-1", RefreshHash: "live",
+		CreatedAt: now, LastSeenAt: now, ExpiresAt: now + 10,
+	}); err != nil {
 		t.Fatal(err)
 	}
-
-	live, err := tokens.Create(ctx, &model.UserRefreshToken{
-		UserID: user.ID, SessionID: session.ID, TokenHash: "live", CreatedAt: now, ExpiresAt: now + 10,
-	})
-	if err != nil {
+	if _, err := sessions.Create(ctx, &model.UserSession{
+		UserID: user.ID, InstallationKey: "phone-2", RefreshHash: "expired",
+		CreatedAt: now, LastSeenAt: now, ExpiresAt: now,
+	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := tokens.Rotate(ctx, live.ID, "live", now+1); err != nil {
-		t.Fatal(err)
+	active, err := sessions.ListActiveByUser(ctx, user.ID, now)
+	if err != nil || len(active) != 1 || active[0].RefreshHash != "live" {
+		t.Fatalf("active = %+v, %v", active, err)
 	}
-	next, err := tokens.Create(ctx, &model.UserRefreshToken{
-		UserID: user.ID, SessionID: session.ID, TokenHash: "next", CreatedAt: now, ExpiresAt: now + 10,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	expiredSession, err := NewUserSession(db).Create(ctx, &model.UserSession{
-		UserID: user.ID, InstallationKey: "phone-2", CreatedAt: now, LastSeenAt: now,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	expired, err := tokens.Create(ctx, &model.UserRefreshToken{
-		UserID: user.ID, SessionID: expiredSession.ID, TokenHash: "expired", CreatedAt: now, ExpiresAt: now,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := tokens.GetByHash(ctx, "next", now); err != nil {
-		t.Fatalf("get live hash = %v", err)
-	}
-	if _, err := tokens.GetByHashWithRotate(ctx, "next"); err != nil {
-		t.Fatalf("get live hash with rotate = %v", err)
-	}
-	if _, err := tokens.GetByHash(ctx, "live", now); !errors.Is(err, errcore.New(ctx, errs.RefreshTokenNotFoundKey)) {
-		t.Fatalf("get rotated hash = %v", err)
-	}
-	gotRotated, err := tokens.GetByHashWithRotate(ctx, "live")
-	if err != nil || gotRotated.RotatedAt == nil {
-		t.Fatalf("get rotated with rotate = %+v, %v", gotRotated, err)
-	}
-	if _, err := tokens.GetByID(ctx, expired.ID, now); !errors.Is(err, errcore.New(ctx, errs.RefreshTokenNotFoundKey)) {
-		t.Fatalf("get expired = %v", err)
-	}
-	gotExpired, err := tokens.GetByIDWithRotate(ctx, expired.ID)
-	if err != nil || gotExpired.ID != expired.ID {
-		t.Fatalf("get expired with rotate = %+v, %v", gotExpired, err)
-	}
-	listed, err := tokens.ListByUser(ctx, user.ID, now)
-	if err != nil || len(listed) != 1 || listed[0].ID != next.ID {
-		t.Fatalf("list = %+v, %v", listed, err)
+	count, err := sessions.CountActiveByUser(ctx, user.ID, now)
+	if err != nil || count != 1 {
+		t.Fatalf("count = %d, %v", count, err)
 	}
 }
 

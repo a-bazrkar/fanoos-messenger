@@ -18,7 +18,6 @@ func Catalogs() []any {
 		Reaction{},
 		Invite{},
 		JoinRequest{},
-		RefreshToken{},
 		Session{},
 		Validation{},
 		Database{},

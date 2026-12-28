@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"time"
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/domain"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/event"
@@ -9,6 +10,7 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/geoip"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/logger"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/token"
@@ -48,34 +50,22 @@ type UserPresenceRepository interface {
 type UserSessionRepository interface {
 	Create(ctx context.Context, row *model.UserSession) (model.UserSession, error)
 	GetByID(ctx context.Context, sessionID id.Session) (model.UserSession, error)
-	GetActiveByInstallationKey(ctx context.Context, userID id.User, installationKey string) (model.UserSession, error)
-	Update(ctx context.Context, sessionID id.Session, name, userAgent *string, lastSeenAt timer.Millis) error
-	ListActiveByUser(ctx context.Context, userID id.User) ([]model.UserSession, error)
-	CountActiveByUser(ctx context.Context, userID id.User) (int64, error)
+	GetByRefreshHash(ctx context.Context, hash string) (model.UserSession, error)
+	GetActiveByInstallationKey(ctx context.Context, userID id.User, installationKey string, now timer.Millis) (model.UserSession, error)
+	GetUnrevokedByInstallationKey(ctx context.Context, userID id.User, installationKey string) (model.UserSession, error)
+	ListActiveByUser(ctx context.Context, userID id.User, now timer.Millis) ([]model.UserSession, error)
+	CountActiveByUser(ctx context.Context, userID id.User, now timer.Millis) (int64, error)
 	ListRevokedSince(ctx context.Context, since timer.Millis) ([]model.UserSession, error)
+	RotateRefresh(ctx context.Context, rotation domain.SessionRotation) error
 	Revoke(ctx context.Context, userID id.User, sessionID id.Session, at timer.Millis) ([]id.Session, error)
 	RevokeOthersByUser(ctx context.Context, userID id.User, keepID id.Session, at timer.Millis) ([]id.Session, error)
 	RevokeAllByUser(ctx context.Context, userID id.User, at timer.Millis) ([]id.Session, error)
 }
 
-type UserRefreshTokenRepository interface {
-	Create(ctx context.Context, row *model.UserRefreshToken) (model.UserRefreshToken, error)
-	GetByHash(ctx context.Context, tokenHash string, now timer.Millis) (model.UserRefreshToken, error)
-	GetByHashWithRotate(ctx context.Context, tokenHash string) (model.UserRefreshToken, error)
-	GetActiveBySession(ctx context.Context, sessionID id.Session, now timer.Millis) (model.UserRefreshToken, error)
-	ListActiveBySession(ctx context.Context, sessionID id.Session, now timer.Millis) ([]model.UserRefreshToken, error)
-	GetByID(ctx context.Context, tokenID id.RefreshToken, now timer.Millis) (model.UserRefreshToken, error)
-	GetByIDWithRotate(ctx context.Context, tokenID id.RefreshToken) (model.UserRefreshToken, error)
-	ListByUser(ctx context.Context, userID id.User, now timer.Millis) ([]model.UserRefreshToken, error)
-	ListActiveByUser(ctx context.Context, userID id.User, now timer.Millis) ([]model.UserRefreshToken, error)
-	CountActiveByUser(ctx context.Context, userID id.User, now timer.Millis) (int64, error)
-	Rotate(ctx context.Context, tokenID id.RefreshToken, oldHash string, now timer.Millis) error
-	RotateLiveBySession(ctx context.Context, sessionID id.Session, now timer.Millis) error
-	UpdateExpiresAt(ctx context.Context, tokenID id.RefreshToken, expiresAt timer.Millis) (model.UserRefreshToken, error)
-	DeleteExpired(ctx context.Context, now timer.Millis) error
-	ListExpired(ctx context.Context, now timer.Millis, limit int) ([]model.UserRefreshToken, error)
-	ListUnrotated(ctx context.Context, limit int) ([]model.UserRefreshToken, error)
-	ListActive(ctx context.Context, now timer.Millis, limit int) ([]model.UserRefreshToken, error)
+type UserSessionLogRepository interface {
+	Create(ctx context.Context, row *model.UserSessionLog) (model.UserSessionLog, error)
+	CreateMany(ctx context.Context, rows []model.UserSessionLog) ([]model.UserSessionLog, error)
+	GetRotateByHash(ctx context.Context, hash string) (model.UserSessionLog, error)
 }
 
 type UserFriendshipRepository interface {
@@ -318,7 +308,7 @@ type FileRepository interface {
 type UserRepos struct {
 	UserRepository // repo.User.GetByID
 	Session        UserSessionRepository
-	RefreshToken   UserRefreshTokenRepository
+	SessionLog     UserSessionLogRepository
 	Friendship     UserFriendshipRepository
 	Block          UserBlockRepository
 	Settings       UserSettingsRepository
@@ -368,17 +358,28 @@ type Repository struct {
 	File         FileRepository
 }
 
+type Policy struct {
+	MaxActive      int
+	MaxLifetime    time.Duration
+	StoreIP        bool
+	StoreCountry   bool
+	StoreCity      bool
+	ReuseDetection bool
+	LogRetention   time.Duration
+}
+
 type Dependencies struct {
-	Transactor        *database.Transactor
-	Repo              Repository
-	Clock             *timer.Timer
-	Token             *token.Signer
-	MaxActiveSessions int
-	Pub               Publisher
-	Events            *event.Factory
-	Sessions          Sessions
-	Cache             Caches
-	Log               logger.Logger
+	Transactor *database.Transactor
+	Repo       Repository
+	Clock      *timer.Timer
+	Token      *token.Signer
+	Policy     Policy
+	GeoIP      geoip.Locator
+	Pub        Publisher
+	Events     *event.Factory
+	Sessions   Sessions
+	Cache      Caches
+	Log        logger.Logger
 }
 
 type Caches struct {
@@ -387,29 +388,34 @@ type Caches struct {
 }
 
 type Service struct {
-	transactor        *database.Transactor
-	repo              Repository
-	clock             *timer.Timer
-	token             *token.Signer
-	maxActiveSessions int
-	cache             Caches
-	pub               Publisher
-	events            *event.Factory
-	sessions          Sessions
-	log               logger.Logger
+	transactor *database.Transactor
+	repo       Repository
+	clock      *timer.Timer
+	token      *token.Signer
+	policy     Policy
+	geoip      geoip.Locator
+	cache      Caches
+	pub        Publisher
+	events     *event.Factory
+	sessions   Sessions
+	log        logger.Logger
 }
 
 func NewService(deps Dependencies) *Service {
+	if deps.GeoIP == nil {
+		deps.GeoIP = geoip.Nop()
+	}
 	return &Service{
-		transactor:        deps.Transactor,
-		repo:              deps.Repo,
-		clock:             deps.Clock,
-		token:             deps.Token,
-		maxActiveSessions: deps.MaxActiveSessions,
-		cache:             deps.Cache,
-		pub:               deps.Pub,
-		events:            deps.Events,
-		sessions:          deps.Sessions,
-		log:               deps.Log,
+		transactor: deps.Transactor,
+		repo:       deps.Repo,
+		clock:      deps.Clock,
+		token:      deps.Token,
+		policy:     deps.Policy,
+		geoip:      deps.GeoIP,
+		cache:      deps.Cache,
+		pub:        deps.Pub,
+		events:     deps.Events,
+		sessions:   deps.Sessions,
+		log:        deps.Log,
 	}
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/geoip"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/hashid"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/logger"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
@@ -119,7 +120,7 @@ func (cmd *Server) main(ctx context.Context, cfg *config.Config) error {
 		User: service.UserRepos{
 			UserRepository: repository.NewUser(db),
 			Session:        repository.NewUserSession(db),
-			RefreshToken:   repository.NewUserRefreshToken(db),
+			SessionLog:     repository.NewUserSessionLog(db),
 			Friendship:     repository.NewUserFriendship(db),
 			Block:          repository.NewUserBlock(db),
 			Settings:       repository.NewUserSettings(db),
@@ -183,18 +184,34 @@ func (cmd *Server) main(ctx context.Context, cfg *config.Config) error {
 		Revoked: revoked,
 	}
 
+	locator := geoip.Nop()
+	if cfg.GeoIPPath != "" {
+		reader, err := geoip.New(cfg.GeoIPPath)
+		if err != nil {
+			cmd.logger.WithLevel(logger.Error).Err(err).Msg("geoip init failed")
+			return err
+		}
+		defer reader.Close()
+		locator = reader
+	}
+
 	// create service
 	svc := service.NewService(service.Dependencies{
-		Transactor:        transactor,
-		Repo:              repo,
-		Clock:             clock,
-		Token:             signer,
-		MaxActiveSessions: cfg.MaxActiveSessions,
-		Pub:               pub,
-		Events:            factory,
-		Sessions:          sessions,
-		Cache:             caches,
-		Log:               cmd.logger,
+		Transactor: transactor,
+		Repo:       repo,
+		Clock:      clock,
+		Token:      signer,
+		Policy: service.Policy{
+			MaxActive: cfg.Policy.MaxActive, MaxLifetime: cfg.Policy.MaxLifetime,
+			StoreIP: cfg.Policy.StoreIP, StoreCountry: cfg.Policy.StoreCountry, StoreCity: cfg.Policy.StoreCity,
+			ReuseDetection: cfg.Policy.ReuseDetection, LogRetention: cfg.Policy.LogRetention,
+		},
+		GeoIP:    locator,
+		Pub:      pub,
+		Events:   factory,
+		Sessions: sessions,
+		Cache:    caches,
+		Log:      cmd.logger,
 	})
 
 	// create HTTP and WebSocket handlers

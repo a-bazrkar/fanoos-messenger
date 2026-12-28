@@ -36,6 +36,22 @@ func dummyHash() string {
 	return dummyPasswordHash
 }
 
+type sessionClient struct {
+	InstallationKey string
+	Name            string
+	UserAgent       string
+	Platform        string
+	AppVersion      string
+	IP              string
+}
+
+type storedLocation struct {
+	IP        *string
+	Country   *string
+	City      *string
+	UserAgent *string
+}
+
 // TODO: REMEMBER TO UPDATE SESSION LAST SEEN AT LATER ON WEBSOCKET CONN DISCONNECT
 
 // ================================
@@ -140,8 +156,10 @@ func (s *Service) Register(ctx context.Context, in input.Register) (output.Auth,
 			return err
 		}
 
-		// Issue a session
-		issuedSession, err = s.issueSession(ctx, user, in.InstallationKey, in.Name, in.UserAgent, now)
+		issuedSession, err = s.issueSession(ctx, user, sessionClient{
+			InstallationKey: in.InstallationKey, Name: in.Name, UserAgent: in.UserAgent,
+			Platform: in.Platform, AppVersion: in.AppVersion, IP: in.IP,
+		}, now)
 		return err
 	})
 
@@ -174,7 +192,10 @@ func (s *Service) Login(ctx context.Context, in input.Login) (output.Auth, error
 	)
 
 	err = s.transactor.Run(ctx, func(ctx context.Context) error {
-		issuedSession, err = s.issueSession(ctx, user, in.InstallationKey, in.Name, in.UserAgent, now)
+		issuedSession, err = s.issueSession(ctx, user, sessionClient{
+			InstallationKey: in.InstallationKey, Name: in.Name, UserAgent: in.UserAgent,
+			Platform: in.Platform, AppVersion: in.AppVersion, IP: in.IP,
+		}, now)
 		if err != nil {
 			return err
 		}
@@ -201,133 +222,38 @@ func (s *Service) Refresh(ctx context.Context, in input.Refresh) (output.Auth, e
 
 	now := s.clock.Now()
 	tokenHash := token.HashRefresh(in.RefreshToken)
+	client := sessionClient{UserAgent: in.UserAgent, IP: in.IP}
 
 	var (
-		user        model.User
-		session     model.UserSession
-		storedToken model.UserRefreshToken
-		created     model.UserRefreshToken
-		plain       string
-		reused      bool
-		revoked     []id.Session
+		user    model.User
+		session model.UserSession
+		plain   string
+		reused  bool
+		revoked []id.Session
 	)
 
 	err := s.transactor.Run(ctx, func(ctx context.Context) error {
-
-		// Load the token by hash, including a rotated row
-		var err error
-		storedToken, err = s.repo.User.RefreshToken.GetByHashWithRotate(ctx, tokenHash)
+		found, err := s.repo.User.Session.GetByRefreshHash(ctx, tokenHash)
 		if err != nil {
-
-			// Check if the token is not found
-			if errcore.IsKey(err, errs.RefreshTokenNotFoundKey) {
-				return errcore.New(ctx, errs.AuthInvalidTokenKey)
-			}
-
-			return err
-		}
-
-		// Load the session for this token
-		session, err = s.repo.User.Session.GetByID(ctx, storedToken.SessionID)
-		if err != nil {
-
-			// Check if the session is not found
 			if errcore.IsKey(err, errs.SessionNotFoundKey) {
-				return errcore.New(ctx, errs.AuthInvalidTokenKey)
+				return s.refreshReplayPath(ctx, tokenHash, client, now, &user, &session, &plain, &reused, &revoked)
 			}
-
 			return err
 		}
-
-		// Validate the session and token belong to the same user
-		if session.UserID != storedToken.UserID {
-			return errcore.New(ctx, errs.AuthInvalidTokenKey)
-		}
-
-		// Check if the session is revoked
-		if session.RevokedAt != nil {
-			return errcore.New(ctx, errs.AuthInvalidTokenKey)
-		}
-
-		// A rotated token is reused, unless this is a retry inside the grace window
-		if storedToken.RotatedAt != nil {
-			grace := s.token.RefreshReuseGrace()
-			if grace == 0 || now.Sub(*storedToken.RotatedAt) > grace {
-				ids, err := s.repo.User.Session.Revoke(ctx, storedToken.UserID, storedToken.SessionID, now)
-				if err != nil {
-					return err
-				}
-				revoked = ids
-				reused = true
-				return nil
-			}
-		}
-
-		// Check if the token is expired
-		if storedToken.ExpiresAt <= now {
-			return errcore.New(ctx, errs.AuthInvalidTokenKey)
-		}
-
-		// Load the account, including a deleted row
-		user, err = s.repo.User.GetByIDWithDeleted(ctx, storedToken.UserID)
-		if err != nil {
-			return err
-		}
-
-		// Check if the user is deleted
-		if user.DeletedAt != nil {
-			return errcore.New(ctx, errs.AuthInvalidTokenKey)
-		}
-
-		// Generate a new refresh token
-		var newHash string
-		plain, newHash, err = token.NewRefresh()
-		if err != nil {
-			return errcore.Wrap(ctx, errs.InternalUnexpectedErrorKey, err)
-		}
-		expiresAt := now.Add(s.token.RefreshTTL())
-
-		// Rotate the presented token, or the session's live token on a grace retry
-		if storedToken.RotatedAt == nil {
-			if err := s.repo.User.RefreshToken.Rotate(ctx, storedToken.ID, tokenHash, now); err != nil {
-				return err
-			}
-		} else if err := s.repo.User.RefreshToken.RotateLiveBySession(ctx, session.ID, now); err != nil {
-			return err
-		}
-
-		// Create a new refresh token
-		created, err = s.repo.User.RefreshToken.Create(ctx, &model.UserRefreshToken{
-			UserID:    user.ID,
-			SessionID: session.ID,
-			TokenHash: newHash,
-			CreatedAt: now,
-			ExpiresAt: expiresAt,
-		})
-		if err != nil {
-			return err
-		}
-
-		// Update the session
-		return s.repo.User.Session.Update(
-			ctx, session.ID, session.Name, helper.OptionalString(in.UserAgent), now,
-		)
+		return s.rotateLiveSession(ctx, found, tokenHash, client, now, &user, &session, &plain)
 	})
 
-	// Check if the transaction failed
 	if err != nil {
 		return output.Auth{}, err
 	}
 
-	// Kick after the reuse revoke has committed
 	if reused {
-		s.revokeAndKick(storedToken.UserID, revoked, now)
+		s.revokeAndKick(session.UserID, revoked, now)
 		return output.Auth{}, errcore.New(ctx, errs.AuthInvalidTokenKey)
 	}
 
 	return s.makeAuthOutput(ctx, user, domain.IssuedSession{
 		SessionID: session.ID,
-		TokenID:   created.ID,
 		Plain:     plain,
 	})
 }
@@ -340,18 +266,25 @@ func (s *Service) Refresh(ctx context.Context, in input.Refresh) (output.Auth, e
 func (s *Service) Logout(ctx context.Context, in input.Logout) error {
 	now := s.clock.Now()
 
-	// Get the live session
-	session, err := s.getLiveSession(ctx, in.UserID, in.SessionID)
+	session, err := s.getLiveSession(ctx, in.UserID, in.SessionID, now)
 	if err != nil {
 		return err
 	}
 
-	ids, err := s.repo.User.Session.Revoke(ctx, in.UserID, session.ID, now)
+	var ids []id.Session
+	err = s.transactor.Run(ctx, func(ctx context.Context) error {
+		revoked, err := s.repo.User.Session.Revoke(ctx, in.UserID, session.ID, now)
+		if err != nil {
+			return err
+		}
+		if len(revoked) == 0 {
+			return errcore.New(ctx, errs.AuthInvalidTokenKey)
+		}
+		ids = revoked
+		return s.writeRevokeLogs(ctx, in.UserID, ids, constant.SessionRevokeReasonLogout, storedLocation{}, now)
+	})
 	if err != nil {
 		return err
-	}
-	if len(ids) == 0 {
-		return errcore.New(ctx, errs.AuthInvalidTokenKey)
 	}
 
 	s.revokeAndKick(in.UserID, ids, now)
@@ -366,8 +299,15 @@ func (s *Service) Logout(ctx context.Context, in input.Logout) error {
 func (s *Service) LogoutAll(ctx context.Context, in input.LogoutAll) error {
 
 	now := s.clock.Now()
-
-	ids, err := s.repo.User.Session.RevokeAllByUser(ctx, in.UserID, now)
+	var ids []id.Session
+	err := s.transactor.Run(ctx, func(ctx context.Context) error {
+		revoked, err := s.repo.User.Session.RevokeAllByUser(ctx, in.UserID, now)
+		if err != nil {
+			return err
+		}
+		ids = revoked
+		return s.writeRevokeLogs(ctx, in.UserID, ids, constant.SessionRevokeReasonLogoutAll, storedLocation{}, now)
+	})
 	if err != nil {
 		return err
 	}
@@ -410,7 +350,7 @@ func (s *Service) ChangePassword(ctx context.Context, in input.ChangePassword) e
 
 	now := s.clock.Now()
 
-	session, err := s.getLiveSession(ctx, in.UserID, in.SessionID)
+	session, err := s.getLiveSession(ctx, in.UserID, in.SessionID, now)
 	if err != nil {
 		return err
 	}
@@ -425,7 +365,7 @@ func (s *Service) ChangePassword(ctx context.Context, in input.ChangePassword) e
 			return err
 		}
 		revoked = ids
-		return nil
+		return s.writeRevokeLogs(ctx, in.UserID, ids, constant.SessionRevokeReasonPasswordChange, storedLocation{}, now)
 	})
 	if err != nil {
 		return err
@@ -441,7 +381,7 @@ func (s *Service) ChangePassword(ctx context.Context, in input.ChangePassword) e
 
 // ListSessions returns active sessions for the user.
 func (s *Service) ListSessions(ctx context.Context, in input.ListSessions) ([]output.Session, error) {
-	rows, err := s.repo.User.Session.ListActiveByUser(ctx, in.UserID)
+	rows, err := s.repo.User.Session.ListActiveByUser(ctx, in.UserID, s.clock.Now())
 	if err != nil {
 		return nil, err
 	}
@@ -461,7 +401,7 @@ func (s *Service) ListSessions(ctx context.Context, in input.ListSessions) ([]ou
 func (s *Service) LogoutSession(ctx context.Context, in input.LogoutSession) error {
 	now := s.clock.Now()
 
-	target, err := s.getLiveSession(ctx, in.UserID, in.TargetID)
+	target, err := s.getLiveSession(ctx, in.UserID, in.TargetID, now)
 	if err != nil {
 		if errcore.IsKey(err, errs.AuthInvalidTokenKey) {
 			return errcore.New(ctx, errs.SessionNotFoundKey)
@@ -469,12 +409,20 @@ func (s *Service) LogoutSession(ctx context.Context, in input.LogoutSession) err
 		return err
 	}
 
-	ids, err := s.repo.User.Session.Revoke(ctx, in.UserID, target.ID, now)
+	var ids []id.Session
+	err = s.transactor.Run(ctx, func(ctx context.Context) error {
+		revoked, err := s.repo.User.Session.Revoke(ctx, in.UserID, target.ID, now)
+		if err != nil {
+			return err
+		}
+		if len(revoked) == 0 {
+			return errcore.New(ctx, errs.SessionNotFoundKey)
+		}
+		ids = revoked
+		return s.writeRevokeLogs(ctx, in.UserID, ids, constant.SessionRevokeReasonLogoutSession, storedLocation{}, now)
+	})
 	if err != nil {
 		return err
-	}
-	if len(ids) == 0 {
-		return errcore.New(ctx, errs.SessionNotFoundKey)
 	}
 
 	s.revokeAndKick(in.UserID, ids, now)
@@ -489,12 +437,20 @@ func (s *Service) LogoutSession(ctx context.Context, in input.LogoutSession) err
 func (s *Service) LogoutOtherSessions(ctx context.Context, in input.LogoutOtherSessions) error {
 	now := s.clock.Now()
 
-	session, err := s.getLiveSession(ctx, in.UserID, in.SessionID)
+	session, err := s.getLiveSession(ctx, in.UserID, in.SessionID, now)
 	if err != nil {
 		return err
 	}
 
-	ids, err := s.repo.User.Session.RevokeOthersByUser(ctx, in.UserID, session.ID, now)
+	var ids []id.Session
+	err = s.transactor.Run(ctx, func(ctx context.Context) error {
+		revoked, err := s.repo.User.Session.RevokeOthersByUser(ctx, in.UserID, session.ID, now)
+		if err != nil {
+			return err
+		}
+		ids = revoked
+		return s.writeRevokeLogs(ctx, in.UserID, ids, constant.SessionRevokeReasonLogoutOthers, storedLocation{}, now)
+	})
 	if err != nil {
 		return err
 	}
@@ -584,10 +540,9 @@ func (s *Service) verifyCredentials(ctx context.Context, login, plain string) (m
 
 // ✅ CHECKED
 // getLiveSession gets and validates a session for a user.
-func (s *Service) getLiveSession(ctx context.Context, userID id.User, sessionID id.Session,
+func (s *Service) getLiveSession(ctx context.Context, userID id.User, sessionID id.Session, now timer.Millis,
 ) (model.UserSession, error) {
 
-	// Get the session
 	session, err := s.repo.User.Session.GetByID(ctx, sessionID)
 	if err != nil {
 
@@ -598,34 +553,25 @@ func (s *Service) getLiveSession(ctx context.Context, userID id.User, sessionID 
 		return model.UserSession{}, err
 	}
 
-	// Validate the session
-	if session.UserID != userID || session.RevokedAt != nil {
+	if session.UserID != userID || session.RevokedAt != nil || session.ExpiresAt <= now {
 		return model.UserSession{}, errcore.New(ctx, errs.AuthInvalidTokenKey)
 	}
 
 	return session, nil
 }
 
-// ✅ CHECKED
-// issueSession creates a new session for a user installation.
-func (s *Service) issueSession(ctx context.Context, user model.User, installationKey, name, userAgent string, now timer.Millis,
+func (s *Service) issueSession(ctx context.Context, user model.User, client sessionClient, now timer.Millis,
 ) (domain.IssuedSession, error) {
 
-	// list of revoked sessions
 	var revoked []id.Session
+	loc := s.storeClientLocation(client)
 
-	// Get the existing session by installation key
-	existingSession, err := s.repo.User.Session.GetActiveByInstallationKey(ctx, user.ID, installationKey)
-
-	// check error, accept not found error as valid case
+	existingSession, err := s.repo.User.Session.GetUnrevokedByInstallationKey(ctx, user.ID, client.InstallationKey)
 	if err != nil && !errcore.IsKey(err, errs.SessionNotFoundKey) {
 		return domain.IssuedSession{}, err
 	}
 
-	// revoke existing session if it exists
 	if err == nil {
-
-		// revoke existing session
 		ids, err := s.repo.User.Session.Revoke(ctx, user.ID, existingSession.ID, now)
 		if err != nil {
 			return domain.IssuedSession{}, err
@@ -633,113 +579,169 @@ func (s *Service) issueSession(ctx context.Context, user model.User, installatio
 		if len(ids) == 0 {
 			return domain.IssuedSession{}, errcore.New(ctx, errs.SessionNotFoundKey)
 		}
-
+		if err := s.writeRevokeLogs(ctx, user.ID, ids, constant.SessionRevokeReasonReplaced, loc, now); err != nil {
+			return domain.IssuedSession{}, err
+		}
 		revoked = ids
 	}
 
-	// check session limit, reject if limit is reached
-	if err := s.checkSessionLimit(ctx, user.ID); err != nil {
+	if err := s.checkSessionLimit(ctx, user.ID, now); err != nil {
 		return domain.IssuedSession{}, err
 	}
 
-	// create new session
-	session, err := s.repo.User.Session.Create(ctx, &model.UserSession{
-		UserID:          user.ID,
-		InstallationKey: installationKey,
-		Name:            helper.OptionalString(name),
-		UserAgent:       helper.OptionalString(userAgent),
-		CreatedAt:       now,
-		LastSeenAt:      now,
-	})
-	if err != nil {
-		return domain.IssuedSession{}, err
-	}
-
-	// issue a new token
-	issuedToken, err := s.issueToken(ctx, user, session, now)
-	if err != nil {
-		return domain.IssuedSession{}, err
-	}
-	issuedToken.Revoked = revoked
-
-	return issuedToken, nil
-}
-
-// ✅ CHECKED
-// issueToken issues a new token for a session.
-func (s *Service) issueToken(ctx context.Context, user model.User, session model.UserSession, now timer.Millis,
-) (domain.IssuedSession, error) {
-
-	// generate a new refresh token
 	plain, hash, err := token.NewRefresh()
 	if err != nil {
 		return domain.IssuedSession{}, errcore.Wrap(ctx, errs.InternalUnexpectedErrorKey, err)
 	}
 
-	// store the new refresh token
-	storedToken, err := s.repo.User.RefreshToken.Create(ctx, &model.UserRefreshToken{
-		UserID:    user.ID,
-		SessionID: session.ID,
-		TokenHash: hash,
-		CreatedAt: now,
-		ExpiresAt: now.Add(s.token.RefreshTTL()),
+	session, err := s.repo.User.Session.Create(ctx, &model.UserSession{
+		UserID:          user.ID,
+		InstallationKey: client.InstallationKey,
+		RefreshHash:     hash,
+		Name:            helper.OptionalString(client.Name),
+		UserAgent:       loc.UserAgent,
+		Platform:        helper.OptionalString(client.Platform),
+		AppVersion:      helper.OptionalString(client.AppVersion),
+		IP:              loc.IP,
+		Country:         loc.Country,
+		City:            loc.City,
+		CreatedAt:       now,
+		LastSeenAt:      now,
+		ExpiresAt:       s.sessionExpiry(now, now),
 	})
 	if err != nil {
 		return domain.IssuedSession{}, err
 	}
 
-	return domain.IssuedSession{SessionID: session.ID, TokenID: storedToken.ID, Plain: plain}, nil
+	if _, err := s.repo.User.SessionLog.Create(ctx, &model.UserSessionLog{
+		SessionID: session.ID, UserID: user.ID, Kind: constant.SessionLogKindLogin,
+		IP: loc.IP, Country: loc.Country, City: loc.City, UserAgent: loc.UserAgent, CreatedAt: now,
+	}); err != nil {
+		return domain.IssuedSession{}, err
+	}
+
+	return domain.IssuedSession{SessionID: session.ID, Plain: plain, Revoked: revoked}, nil
 }
 
-// ✅ CHECKED
-// checkSessionLimit checks if the user has reached active session limit.
-// Returns an error if the limit is reached, otherwise returns nil.
-func (s *Service) checkSessionLimit(ctx context.Context, userID id.User) error {
-
-	// 0 means unlimited
-	if s.maxActiveSessions <= 0 {
-		return nil
+func (s *Service) rotateLiveSession(
+	ctx context.Context, session model.UserSession, oldHash string, client sessionClient, now timer.Millis,
+	user *model.User, outSession *model.UserSession, plain *string,
+) error {
+	if session.RevokedAt != nil || session.ExpiresAt <= now {
+		return errcore.New(ctx, errs.AuthInvalidTokenKey)
 	}
-
-	// Get the number of active sessions for the user
-	sessionCount, err := s.repo.User.Session.CountActiveByUser(ctx, userID)
+	loaded, err := s.repo.User.GetByIDWithDeleted(ctx, session.UserID)
 	if err != nil {
 		return err
 	}
-
-	// continue if limit is not reached
-	if sessionCount < int64(s.maxActiveSessions) {
-		return nil
+	if loaded.DeletedAt != nil {
+		return errcore.New(ctx, errs.AuthInvalidTokenKey)
+	}
+	expiresAt := s.sessionExpiry(session.CreatedAt, now)
+	if expiresAt <= now {
+		return errcore.New(ctx, errs.AuthInvalidTokenKey)
 	}
 
-	// Get the list of active sessions for the user
-	sessionList, err := s.repo.User.Session.ListActiveByUser(ctx, userID)
+	nextPlain, newHash, err := token.NewRefresh()
 	if err != nil {
+		return errcore.Wrap(ctx, errs.InternalUnexpectedErrorKey, err)
+	}
+	loc := s.storeClientLocation(client)
+	old := oldHash
+	if _, err := s.repo.User.SessionLog.Create(ctx, &model.UserSessionLog{
+		SessionID: session.ID, UserID: session.UserID, Kind: constant.SessionLogKindRotate,
+		TokenHash: &old, IP: loc.IP, Country: loc.Country, City: loc.City, UserAgent: loc.UserAgent, CreatedAt: now,
+	}); err != nil {
 		return err
 	}
+	if err := s.repo.User.Session.RotateRefresh(ctx, domain.SessionRotation{
+		SessionID: session.ID, OldHash: oldHash, NewHash: newHash, ExpiresAt: expiresAt,
+		RotatedAt: now, LastSeenAt: now, UserAgent: loc.UserAgent,
+		IP: loc.IP, Country: loc.Country, City: loc.City,
+		SetIP: s.policy.StoreIP, SetCountry: s.policy.StoreCountry, SetCity: s.policy.StoreCity,
+	}); err != nil {
+		return err
+	}
+	*user = loaded
+	*outSession = session
+	*plain = nextPlain
+	return nil
+}
 
-	// Build a list of user's active sessionItems to send to the client
-	sessionItems := make([]output.SessionLimitItem, 0, len(sessionList))
-	for _, session := range sessionList {
-
-		// Set the session name to the user agent if it's not set
-		name := session.Name
-		if name == nil {
-			name = session.UserAgent
+func (s *Service) refreshReplayPath(
+	ctx context.Context, tokenHash string, client sessionClient, now timer.Millis,
+	user *model.User, session *model.UserSession, plain *string, reused *bool, revoked *[]id.Session,
+) error {
+	log, err := s.repo.User.SessionLog.GetRotateByHash(ctx, tokenHash)
+	if err != nil {
+		if errcore.IsKey(err, errs.SessionNotFoundKey) {
+			return errcore.New(ctx, errs.AuthInvalidTokenKey)
 		}
+		return err
+	}
+	found, err := s.repo.User.Session.GetByID(ctx, log.SessionID)
+	if err != nil {
+		if errcore.IsKey(err, errs.SessionNotFoundKey) {
+			return errcore.New(ctx, errs.AuthInvalidTokenKey)
+		}
+		return err
+	}
+	if found.RevokedAt != nil || found.ExpiresAt <= now {
+		return errcore.New(ctx, errs.AuthInvalidTokenKey)
+	}
 
-		sessionItems = append(sessionItems, output.SessionLimitItem{
-			ID:         session.ID,
-			Name:       name,
-			LastSeenAt: session.LastSeenAt,
-			CreatedAt:  session.CreatedAt,
+	switch s.refreshReplay(log.CreatedAt, now) {
+	case replayGrace:
+		return s.rotateLiveSession(ctx, found, found.RefreshHash, client, now, user, session, plain)
+	case replayReject:
+		return errcore.New(ctx, errs.AuthInvalidTokenKey)
+	default:
+		ids, err := s.repo.User.Session.Revoke(ctx, found.UserID, found.ID, now)
+		if err != nil {
+			return err
+		}
+		loc := s.storeClientLocation(client)
+		reason := string(constant.SessionRevokeReasonReuse)
+		if err := s.writeRevokeLogs(ctx, found.UserID, ids, constant.SessionRevokeReasonReuse, loc, now); err != nil {
+			return err
+		}
+		if _, err := s.repo.User.SessionLog.Create(ctx, &model.UserSessionLog{
+			SessionID: found.ID, UserID: found.UserID, Kind: constant.SessionLogKindReuseDetected,
+			Reason: &reason, IP: loc.IP, Country: loc.Country, City: loc.City, UserAgent: loc.UserAgent, CreatedAt: now,
+		}); err != nil {
+			return err
+		}
+		*session = found
+		*reused = true
+		*revoked = ids
+		return nil
+	}
+}
+
+func (s *Service) storeClientLocation(client sessionClient) storedLocation {
+	ip, country, city := s.locationToStore(client.IP, s.lookupLocation(client.IP))
+	return storedLocation{
+		IP: ip, Country: country, City: city,
+		UserAgent: helper.OptionalString(helper.TruncateRunes(strings.TrimSpace(client.UserAgent), constant.SessionUserAgentMaxRunes)),
+	}
+}
+
+func (s *Service) writeRevokeLogs(
+	ctx context.Context, userID id.User, ids []id.Session, reason constant.SessionRevokeReason, loc storedLocation, now timer.Millis,
+) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	reasonText := string(reason)
+	rows := make([]model.UserSessionLog, 0, len(ids))
+	for _, sessionID := range ids {
+		rows = append(rows, model.UserSessionLog{
+			SessionID: sessionID, UserID: userID, Kind: constant.SessionLogKindRevoke, Reason: &reasonText,
+			IP: loc.IP, Country: loc.Country, City: loc.City, UserAgent: loc.UserAgent, CreatedAt: now,
 		})
 	}
-
-	// Return error with user's session list
-	return errcore.New(ctx, errs.AuthSessionLimitKey).WithClientMetadata(map[string]any{
-		"sessions": sessionItems,
-	})
+	_, err := s.repo.User.SessionLog.CreateMany(ctx, rows)
+	return err
 }
 
 // ✅ CHECKED

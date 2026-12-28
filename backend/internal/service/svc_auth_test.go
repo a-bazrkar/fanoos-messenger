@@ -175,14 +175,14 @@ func TestAuthRegisterLoginRefreshLogout(t *testing.T) {
 		t.Fatalf("old access after refresh = %v", err)
 	}
 
-	var tokenCount int64
-	if err := env.db.GORM(ctx).Model(&model.UserRefreshToken{}).
-		Where("session_id = ?", loggedIn.SessionID).
-		Count(&tokenCount).Error; err != nil {
+	var rotateCount int64
+	if err := env.db.GORM(ctx).Model(&model.UserSessionLog{}).
+		Where("session_id = ? AND kind = ?", loggedIn.SessionID, constant.SessionLogKindRotate).
+		Count(&rotateCount).Error; err != nil {
 		t.Fatal(err)
 	}
-	if tokenCount != 2 {
-		t.Fatalf("token rows after refresh = %d", tokenCount)
+	if rotateCount != 1 {
+		t.Fatalf("rotate logs after refresh = %d", rotateCount)
 	}
 
 	again, err := env.svc.Login(ctx, input.Login{
@@ -251,7 +251,7 @@ func TestAuthSessionReloginAndName(t *testing.T) {
 	if sessionCount != 2 {
 		t.Fatalf("session rows = %d", sessionCount)
 	}
-	session, err := repository.NewUserSession(env.db).GetActiveByInstallationKey(ctx, registered.User.ID, "phone-1")
+	session, err := repository.NewUserSession(env.db).GetActiveByInstallationKey(ctx, registered.User.ID, "phone-1", env.svc.clock.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -277,19 +277,16 @@ func TestAuthSessionReloginAndName(t *testing.T) {
 	if sessionCount != 3 {
 		t.Fatalf("shared installation_key rows = %d", sessionCount)
 	}
-	if _, err := repository.NewUserSession(env.db).GetActiveByInstallationKey(ctx, other.User.ID, "phone-1"); err != nil {
+	if _, err := repository.NewUserSession(env.db).GetActiveByInstallationKey(ctx, other.User.ID, "phone-1", env.svc.clock.Now()); err != nil {
 		t.Fatal(err)
 	}
 
-	cols := tableColumns(t, env, "user_refresh_tokens")
-	if _, ok := cols["revoked_at"]; ok {
-		t.Fatal("revoked_at should be dropped")
+	cols := tableColumns(t, env, "user_sessions")
+	if _, ok := cols["refresh_hash"]; !ok {
+		t.Fatal("refresh_hash is missing")
 	}
-	if _, ok := cols["previous_token_hash"]; ok {
-		t.Fatal("previous_token_hash should be dropped")
-	}
-	if _, ok := cols["rotated_at"]; !ok {
-		t.Fatal("rotated_at is missing")
+	if _, ok := cols["expires_at"]; !ok {
+		t.Fatal("expires_at is missing")
 	}
 
 	refreshed, err := env.svc.Refresh(ctx, input.Refresh{
@@ -400,22 +397,15 @@ func TestRefreshGraceRetryIssuesNewToken(t *testing.T) {
 	if _, err := env.svc.Authenticate(ctx, input.Authenticate{AccessToken: retry.AccessToken}); err != nil {
 		t.Fatalf("session after grace retry = %v", err)
 	}
-	if _, err := env.svc.Refresh(ctx, input.Refresh{RefreshToken: retry.RefreshToken}); err != nil {
-		t.Fatalf("retry refresh token unusable: %v", err)
-	}
-
-	live, err := repository.NewUserRefreshToken(env.db).ListUnrotated(ctx, 10)
+	session, err := repository.NewUserSession(env.db).GetByID(ctx, registered.SessionID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	sessionLive := 0
-	for _, row := range live {
-		if row.SessionID == registered.SessionID {
-			sessionLive++
-		}
+	if session.RefreshHash != token.HashRefresh(retry.RefreshToken) {
+		t.Fatal("grace retry did not store the latest refresh hash")
 	}
-	if sessionLive != 1 {
-		t.Fatalf("unrotated tokens for session = %d", sessionLive)
+	if _, err := env.svc.Refresh(ctx, input.Refresh{RefreshToken: retry.RefreshToken}); err != nil {
+		t.Fatalf("retry refresh token unusable: %v", err)
 	}
 }
 
@@ -436,9 +426,9 @@ func TestRefreshReuseAfterWindowRevokesSession(t *testing.T) {
 
 	oldHash := token.HashRefresh(registered.RefreshToken)
 	rotatedAt := env.svc.clock.Now().Add(-11 * time.Second)
-	if err := env.db.GORM(ctx).Model(&model.UserRefreshToken{}).
+	if err := env.db.GORM(ctx).Model(&model.UserSessionLog{}).
 		Where("token_hash = ?", oldHash).
-		Update("rotated_at", rotatedAt).Error; err != nil {
+		Update("created_at", rotatedAt).Error; err != nil {
 		t.Fatal(err)
 	}
 
@@ -473,8 +463,7 @@ func TestRefreshReturnsNewLiveToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tokens := repository.NewUserRefreshToken(env.db)
-	before, err := tokens.GetByHashWithRotate(ctx, token.HashRefresh(registered.RefreshToken))
+	before, err := repository.NewUserSession(env.db).GetByRefreshHash(ctx, token.HashRefresh(registered.RefreshToken))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -483,19 +472,12 @@ func TestRefreshReturnsNewLiveToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	live, err := tokens.GetByHash(ctx, token.HashRefresh(refreshed.RefreshToken), env.svc.clock.Now())
+	live, err := repository.NewUserSession(env.db).GetByRefreshHash(ctx, token.HashRefresh(refreshed.RefreshToken))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if live.ID == before.ID {
-		t.Fatal("refresh kept the old token id")
-	}
-	active, err := tokens.GetActiveBySession(ctx, registered.SessionID, env.svc.clock.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if active.ID != live.ID {
-		t.Fatalf("live token id = %d, want %d", active.ID, live.ID)
+	if live.ID != before.ID || live.RefreshHash == before.RefreshHash {
+		t.Fatalf("refresh session = %+v", live)
 	}
 }
 
@@ -521,16 +503,12 @@ func TestLoginSameInstallationCreatesNewSession(t *testing.T) {
 		t.Fatalf("session id stayed %d", registered.SessionID)
 	}
 
-	session, err := repository.NewUserSession(env.db).GetActiveByInstallationKey(ctx, registered.User.ID, "phone-1")
+	session, err := repository.NewUserSession(env.db).GetActiveByInstallationKey(ctx, registered.User.ID, "phone-1", env.svc.clock.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	live, err := repository.NewUserRefreshToken(env.db).ListActiveBySession(ctx, session.ID, env.svc.clock.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(live) != 1 || live[0].SessionID != loggedIn.SessionID {
-		t.Fatalf("live tokens = %+v", live)
+	if session.ID != loggedIn.SessionID {
+		t.Fatalf("active session = %d, want %d", session.ID, loggedIn.SessionID)
 	}
 	if _, err := env.svc.Authenticate(ctx, input.Authenticate{AccessToken: registered.AccessToken}); !errors.Is(err, errcore.New(ctx, errs.AuthInvalidTokenKey)) {
 		t.Fatalf("register access after same-installation login = %v", err)
@@ -540,7 +518,7 @@ func TestLoginSameInstallationCreatesNewSession(t *testing.T) {
 func TestMaxActiveSessionsRejectsAndAllowsCredentialRevoke(t *testing.T) {
 	ctx := context.Background()
 	env := openAuthEnv(t)
-	env.svc.maxActiveSessions = 2
+	env.svc.policy.MaxActive = 2
 
 	registered, err := env.svc.Register(ctx, input.Register{
 		Username: "ali", Email: "ali@example.com", Password: "password1",
@@ -583,7 +561,7 @@ func TestMaxActiveSessionsRejectsAndAllowsCredentialRevoke(t *testing.T) {
 func TestMaxActiveSessionsZeroIsUnlimited(t *testing.T) {
 	ctx := context.Background()
 	env := openAuthEnv(t)
-	env.svc.maxActiveSessions = 0
+	env.svc.policy.MaxActive = 0
 
 	if _, err := env.svc.Register(ctx, input.Register{
 		Username: "ali", Email: "ali@example.com", Password: "password1",
@@ -642,12 +620,12 @@ func TestConcurrentRefreshLetsOneRotateWin(t *testing.T) {
 		t.Fatal("concurrent refreshes returned the same token")
 	}
 
-	live, err := repository.NewUserRefreshToken(env.db).ListActiveBySession(ctx, registered.SessionID, env.svc.clock.Now())
+	session, err := repository.NewUserSession(env.db).GetByID(ctx, registered.SessionID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(live) != 1 {
-		t.Fatalf("unrotated tokens after concurrent refresh = %d", len(live))
+	if session.RefreshHash != token.HashRefresh(tokens[0]) && session.RefreshHash != token.HashRefresh(tokens[1]) {
+		t.Fatalf("live hash = %s", session.RefreshHash)
 	}
 }
 
@@ -1085,7 +1063,7 @@ func openAuthEnvGrace(t *testing.T, grace time.Duration) authEnv {
 		User: UserRepos{
 			UserRepository: repository.NewUser(db),
 			Session:        repository.NewUserSession(db),
-			RefreshToken:   repository.NewUserRefreshToken(db),
+			SessionLog:     repository.NewUserSessionLog(db),
 			Settings:       repository.NewUserSettings(db),
 			Presence:       repository.NewUserPresence(db),
 		},
@@ -1096,15 +1074,15 @@ func openAuthEnvGrace(t *testing.T, grace time.Duration) authEnv {
 	sessions := &recordingSessions{stubSessions: stubSessions{counts: map[id.User]int{}}}
 	revoked := cache.NewRevoked()
 	return authEnv{svc: NewService(Dependencies{
-		Transactor:        transactor,
-		Repo:              repo,
-		Clock:             timer.New(),
-		Token:             signer,
-		MaxActiveSessions: 10,
-		Pub:               pub,
-		Events:            event.NewFactory(response.NewBuilder()),
-		Sessions:          sessions,
-		Cache:             Caches{Revoked: revoked},
-		Log:               logger.Nop(),
+		Transactor: transactor,
+		Repo:       repo,
+		Clock:      timer.New(),
+		Token:      signer,
+		Policy:     Policy{MaxActive: 10, StoreIP: true, StoreCountry: true, StoreCity: true, ReuseDetection: true, LogRetention: 720 * time.Hour},
+		Pub:        pub,
+		Events:     event.NewFactory(response.NewBuilder()),
+		Sessions:   sessions,
+		Cache:      Caches{Revoked: revoked},
+		Log:        logger.Nop(),
 	}), db: db, pub: pub, sessions: sessions, revoked: revoked}
 }

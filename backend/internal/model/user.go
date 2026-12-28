@@ -59,10 +59,18 @@ type UserSession struct {
 	ID              id.Session
 	UserID          id.User
 	InstallationKey string
+	RefreshHash     string
 	Name            *string
 	UserAgent       *string
+	Platform        *string
+	AppVersion      *string
+	IP              *string
+	Country         *string
+	City            *string
 	CreatedAt       timer.Millis `gorm:"autoCreateTime:false"`
 	LastSeenAt      timer.Millis
+	ExpiresAt       timer.Millis
+	RotatedAt       *timer.Millis
 	RevokedAt       *timer.Millis
 
 	// relations
@@ -73,22 +81,22 @@ func (UserSession) TableName() string {
 	return "user_sessions"
 }
 
-type UserRefreshToken struct {
-	ID        id.RefreshToken
-	UserID    id.User
+type UserSessionLog struct {
+	ID        int64
 	SessionID id.Session
-	TokenHash string
+	UserID    id.User
+	Kind      constant.SessionLogKind
+	Reason    *string
+	TokenHash *string
+	IP        *string
+	Country   *string
+	City      *string
+	UserAgent *string
 	CreatedAt timer.Millis `gorm:"autoCreateTime:false"`
-	ExpiresAt timer.Millis
-	RotatedAt *timer.Millis
-
-	// relations
-	User    *User
-	Session *UserSession
 }
 
-func (UserRefreshToken) TableName() string {
-	return "user_refresh_tokens"
+func (UserSessionLog) TableName() string {
+	return "user_session_logs"
 }
 
 type UserFriendship struct {

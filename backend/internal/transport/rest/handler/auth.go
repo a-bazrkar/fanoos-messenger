@@ -20,7 +20,7 @@ func (h *Handler) Register(c *gin.Context) {
 		_ = c.Error(err)
 		return
 	}
-	result, err := h.service.Register(c.Request.Context(), req.ToInput(c.Request.UserAgent()))
+	result, err := h.service.Register(c.Request.Context(), req.ToInput(c.Request.UserAgent(), c.ClientIP()))
 	if err != nil {
 		_ = c.Error(err)
 		return
@@ -39,7 +39,7 @@ func (h *Handler) Login(c *gin.Context) {
 		_ = c.Error(err)
 		return
 	}
-	result, err := h.service.Login(c.Request.Context(), req.ToInput(c.Request.UserAgent()))
+	result, err := h.service.Login(c.Request.Context(), req.ToInput(c.Request.UserAgent(), c.ClientIP()))
 	if err != nil {
 		_ = c.Error(err)
 		return
@@ -48,6 +48,7 @@ func (h *Handler) Login(c *gin.Context) {
 }
 
 // Refresh rotates a refresh token.
+// The client must single-flight refresh requests.
 func (h *Handler) Refresh(c *gin.Context) {
 	var req request.Refresh
 	if err := h.BindJSON(c, &req); err != nil {
@@ -58,7 +59,7 @@ func (h *Handler) Refresh(c *gin.Context) {
 		_ = c.Error(err)
 		return
 	}
-	result, err := h.service.Refresh(c.Request.Context(), req.ToInput(c.Request.UserAgent()))
+	result, err := h.service.Refresh(c.Request.Context(), req.ToInput(c.Request.UserAgent(), c.ClientIP()))
 	if err != nil {
 		_ = c.Error(err)
 		return

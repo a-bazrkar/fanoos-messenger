@@ -51,6 +51,24 @@ func loadDurationWithDefault(envName string, fallback time.Duration) time.Durati
 	return viper.GetDuration(envName)
 }
 
+func loadIntWithDefault(envName string, fallback int) int {
+	if !viper.IsSet(envName) {
+		return fallback
+	}
+	return viper.GetInt(envName)
+}
+
+func loadBoolWithDefault(envName string, fallback bool) bool {
+	if !viper.IsSet(envName) {
+		return fallback
+	}
+	return viper.GetBool(envName)
+}
+
+func loadStringOptional(envName string) string {
+	return viper.GetString(envName)
+}
+
 func loadFloat64(envName string) float64 {
 	validate(envName)
 

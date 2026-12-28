@@ -61,7 +61,16 @@ func Load() (*Config, error) {
 			RefreshTTL:        loadDuration("TOKEN_REFRESH_TTL"),
 			RefreshReuseGrace: loadDurationWithDefault("TOKEN_REFRESH_REUSE_GRACE", 10*time.Second),
 		},
-		MaxActiveSessions: loadInt("AUTH_MAX_ACTIVE_SESSIONS"),
+		Policy: PolicyConfig{
+			MaxActive:      loadIntWithDefault("AUTH_MAX_ACTIVE_SESSIONS", 0),
+			MaxLifetime:    loadDurationWithDefault("SESSION_MAX_LIFETIME", 0),
+			StoreIP:        loadBoolWithDefault("POLICY_STORE_IP", true),
+			StoreCountry:   loadBoolWithDefault("POLICY_STORE_COUNTRY", true),
+			StoreCity:      loadBoolWithDefault("POLICY_STORE_CITY", true),
+			ReuseDetection: loadBoolWithDefault("POLICY_REUSE_DETECTION", true),
+			LogRetention:   loadDurationWithDefault("SESSION_LOG_RETENTION", 720*time.Hour),
+		},
+		GeoIPPath: loadStringOptional("GEOIP_DATABASE_PATH"),
 		HashID: hashid.Config{
 			Salt:      loadString("HASHID_SALT"),
 			MinLength: loadInt("HASHID_MIN_LENGTH"),
@@ -82,5 +91,18 @@ func Load() (*Config, error) {
 			HandshakeTimeout: loadDuration("WEBSOCKET_HANDSHAKE_TIMEOUT"),
 		},
 	}
+	if err := cfg.Policy.validate(cfg.Token); err != nil {
+		return nil, err
+	}
 	return cfg, nil
+}
+
+func (p PolicyConfig) validate(tokenCfg token.Config) error {
+	if p.LogRetention < tokenCfg.RefreshReuseGrace {
+		return fmt.Errorf("SESSION_LOG_RETENTION must be >= TOKEN_REFRESH_REUSE_GRACE")
+	}
+	if p.ReuseDetection && p.LogRetention < tokenCfg.RefreshTTL+24*time.Hour {
+		return fmt.Errorf("SESSION_LOG_RETENTION must be >= TOKEN_REFRESH_TTL + 24h when POLICY_REUSE_DETECTION is true")
+	}
+	return nil
 }

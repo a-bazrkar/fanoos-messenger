@@ -9,9 +9,9 @@ import (
 var (
 	_ UserRepository                         = (*repository.User)(nil)
 	_ UserSessionRepository                  = (*repository.UserSession)(nil)
+	_ UserSessionLogRepository               = (*repository.UserSessionLog)(nil)
 	_ UserSettingsRepository                 = (*repository.UserSettings)(nil)
 	_ UserPresenceRepository                 = (*repository.UserPresence)(nil)
-	_ UserRefreshTokenRepository             = (*repository.UserRefreshToken)(nil)
 	_ UserFriendshipRepository               = (*repository.UserFriendship)(nil)
 	_ UserBlockRepository                    = (*repository.UserBlock)(nil)
 	_ FileRepository                         = (*repository.File)(nil)

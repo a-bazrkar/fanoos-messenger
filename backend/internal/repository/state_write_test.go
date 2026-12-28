@@ -6,6 +6,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/domain"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/errs"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/constant"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
@@ -277,37 +278,24 @@ func TestRevokeResolveVerifyAcceptAndEditWrites(t *testing.T) {
 	user := createScopeUser(t, ctx, db, "ali", "ali@example.com", now)
 	other := createScopeUser(t, ctx, db, "sam", "sam@example.com", now)
 	session, err := NewUserSession(db).Create(ctx, &model.UserSession{
-		UserID: user.ID, InstallationKey: "phone-1", CreatedAt: now, LastSeenAt: now,
+		UserID: user.ID, InstallationKey: "phone-1", RefreshHash: "hash",
+		CreatedAt: now, LastSeenAt: now, ExpiresAt: now + 10,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	tokens := NewUserRefreshToken(db)
-	token, err := tokens.Create(ctx, &model.UserRefreshToken{
-		UserID: user.ID, SessionID: session.ID, TokenHash: "hash", CreatedAt: now, ExpiresAt: now + 10,
-	})
-	if err != nil {
+	sessions := NewUserSession(db)
+	if err := sessions.RotateRefresh(ctx, domain.SessionRotation{
+		SessionID: session.ID, OldHash: "hash", NewHash: "hash-2",
+		ExpiresAt: now + 20, RotatedAt: now + 1, LastSeenAt: now + 1,
+	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := tokens.Rotate(ctx, token.ID, "hash", now+1); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := tokens.UpdateExpiresAt(ctx, token.ID, now+20); !errors.Is(err, errcore.New(ctx, errs.RefreshTokenNotFoundKey)) {
-		t.Fatalf("expires on rotated token = %v", err)
-	}
-	rotated, err := tokens.GetByIDWithRotate(ctx, token.ID)
-	if err != nil || rotated.RotatedAt == nil || *rotated.RotatedAt != now+1 {
-		t.Fatalf("rotated = %+v, %v", rotated, err)
-	}
-	if err := tokens.Rotate(ctx, token.ID, "hash", now+2); !errors.Is(err, errcore.New(ctx, errs.AuthInvalidTokenKey)) {
-		t.Fatalf("second rotate = %v", err)
-	}
-	still, err := tokens.GetByIDWithRotate(ctx, token.ID)
-	if err != nil || still.RotatedAt == nil || *still.RotatedAt != now+1 {
-		t.Fatalf("rotate overwritten = %+v, %v", still, err)
-	}
-	if err := tokens.Rotate(ctx, 0, "hash", now+3); !errors.Is(err, errcore.New(ctx, errs.AuthInvalidTokenKey)) {
-		t.Fatalf("missing rotate = %v", err)
+	if err := sessions.RotateRefresh(ctx, domain.SessionRotation{
+		SessionID: session.ID, OldHash: "hash", NewHash: "hash-3",
+		ExpiresAt: now + 20, RotatedAt: now + 2, LastSeenAt: now + 2,
+	}); !errors.Is(err, errcore.New(ctx, errs.AuthInvalidTokenKey)) {
+		t.Fatalf("stale rotate = %v", err)
 	}
 
 	group, err := NewConversation(db).Create(ctx, &model.Conversation{

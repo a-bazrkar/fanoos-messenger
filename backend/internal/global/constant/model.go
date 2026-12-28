@@ -98,3 +98,26 @@ const (
 	MessageKindText   MessageKind = "text"
 	MessageKindSystem MessageKind = "system"
 )
+
+type SessionLogKind string
+
+const (
+	SessionLogKindLogin         SessionLogKind = "login"
+	SessionLogKindRotate        SessionLogKind = "rotate"
+	SessionLogKindRevoke        SessionLogKind = "revoke"
+	SessionLogKindReuseDetected SessionLogKind = "reuse_detected"
+)
+
+type SessionRevokeReason string
+
+const (
+	SessionRevokeReasonLogout         SessionRevokeReason = "logout"
+	SessionRevokeReasonLogoutAll      SessionRevokeReason = "logout_all"
+	SessionRevokeReasonLogoutSession  SessionRevokeReason = "logout_session"
+	SessionRevokeReasonLogoutOthers   SessionRevokeReason = "logout_others"
+	SessionRevokeReasonPasswordChange SessionRevokeReason = "password_change"
+	SessionRevokeReasonReplaced       SessionRevokeReason = "replaced"
+	SessionRevokeReasonReuse          SessionRevokeReason = "reuse"
+)
+
+const SessionUserAgentMaxRunes = 512

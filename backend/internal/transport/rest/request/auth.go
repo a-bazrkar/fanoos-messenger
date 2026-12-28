@@ -15,6 +15,8 @@ type Register struct {
 	DisplayName     string `json:"display_name" validate:"required,min=1,max=64"`
 	InstallationKey string `json:"installation_key" validate:"required,min=1,max=128"`
 	Name            string `json:"name" validate:"omitempty,max=64"`
+	Platform        string `json:"platform" validate:"omitempty,max=64"`
+	AppVersion      string `json:"app_version" validate:"omitempty,max=32"`
 }
 
 func (r *Register) PrepareForValidation() {
@@ -23,9 +25,11 @@ func (r *Register) PrepareForValidation() {
 	r.DisplayName = strings.TrimSpace(r.DisplayName)
 	r.InstallationKey = strings.TrimSpace(r.InstallationKey)
 	r.Name = strings.TrimSpace(r.Name)
+	r.Platform = strings.TrimSpace(r.Platform)
+	r.AppVersion = strings.TrimSpace(r.AppVersion)
 }
 
-func (r Register) ToInput(userAgent string) input.Register {
+func (r Register) ToInput(userAgent, ip string) input.Register {
 	return input.Register{
 		Username:        r.Username,
 		Email:           r.Email,
@@ -34,6 +38,9 @@ func (r Register) ToInput(userAgent string) input.Register {
 		InstallationKey: r.InstallationKey,
 		Name:            r.Name,
 		UserAgent:       userAgent,
+		Platform:        r.Platform,
+		AppVersion:      r.AppVersion,
+		IP:              ip,
 	}
 }
 
@@ -43,6 +50,8 @@ type Login struct {
 	Password        string `json:"password" validate:"required,password"`
 	InstallationKey string `json:"installation_key" validate:"required,min=1,max=128"`
 	Name            string `json:"name" validate:"omitempty,max=64"`
+	Platform        string `json:"platform" validate:"omitempty,max=64"`
+	AppVersion      string `json:"app_version" validate:"omitempty,max=32"`
 }
 
 func (r *Login) PrepareForValidation() {
@@ -52,15 +61,20 @@ func (r *Login) PrepareForValidation() {
 	}
 	r.InstallationKey = strings.TrimSpace(r.InstallationKey)
 	r.Name = strings.TrimSpace(r.Name)
+	r.Platform = strings.TrimSpace(r.Platform)
+	r.AppVersion = strings.TrimSpace(r.AppVersion)
 }
 
-func (r Login) ToInput(userAgent string) input.Login {
+func (r Login) ToInput(userAgent, ip string) input.Login {
 	return input.Login{
 		Login:           r.Login,
 		Password:        r.Password,
 		InstallationKey: r.InstallationKey,
 		Name:            r.Name,
 		UserAgent:       userAgent,
+		Platform:        r.Platform,
+		AppVersion:      r.AppVersion,
+		IP:              ip,
 	}
 }
 
@@ -73,10 +87,11 @@ func (r *Refresh) PrepareForValidation() {
 	r.RefreshToken = strings.TrimSpace(r.RefreshToken)
 }
 
-func (r Refresh) ToInput(userAgent string) input.Refresh {
+func (r Refresh) ToInput(userAgent, ip string) input.Refresh {
 	return input.Refresh{
 		RefreshToken: r.RefreshToken,
 		UserAgent:    userAgent,
+		IP:           ip,
 	}
 }
 

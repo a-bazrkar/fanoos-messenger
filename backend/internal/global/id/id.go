@@ -5,7 +5,6 @@ import "github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/hashid"
 type (
 	userKind         struct{}
 	sessionKind      struct{}
-	refreshTokenKind struct{}
 	friendshipKind   struct{}
 	fileKind         struct{}
 	conversationKind struct{}
@@ -18,7 +17,6 @@ type (
 type (
 	User         = hashid.ID[userKind]
 	Session      = hashid.ID[sessionKind]
-	RefreshToken = hashid.ID[refreshTokenKind]
 	Friendship   = hashid.ID[friendshipKind]
 	File         = hashid.ID[fileKind]
 	Conversation = hashid.ID[conversationKind]

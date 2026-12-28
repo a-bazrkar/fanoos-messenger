@@ -14,6 +14,9 @@ type Register struct {
 	InstallationKey string
 	Name            string
 	UserAgent       string
+	Platform        string
+	AppVersion      string
+	IP              string
 }
 
 // Login starts a session for an existing account.
@@ -23,12 +26,16 @@ type Login struct {
 	InstallationKey string
 	Name            string
 	UserAgent       string
+	Platform        string
+	AppVersion      string
+	IP              string
 }
 
 // Refresh rotates a refresh token.
 type Refresh struct {
 	RefreshToken string
 	UserAgent    string
+	IP           string
 }
 
 // Logout revokes the current session.

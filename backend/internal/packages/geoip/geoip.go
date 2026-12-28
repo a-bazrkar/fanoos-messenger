@@ -8,9 +8,16 @@ import (
 	"github.com/oschwald/geoip2-golang"
 )
 
+// Location is a resolved city and country. Empty fields mean unknown.
+type Location struct {
+	Country string
+	City    string
+}
+
 // Locator resolves an IP to an approximate "City, Country" label.
 type Locator interface {
 	Locate(ip net.IP) (string, bool)
+	LocateLocation(ip net.IP) Location
 }
 
 // Reader looks up city records in a MaxMind-format database.
@@ -43,26 +50,37 @@ func (nopLocator) Locate(net.IP) (string, bool) {
 	return "", false
 }
 
+func (nopLocator) LocateLocation(net.IP) Location {
+	return Location{}
+}
+
 // Locate returns "City, Country" for a public IP. Unknown or local addresses return ("", false).
 func (r *Reader) Locate(ip net.IP) (string, bool) {
-	if skipLookup(ip) {
+	loc := r.LocateLocation(ip)
+	switch {
+	case loc.City != "" && loc.Country != "":
+		return loc.City + ", " + loc.Country, true
+	case loc.City != "":
+		return loc.City, true
+	case loc.Country != "":
+		return loc.Country, true
+	default:
 		return "", false
+	}
+}
+
+// LocateLocation returns city and country for a public IP. Unknown or local addresses return empty fields.
+func (r *Reader) LocateLocation(ip net.IP) Location {
+	if skipLookup(ip) {
+		return Location{}
 	}
 	record, err := r.db.City(ip)
 	if err != nil {
-		return "", false
+		return Location{}
 	}
-	city := strings.TrimSpace(record.City.Names["en"])
-	country := strings.TrimSpace(record.Country.Names["en"])
-	switch {
-	case city != "" && country != "":
-		return city + ", " + country, true
-	case city != "":
-		return city, true
-	case country != "":
-		return country, true
-	default:
-		return "", false
+	return Location{
+		City:    strings.TrimSpace(record.City.Names["en"]),
+		Country: strings.TrimSpace(record.Country.Names["en"]),
 	}
 }
 

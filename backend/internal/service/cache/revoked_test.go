@@ -59,13 +59,15 @@ func TestRevokedRebuildFromListRevokedSince(t *testing.T) {
 	}
 	sessions := repository.NewUserSession(db)
 	old, err := sessions.Create(ctx, &model.UserSession{
-		UserID: user.ID, InstallationKey: "phone-1", CreatedAt: now, LastSeenAt: now,
+		UserID: user.ID, InstallationKey: "phone-1", RefreshHash: "old-hash",
+		CreatedAt: now, LastSeenAt: now, ExpiresAt: now + 10,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	recent, err := sessions.Create(ctx, &model.UserSession{
-		UserID: user.ID, InstallationKey: "laptop-1", CreatedAt: now, LastSeenAt: now,
+		UserID: user.ID, InstallationKey: "laptop-1", RefreshHash: "recent-hash",
+		CreatedAt: now, LastSeenAt: now, ExpiresAt: now + 10,
 	})
 	if err != nil {
 		t.Fatal(err)

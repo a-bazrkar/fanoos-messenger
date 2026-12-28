@@ -548,29 +548,17 @@ func TestSchemaRoundTrip(t *testing.T) {
 		t.Fatalf("mutual groups = %v, %v", sharedIDs, err)
 	}
 
-	active, err := NewUserRefreshToken(db).ListActive(ctx, now, 10)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(active) != 0 {
-		t.Fatalf("active tokens = %d", len(active))
-	}
 	session, err := NewUserSession(db).Create(ctx, &model.UserSession{
-		UserID: user.ID, InstallationKey: "phone-1", CreatedAt: now, LastSeenAt: now,
+		UserID: user.ID, InstallationKey: "phone-1", RefreshHash: "hash",
+		CreatedAt: now, LastSeenAt: now, ExpiresAt: now + 10,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := NewUserSession(db).GetActiveByInstallationKey(ctx, user.ID, "phone-1"); err != nil {
-		t.Fatal(err)
+	if session.ID == 0 {
+		t.Fatal("created session id was not returned")
 	}
-	if _, err := NewUserRefreshToken(db).Create(ctx, &model.UserRefreshToken{
-		UserID: user.ID, SessionID: session.ID, TokenHash: "hash", CreatedAt: now, ExpiresAt: now + 1,
-	}); err != nil {
+	if _, err := NewUserSession(db).GetActiveByInstallationKey(ctx, user.ID, "phone-1", now); err != nil {
 		t.Fatal(err)
-	}
-	active, err = NewUserRefreshToken(db).ListActive(ctx, now, 10)
-	if err != nil || len(active) != 1 {
-		t.Fatalf("active tokens = %+v, %v", active, err)
 	}
 }
