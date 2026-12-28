@@ -25,15 +25,16 @@ type PolicyConfig struct {
 
 // Config is the process configuration. Load fills it from the environment.
 type Config struct {
-	Debug     bool
-	Metrics   bool
-	Policy    PolicyConfig
-	GeoIPPath string
-	Logger    logger.Config
-	Database  database.Config
-	Storage   storage.Config
-	HTTP      rest.Config
-	Token     token.Config
-	HashID    hashid.Config
-	WebSocket websocket.Config
+	Debug           bool
+	Metrics         bool
+	Policy          PolicyConfig
+	GeoIPPath       string
+	CleanupInterval time.Duration
+	Logger          logger.Config
+	Database        database.Config
+	Storage         storage.Config
+	HTTP            rest.Config
+	Token           token.Config
+	HashID          hashid.Config
+	WebSocket       websocket.Config
 }

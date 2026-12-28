@@ -60,12 +60,14 @@ type UserSessionRepository interface {
 	Revoke(ctx context.Context, userID id.User, sessionID id.Session, at timer.Millis) ([]id.Session, error)
 	RevokeOthersByUser(ctx context.Context, userID id.User, keepID id.Session, at timer.Millis) ([]id.Session, error)
 	RevokeAllByUser(ctx context.Context, userID id.User, at timer.Millis) ([]id.Session, error)
+	DeleteExpired(ctx context.Context, cutoff, now timer.Millis, limit int) (int64, error)
 }
 
 type UserSessionLogRepository interface {
 	Create(ctx context.Context, row *model.UserSessionLog) (model.UserSessionLog, error)
 	CreateMany(ctx context.Context, rows []model.UserSessionLog) ([]model.UserSessionLog, error)
 	GetRotateByHash(ctx context.Context, hash string) (model.UserSessionLog, error)
+	DeleteBefore(ctx context.Context, cutoff timer.Millis, limit int) (int64, error)
 }
 
 type UserFriendshipRepository interface {

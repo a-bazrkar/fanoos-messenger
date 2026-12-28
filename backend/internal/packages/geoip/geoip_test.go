@@ -6,21 +6,28 @@ import (
 	"testing"
 )
 
-func TestLocateSkipsPrivateIP(t *testing.T) {
-	for _, raw := range []string{"127.0.0.1", "10.0.0.1", "192.168.1.1", "169.254.1.1", "::1"} {
+func TestNopLookup(t *testing.T) {
+	loc, ok := Nop().Lookup("8.8.8.8")
+	if ok || loc != (Location{}) {
+		t.Fatalf("nop = %+v, %v", loc, ok)
+	}
+}
+
+func TestLookupSkipsPrivateIP(t *testing.T) {
+	for _, raw := range []string{"127.0.0.1", "10.0.0.1", "192.168.1.1", "169.254.1.1", "::1", "not-an-ip"} {
 		if !skipLookup(net.ParseIP(raw)) {
 			t.Fatalf("%s should skip lookup", raw)
 		}
-		loc, ok := Nop().Locate(net.ParseIP(raw))
-		if ok || loc != "" {
-			t.Fatalf("nop %s = %q, %v", raw, loc, ok)
+		loc, ok := Nop().Lookup(raw)
+		if ok || loc != (Location{}) {
+			t.Fatalf("nop %s = %+v, %v", raw, loc, ok)
 		}
 	}
-
-	path := os.Getenv("GEOIP_TEST_DATABASE")
-	if path == "" {
-		path = os.Getenv("GEOIP_DATABASE_PATH")
+	if skipLookup(net.ParseIP("8.8.8.8")) {
+		t.Fatal("public IP should not skip lookup")
 	}
+
+	path := geoipTestPath()
 	if path == "" {
 		return
 	}
@@ -30,20 +37,20 @@ func TestLocateSkipsPrivateIP(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = reader.Close() })
 
-	for _, raw := range []string{"127.0.0.1", "10.0.0.1", "192.168.1.1", "169.254.1.1", "::1"} {
-		loc, ok := reader.Locate(net.ParseIP(raw))
-		if ok || loc != "" {
-			t.Fatalf("%s = %q, %v", raw, loc, ok)
+	for _, raw := range []string{"127.0.0.1", "10.0.0.1", "192.168.1.1", "169.254.1.1", "::1", "not-an-ip"} {
+		loc, ok := reader.Lookup(raw)
+		if ok || loc != (Location{}) {
+			t.Fatalf("%s = %+v, %v", raw, loc, ok)
 		}
 	}
 }
 
-func TestReaderLocatePublicIP(t *testing.T) {
-	path := os.Getenv("GEOIP_TEST_DATABASE")
+func TestReaderLookupPublicIP(t *testing.T) {
+	path := geoipTestPath()
 	if path == "" {
-		path = os.Getenv("GEOIP_DATABASE_PATH")
+		t.Skip("no geoip database file")
 	}
-	if path == "" {
+	if _, err := os.Stat(path); err != nil {
 		t.Skip("no geoip database file")
 	}
 	reader, err := New(path)
@@ -51,9 +58,13 @@ func TestReaderLocatePublicIP(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = reader.Close() })
+	_, _ = reader.Lookup("8.8.8.8")
+}
 
-	if _, err := os.Stat(path); err != nil {
-		t.Skip("no geoip database file")
+func geoipTestPath() string {
+	path := os.Getenv("GEOIP_TEST_DATABASE")
+	if path == "" {
+		path = os.Getenv("GEOIP_DATABASE_PATH")
 	}
-	_, _ = reader.Locate(net.ParseIP("8.8.8.8"))
+	return path
 }

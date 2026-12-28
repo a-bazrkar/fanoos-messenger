@@ -9,6 +9,7 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/repository/dbutil"
 	"gorm.io/gorm"
 )
@@ -46,4 +47,19 @@ func (r *UserSessionLog) GetRotateByHash(ctx context.Context, hash string) (mode
 		return model.UserSessionLog{}, dbutil.ClassifyError(ctx, err)
 	}
 	return row, nil
+}
+
+// DeleteBefore deletes a batch of session logs older than cutoff.
+func (r *UserSessionLog) DeleteBefore(ctx context.Context, cutoff timer.Millis, limit int) (int64, error) {
+	res := r.db.GORM(ctx).Exec(`
+		DELETE FROM user_session_logs
+		WHERE id IN (
+			SELECT id FROM user_session_logs
+			WHERE created_at < ?
+			LIMIT ?
+		)`, cutoff, limit)
+	if res.Error != nil {
+		return 0, dbutil.ClassifyError(ctx, res.Error)
+	}
+	return res.RowsAffected, nil
 }

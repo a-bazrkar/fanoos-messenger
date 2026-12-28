@@ -8,16 +8,15 @@ import (
 	"github.com/oschwald/geoip2-golang"
 )
 
-// Location is a resolved city and country. Empty fields mean unknown.
+// Location is a resolved city and country. Country is the ISO code. Empty fields mean unknown.
 type Location struct {
 	Country string
 	City    string
 }
 
-// Locator resolves an IP to an approximate "City, Country" label.
+// Locator resolves an IP string to a country ISO code and city.
 type Locator interface {
-	Locate(ip net.IP) (string, bool)
-	LocateLocation(ip net.IP) Location
+	Lookup(ip string) (Location, bool)
 }
 
 // Reader looks up city records in a MaxMind-format database.
@@ -46,42 +45,36 @@ func Nop() Locator {
 	return nopLocator{}
 }
 
-func (nopLocator) Locate(net.IP) (string, bool) {
-	return "", false
+func (nopLocator) Lookup(string) (Location, bool) {
+	return Location{}, false
 }
 
-func (nopLocator) LocateLocation(net.IP) Location {
-	return Location{}
-}
-
-// Locate returns "City, Country" for a public IP. Unknown or local addresses return ("", false).
-func (r *Reader) Locate(ip net.IP) (string, bool) {
-	loc := r.LocateLocation(ip)
-	switch {
-	case loc.City != "" && loc.Country != "":
-		return loc.City + ", " + loc.Country, true
-	case loc.City != "":
-		return loc.City, true
-	case loc.Country != "":
-		return loc.Country, true
-	default:
-		return "", false
-	}
-}
-
-// LocateLocation returns city and country for a public IP. Unknown or local addresses return empty fields.
-func (r *Reader) LocateLocation(ip net.IP) Location {
+// Lookup returns the country ISO code and city for a public IP.
+// Private, loopback, and unparseable addresses return (Location{}, false).
+// City is empty when the database is country-only.
+func (r *Reader) Lookup(raw string) (Location, bool) {
+	ip := net.ParseIP(raw)
 	if skipLookup(ip) {
-		return Location{}
+		return Location{}, false
 	}
-	record, err := r.db.City(ip)
+	if record, err := r.db.City(ip); err == nil {
+		loc := Location{
+			City:    strings.TrimSpace(record.City.Names["en"]),
+			Country: strings.TrimSpace(record.Country.IsoCode),
+		}
+		if loc.Country != "" || loc.City != "" {
+			return loc, true
+		}
+	}
+	country, err := r.db.Country(ip)
 	if err != nil {
-		return Location{}
+		return Location{}, false
 	}
-	return Location{
-		City:    strings.TrimSpace(record.City.Names["en"]),
-		Country: strings.TrimSpace(record.Country.Names["en"]),
+	iso := strings.TrimSpace(country.Country.IsoCode)
+	if iso == "" {
+		return Location{}, false
 	}
+	return Location{Country: iso}, true
 }
 
 func skipLookup(ip net.IP) bool {

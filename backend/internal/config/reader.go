@@ -70,7 +70,8 @@ func Load() (*Config, error) {
 			ReuseDetection: loadBoolWithDefault("POLICY_REUSE_DETECTION", true),
 			LogRetention:   loadDurationWithDefault("SESSION_LOG_RETENTION", 720*time.Hour),
 		},
-		GeoIPPath: loadStringOptional("GEOIP_DATABASE_PATH"),
+		GeoIPPath:       loadStringOptional("GEOIP_DATABASE_PATH"),
+		CleanupInterval: loadDurationWithDefault("CLEANUP_INTERVAL", time.Hour),
 		HashID: hashid.Config{
 			Salt:      loadString("HASHID_SALT"),
 			MinLength: loadInt("HASHID_MIN_LENGTH"),

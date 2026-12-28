@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"net"
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/domain/output"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/errs"
@@ -88,5 +87,6 @@ func (s *Service) refreshReplay(rotatedAt, now timer.Millis) replayAction {
 }
 
 func (s *Service) lookupLocation(ip string) geoip.Location {
-	return s.geoip.LocateLocation(net.ParseIP(ip))
+	loc, _ := s.geoip.Lookup(ip)
+	return loc
 }

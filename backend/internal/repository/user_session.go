@@ -157,6 +157,22 @@ func (r *UserSession) RotateRefresh(ctx context.Context, rotation domain.Session
 	return nil
 }
 
+// DeleteExpired deletes a batch of revoked or expired sessions older than cutoff.
+func (r *UserSession) DeleteExpired(ctx context.Context, cutoff, now timer.Millis, limit int) (int64, error) {
+	res := r.db.GORM(ctx).Exec(`
+		DELETE FROM user_sessions
+		WHERE id IN (
+			SELECT id FROM user_sessions
+			WHERE coalesce(revoked_at, expires_at) < ?
+			  AND (revoked_at IS NOT NULL OR expires_at <= ?)
+			LIMIT ?
+		)`, cutoff, now, limit)
+	if res.Error != nil {
+		return 0, dbutil.ClassifyError(ctx, res.Error)
+	}
+	return res.RowsAffected, nil
+}
+
 // Revoke revokes a user's active session and returns the revoked ids.
 func (r *UserSession) Revoke(ctx context.Context, userID id.User, sessionID id.Session, at timer.Millis) ([]id.Session, error) {
 	var row model.UserSession

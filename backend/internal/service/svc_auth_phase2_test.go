@@ -4,7 +4,6 @@ package service
 import (
 	"context"
 	"errors"
-	"net"
 	"strconv"
 	"strings"
 	"testing"
@@ -26,9 +25,8 @@ type stubLocator struct {
 	loc geoip.Location
 }
 
-func (s stubLocator) Locate(net.IP) (string, bool) { return s.loc.City + ", " + s.loc.Country, true }
-func (s stubLocator) LocateLocation(net.IP) geoip.Location {
-	return s.loc
+func (s stubLocator) Lookup(string) (geoip.Location, bool) {
+	return s.loc, true
 }
 
 func TestRefreshRotationWritesLogAndHash(t *testing.T) {
@@ -188,7 +186,7 @@ func TestLocationStoreFlags(t *testing.T) {
 		env.svc.policy.StoreIP = tc.ip
 		env.svc.policy.StoreCountry = tc.country
 		env.svc.policy.StoreCity = tc.city
-		env.svc.geoip = stubLocator{loc: geoip.Location{Country: "Iran", City: "Tehran"}}
+		env.svc.geoip = stubLocator{loc: geoip.Location{Country: "IR", City: "Tehran"}}
 		registered, err := env.svc.Register(ctx, input.Register{
 			Username: "ali" + strconv.Itoa(i), Email: "ali" + strconv.Itoa(i) + "@example.com", Password: "password1",
 			DisplayName: "Ali", InstallationKey: "phone-1", IP: "8.8.8.8",
@@ -201,14 +199,14 @@ func TestLocationStoreFlags(t *testing.T) {
 			t.Fatal(err)
 		}
 		assertStored(t, session.IP, tc.ip, "8.8.8.8")
-		assertStored(t, session.Country, tc.country, "Iran")
+		assertStored(t, session.Country, tc.country, "IR")
 		assertStored(t, session.City, tc.city, "Tehran")
 		loginLogs := listLogs(t, env, registered.SessionID, constant.SessionLogKindLogin)
 		if len(loginLogs) != 1 {
 			t.Fatalf("login logs = %+v", loginLogs)
 		}
 		assertStored(t, loginLogs[0].IP, tc.ip, "8.8.8.8")
-		assertStored(t, loginLogs[0].Country, tc.country, "Iran")
+		assertStored(t, loginLogs[0].Country, tc.country, "IR")
 		assertStored(t, loginLogs[0].City, tc.city, "Tehran")
 
 		if _, err := env.svc.Refresh(ctx, input.Refresh{RefreshToken: registered.RefreshToken, IP: "8.8.8.8"}); err != nil {
@@ -219,7 +217,7 @@ func TestLocationStoreFlags(t *testing.T) {
 			t.Fatalf("rotate logs = %+v", rotateLogs)
 		}
 		assertStored(t, rotateLogs[0].IP, tc.ip, "8.8.8.8")
-		assertStored(t, rotateLogs[0].Country, tc.country, "Iran")
+		assertStored(t, rotateLogs[0].Country, tc.country, "IR")
 		assertStored(t, rotateLogs[0].City, tc.city, "Tehran")
 	}
 }
@@ -227,7 +225,7 @@ func TestLocationStoreFlags(t *testing.T) {
 func TestLogoutRevokeLogsHaveNullLocation(t *testing.T) {
 	ctx := context.Background()
 	env := openAuthEnv(t)
-	env.svc.geoip = stubLocator{loc: geoip.Location{Country: "Iran", City: "Tehran"}}
+	env.svc.geoip = stubLocator{loc: geoip.Location{Country: "IR", City: "Tehran"}}
 	registered, err := env.svc.Register(ctx, input.Register{
 		Username: "ali", Email: "ali@example.com", Password: "password1",
 		DisplayName: "Ali", InstallationKey: "phone-1", IP: "8.8.8.8",

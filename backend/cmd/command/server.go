@@ -32,6 +32,7 @@ import (
 	wshandler "github.com/a-bazrkar/fanoos-messenger/backend/internal/transport/ws/handler"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/transport/ws/publisher"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/transport/ws/session"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/worker"
 	"github.com/spf13/cobra"
 )
 
@@ -177,6 +178,15 @@ func (cmd *Server) main(ctx context.Context, cfg *config.Config) error {
 			}
 		}
 	}()
+
+	go worker.NewCleanup(
+		repo.User.Session,
+		repo.User.SessionLog,
+		clock,
+		cfg.Policy.LogRetention,
+		cfg.CleanupInterval,
+		cmd.logger,
+	).Run(ctx)
 
 	// create caches
 	caches := service.Caches{
