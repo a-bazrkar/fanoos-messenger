@@ -23,32 +23,37 @@ type Config struct {
 
 // Validate rejects settings that would make tokens unsafe or unusable.
 func (c Config) Validate() error {
+	_, err := c.parseAndValidate()
+	return err
+}
+
+func (c Config) parseAndValidate() (map[string][]byte, error) {
 	keys, err := parseKeys(c.Keys)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if c.ActiveKID == "" {
-		return errors.New("token: ActiveKID is required")
+		return nil, errors.New("token: ActiveKID is required")
 	}
 	if !kidPattern.MatchString(c.ActiveKID) {
-		return fmt.Errorf("token: ActiveKID %q is invalid", c.ActiveKID)
+		return nil, fmt.Errorf("token: ActiveKID %q is invalid", c.ActiveKID)
 	}
 	if _, ok := keys[c.ActiveKID]; !ok {
-		return fmt.Errorf("token: ActiveKID %q is not in Keys", c.ActiveKID)
+		return nil, fmt.Errorf("token: ActiveKID %q is not in Keys", c.ActiveKID)
 	}
 	if c.Issuer == "" {
-		return errors.New("token: Issuer is required")
+		return nil, errors.New("token: Issuer is required")
 	}
 	if c.AccessTTL <= 0 {
-		return errors.New("token: AccessTTL must be positive")
+		return nil, errors.New("token: AccessTTL must be positive")
 	}
 	if c.RefreshTTL <= 0 {
-		return errors.New("token: RefreshTTL must be positive")
+		return nil, errors.New("token: RefreshTTL must be positive")
 	}
 	if c.RefreshReuseGrace < 0 {
-		return errors.New("token: RefreshReuseGrace must not be negative")
+		return nil, errors.New("token: RefreshReuseGrace must not be negative")
 	}
-	return nil
+	return keys, nil
 }
 
 func parseKeys(raw string) (map[string][]byte, error) {

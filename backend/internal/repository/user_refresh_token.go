@@ -118,10 +118,10 @@ func (r *UserRefreshToken) CountActiveByUser(ctx context.Context, userID id.User
 }
 
 // GetByID loads a current, unexpired refresh token by primary key.
-func (r *UserRefreshToken) GetByID(ctx context.Context, id id.RefreshToken, now timer.Millis) (model.UserRefreshToken, error) {
+func (r *UserRefreshToken) GetByID(ctx context.Context, tokenID id.RefreshToken, now timer.Millis) (model.UserRefreshToken, error) {
 	var token model.UserRefreshToken
 	err := r.db.GORM(ctx).
-		Where("id = ? AND rotated_at IS NULL AND expires_at > ?", id, now).
+		Where("id = ? AND rotated_at IS NULL AND expires_at > ?", tokenID, now).
 		First(&token).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -134,9 +134,9 @@ func (r *UserRefreshToken) GetByID(ctx context.Context, id id.RefreshToken, now 
 }
 
 // GetByIDWithRotate loads a refresh token by primary key, including a rotated or expired row.
-func (r *UserRefreshToken) GetByIDWithRotate(ctx context.Context, id id.RefreshToken) (model.UserRefreshToken, error) {
+func (r *UserRefreshToken) GetByIDWithRotate(ctx context.Context, tokenID id.RefreshToken) (model.UserRefreshToken, error) {
 	var token model.UserRefreshToken
-	err := r.db.GORM(ctx).Where("id = ?", id).First(&token).Error
+	err := r.db.GORM(ctx).Where("id = ?", tokenID).First(&token).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return model.UserRefreshToken{}, errcore.New(ctx, errs.RefreshTokenNotFoundKey)

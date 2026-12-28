@@ -78,6 +78,10 @@ CREATE UNIQUE INDEX user_sessions_active_installation_uq
 CREATE INDEX user_sessions_user_idx
     ON user_sessions (user_id);
 
+CREATE INDEX user_sessions_revoked_idx
+    ON user_sessions (revoked_at)
+    WHERE revoked_at IS NOT NULL;
+
 
 -- ---------------------------- REFRESH TOKENS --------------------------------
 

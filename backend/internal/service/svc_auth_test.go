@@ -26,6 +26,7 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/token"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/repository"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/service/cache"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/transport/response"
 )
 
@@ -738,6 +739,267 @@ func TestSessionRevokePublishesAndKicksThatSession(t *testing.T) {
 	assertSessionRevoked(t, env, phone.User.ID, phone.SessionID)
 }
 
+func TestAuthenticateDeniedSessionSkipsDB(t *testing.T) {
+	ctx := context.Background()
+	env := openAuthEnv(t)
+	registered, err := env.svc.Register(ctx, input.Register{
+		Username: "ali", Email: "ali@example.com", Password: "password1",
+		DisplayName: "Ali", InstallationKey: "phone-1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	env.svc.repo.User.Session = failSessionReads{UserSessionRepository: env.svc.repo.User.Session, t: t}
+	env.svc.repo.User.UserRepository = failUserReads{UserRepository: env.svc.repo.User.UserRepository, t: t}
+
+	if _, err := env.svc.Authenticate(ctx, input.Authenticate{AccessToken: registered.AccessToken}); err != nil {
+		t.Fatal(err)
+	}
+
+	env.revoked.Add([]id.Session{registered.SessionID}, env.svc.clock.Now())
+	if _, err := env.svc.Authenticate(ctx, input.Authenticate{AccessToken: registered.AccessToken}); !errors.Is(err, errcore.New(ctx, errs.AuthInvalidTokenKey)) {
+		t.Fatalf("denied sid = %v", err)
+	}
+}
+
+func TestRevokePathsDenyAndPublish(t *testing.T) {
+	ctx := context.Background()
+	env := openAuthEnvGrace(t, 0)
+
+	phone, err := env.svc.Register(ctx, input.Register{
+		Username: "ali", Email: "ali@example.com", Password: "password1",
+		DisplayName: "Ali", InstallationKey: "phone-1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	laptop, err := env.svc.Login(ctx, input.Login{
+		Login: "ali", Password: "password1", InstallationKey: "laptop-1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	env.pub.sessions = nil
+	env.sessions.sessionKicks = nil
+	relogin, err := env.svc.Login(ctx, input.Login{
+		Login: "ali", Password: "password1", InstallationKey: "phone-1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertRevokedPath(t, env, phone.User.ID, phone.SessionID, phone.AccessToken)
+
+	tablet, err := env.svc.Login(ctx, input.Login{
+		Login: "ali", Password: "password1", InstallationKey: "tablet-1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	env.pub.sessions = nil
+	env.sessions.sessionKicks = nil
+	if err := env.svc.LogoutSession(ctx, input.LogoutSession{
+		UserID: relogin.User.ID, SessionID: relogin.SessionID, TargetID: laptop.SessionID,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	assertRevokedPath(t, env, phone.User.ID, laptop.SessionID, laptop.AccessToken)
+
+	watch, err := env.svc.Login(ctx, input.Login{
+		Login: "ali", Password: "password1", InstallationKey: "watch-1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	env.pub.sessions = nil
+	env.sessions.sessionKicks = nil
+	if err := env.svc.LogoutOtherSessions(ctx, input.LogoutOtherSessions{
+		UserID: relogin.User.ID, SessionID: relogin.SessionID,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	assertRevokedPath(t, env, phone.User.ID, tablet.SessionID, tablet.AccessToken)
+	assertRevokedPath(t, env, phone.User.ID, watch.SessionID, watch.AccessToken)
+
+	other, err := env.svc.Login(ctx, input.Login{
+		Login: "ali", Password: "password1", InstallationKey: "tv-1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	env.pub.sessions = nil
+	env.sessions.sessionKicks = nil
+	if err := env.svc.ChangePassword(ctx, input.ChangePassword{
+		UserID: relogin.User.ID, SessionID: relogin.SessionID,
+		CurrentPassword: "password1", NewPassword: "password2",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	assertRevokedPath(t, env, phone.User.ID, other.SessionID, other.AccessToken)
+	if env.revoked.Has(relogin.SessionID) {
+		t.Fatal("password change denied the current session")
+	}
+
+	env.pub.sessions = nil
+	env.sessions.sessionKicks = nil
+	if err := env.svc.Logout(ctx, input.Logout{UserID: relogin.User.ID, SessionID: relogin.SessionID}); err != nil {
+		t.Fatal(err)
+	}
+	assertRevokedPath(t, env, phone.User.ID, relogin.SessionID, relogin.AccessToken)
+
+	again, err := env.svc.Login(ctx, input.Login{
+		Login: "ali", Password: "password2", InstallationKey: "phone-2",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	env.pub.sessions = nil
+	env.sessions.sessionKicks = nil
+	if err := env.svc.LogoutAll(ctx, input.LogoutAll{UserID: again.User.ID}); err != nil {
+		t.Fatal(err)
+	}
+	assertRevokedPath(t, env, again.User.ID, again.SessionID, again.AccessToken)
+
+	reuseEnv := openAuthEnvGrace(t, 0)
+	reuse, err := reuseEnv.svc.Register(ctx, input.Register{
+		Username: "bob", Email: "bob@example.com", Password: "password1",
+		DisplayName: "Bob", InstallationKey: "phone-1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	refreshed, err := reuseEnv.svc.Refresh(ctx, input.Refresh{RefreshToken: reuse.RefreshToken})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reuseEnv.pub.sessions = nil
+	reuseEnv.sessions.sessionKicks = nil
+	if _, err := reuseEnv.svc.Refresh(ctx, input.Refresh{RefreshToken: reuse.RefreshToken}); !errors.Is(err, errcore.New(ctx, errs.AuthInvalidTokenKey)) {
+		t.Fatalf("reuse = %v", err)
+	}
+	assertRevokedPath(t, reuseEnv, reuse.User.ID, reuse.SessionID, refreshed.AccessToken)
+}
+
+func TestLogoutSessionMissingTargetIsNotFound(t *testing.T) {
+	ctx := context.Background()
+	env := openAuthEnv(t)
+	phone, err := env.svc.Register(ctx, input.Register{
+		Username: "ali", Email: "ali@example.com", Password: "password1",
+		DisplayName: "Ali", InstallationKey: "phone-1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := env.svc.Register(ctx, input.Register{
+		Username: "bob", Email: "bob@example.com", Password: "password1",
+		DisplayName: "Bob", InstallationKey: "phone-1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := env.svc.LogoutSession(ctx, input.LogoutSession{
+		UserID: phone.User.ID, SessionID: phone.SessionID, TargetID: 999999,
+	}); !errors.Is(err, errcore.New(ctx, errs.SessionNotFoundKey)) {
+		t.Fatalf("missing target = %v", err)
+	}
+	if err := env.svc.LogoutSession(ctx, input.LogoutSession{
+		UserID: phone.User.ID, SessionID: phone.SessionID, TargetID: other.SessionID,
+	}); !errors.Is(err, errcore.New(ctx, errs.SessionNotFoundKey)) {
+		t.Fatalf("other user target = %v", err)
+	}
+	if err := env.svc.LogoutSession(ctx, input.LogoutSession{
+		UserID: phone.User.ID, SessionID: phone.SessionID, TargetID: phone.SessionID,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.svc.LogoutSession(ctx, input.LogoutSession{
+		UserID: phone.User.ID, SessionID: phone.SessionID, TargetID: phone.SessionID,
+	}); !errors.Is(err, errcore.New(ctx, errs.SessionNotFoundKey)) {
+		t.Fatalf("already revoked target = %v", err)
+	}
+}
+
+func TestRefreshEmptyUserAgentKeepsSessionFields(t *testing.T) {
+	ctx := context.Background()
+	env := openAuthEnv(t)
+	registered, err := env.svc.Register(ctx, input.Register{
+		Username: "ali", Email: "ali@example.com", Password: "password1",
+		DisplayName: "Ali", InstallationKey: "phone-1", Name: "Pixel", UserAgent: "original-agent",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.svc.Refresh(ctx, input.Refresh{RefreshToken: registered.RefreshToken}); err != nil {
+		t.Fatal(err)
+	}
+	session, err := repository.NewUserSession(env.db).GetByID(ctx, registered.SessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if session.Name == nil || *session.Name != "Pixel" {
+		t.Fatalf("name = %v", session.Name)
+	}
+	if session.UserAgent == nil || *session.UserAgent != "original-agent" {
+		t.Fatalf("user agent = %v", session.UserAgent)
+	}
+}
+
+func TestVerifyCredentialsUnknownUserMatchesWrongPassword(t *testing.T) {
+	ctx := context.Background()
+	env := openAuthEnv(t)
+	if _, err := env.svc.Register(ctx, input.Register{
+		Username: "ali", Email: "ali@example.com", Password: "password1",
+		DisplayName: "Ali", InstallationKey: "phone-1",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	_, unknown := env.svc.verifyCredentials(ctx, "nobody", "password1")
+	_, wrong := env.svc.verifyCredentials(ctx, "ali", "wrong-password")
+	if !errors.Is(unknown, errcore.New(ctx, errs.UserInvalidCredentialsKey)) {
+		t.Fatalf("unknown user = %v", unknown)
+	}
+	if !errors.Is(wrong, errcore.New(ctx, errs.UserInvalidCredentialsKey)) {
+		t.Fatalf("wrong password = %v", wrong)
+	}
+}
+
+func assertRevokedPath(t *testing.T, env authEnv, user id.User, session id.Session, access string) {
+	t.Helper()
+	if !env.revoked.Has(session) {
+		t.Fatalf("deny set missing session %d", session)
+	}
+	assertSessionRevoked(t, env, user, session)
+	if _, err := env.svc.Authenticate(context.Background(), input.Authenticate{AccessToken: access}); !errors.Is(err, errcore.New(context.Background(), errs.AuthInvalidTokenKey)) {
+		t.Fatalf("revoked access still live = %v", err)
+	}
+}
+
+type failSessionReads struct {
+	UserSessionRepository
+	t *testing.T
+}
+
+func (f failSessionReads) GetByID(context.Context, id.Session) (model.UserSession, error) {
+	f.t.Fatal("Authenticate read a session")
+	return model.UserSession{}, nil
+}
+
+type failUserReads struct {
+	UserRepository
+	t *testing.T
+}
+
+func (f failUserReads) GetByID(context.Context, id.User) (model.User, error) {
+	f.t.Fatal("Authenticate read a user")
+	return model.User{}, nil
+}
+
 func assertSessionRevoked(t *testing.T, env authEnv, user id.User, session id.Session) {
 	t.Helper()
 	kicks := env.sessions.kickedSessions()
@@ -764,6 +1026,7 @@ type authEnv struct {
 	db       *database.DB
 	pub      *recordingAuthPub
 	sessions *recordingSessions
+	revoked  *cache.Revoked
 }
 
 func tableColumns(t *testing.T, env authEnv, table string) map[string]struct{} {
@@ -831,6 +1094,7 @@ func openAuthEnvGrace(t *testing.T, grace time.Duration) authEnv {
 	}
 	pub := &recordingAuthPub{}
 	sessions := &recordingSessions{stubSessions: stubSessions{counts: map[id.User]int{}}}
+	revoked := cache.NewRevoked()
 	return authEnv{svc: NewService(Dependencies{
 		Transactor:        transactor,
 		Repo:              repo,
@@ -840,6 +1104,7 @@ func openAuthEnvGrace(t *testing.T, grace time.Duration) authEnv {
 		Pub:               pub,
 		Events:            event.NewFactory(response.NewBuilder()),
 		Sessions:          sessions,
+		Cache:             Caches{Revoked: revoked},
 		Log:               logger.Nop(),
-	}), db: db, pub: pub, sessions: sessions}
+	}), db: db, pub: pub, sessions: sessions, revoked: revoked}
 }

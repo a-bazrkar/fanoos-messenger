@@ -47,14 +47,15 @@ type UserPresenceRepository interface {
 
 type UserSessionRepository interface {
 	Create(ctx context.Context, row *model.UserSession) (model.UserSession, error)
-	GetByID(ctx context.Context, id id.Session) (model.UserSession, error)
+	GetByID(ctx context.Context, sessionID id.Session) (model.UserSession, error)
 	GetActiveByInstallationKey(ctx context.Context, userID id.User, installationKey string) (model.UserSession, error)
 	Update(ctx context.Context, sessionID id.Session, name, userAgent *string, lastSeenAt timer.Millis) error
 	ListActiveByUser(ctx context.Context, userID id.User) ([]model.UserSession, error)
 	CountActiveByUser(ctx context.Context, userID id.User) (int64, error)
-	Revoke(ctx context.Context, userID id.User, sessionID id.Session, at timer.Millis) (bool, error)
-	RevokeOthersByUser(ctx context.Context, userID id.User, keepID id.Session, at timer.Millis) error
-	RevokeAllByUser(ctx context.Context, userID id.User, at timer.Millis) error
+	ListRevokedSince(ctx context.Context, since timer.Millis) ([]model.UserSession, error)
+	Revoke(ctx context.Context, userID id.User, sessionID id.Session, at timer.Millis) ([]id.Session, error)
+	RevokeOthersByUser(ctx context.Context, userID id.User, keepID id.Session, at timer.Millis) ([]id.Session, error)
+	RevokeAllByUser(ctx context.Context, userID id.User, at timer.Millis) ([]id.Session, error)
 }
 
 type UserRefreshTokenRepository interface {
@@ -63,8 +64,8 @@ type UserRefreshTokenRepository interface {
 	GetByHashWithRotate(ctx context.Context, tokenHash string) (model.UserRefreshToken, error)
 	GetActiveBySession(ctx context.Context, sessionID id.Session, now timer.Millis) (model.UserRefreshToken, error)
 	ListActiveBySession(ctx context.Context, sessionID id.Session, now timer.Millis) ([]model.UserRefreshToken, error)
-	GetByID(ctx context.Context, id id.RefreshToken, now timer.Millis) (model.UserRefreshToken, error)
-	GetByIDWithRotate(ctx context.Context, id id.RefreshToken) (model.UserRefreshToken, error)
+	GetByID(ctx context.Context, tokenID id.RefreshToken, now timer.Millis) (model.UserRefreshToken, error)
+	GetByIDWithRotate(ctx context.Context, tokenID id.RefreshToken) (model.UserRefreshToken, error)
 	ListByUser(ctx context.Context, userID id.User, now timer.Millis) ([]model.UserRefreshToken, error)
 	ListActiveByUser(ctx context.Context, userID id.User, now timer.Millis) ([]model.UserRefreshToken, error)
 	CountActiveByUser(ctx context.Context, userID id.User, now timer.Millis) (int64, error)
@@ -381,7 +382,8 @@ type Dependencies struct {
 }
 
 type Caches struct {
-	Member *cache.Members
+	Member  *cache.Members
+	Revoked *cache.Revoked
 }
 
 type Service struct {

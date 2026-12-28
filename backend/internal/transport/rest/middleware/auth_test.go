@@ -20,6 +20,7 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/token"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/repository"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/service"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/service/cache"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/transport/response"
 	"github.com/gin-gonic/gin"
 )
@@ -127,6 +128,7 @@ func authFixture(t *testing.T) (*service.Service, string) {
 		Pub:               nopPublisher{},
 		Events:            event.NewFactory(response.NewBuilder()),
 		Sessions:          stubSessions{},
+		Cache:             service.Caches{Revoked: cache.NewRevoked()},
 		Log:               logger.Nop(),
 	})
 	registered, err := svc.Register(ctx, input.Register{

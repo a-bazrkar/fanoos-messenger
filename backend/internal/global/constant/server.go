@@ -8,6 +8,11 @@ const (
 )
 
 const (
+	SessionDenyPruneInterval = time.Minute
+	SessionDenyPruneSlack    = time.Minute
+)
+
+const (
 	PageDefaultLimit = 50
 	PageMaxLimit     = 100
 )

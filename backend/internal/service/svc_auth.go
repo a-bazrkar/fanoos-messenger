@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/domain"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/domain/input"
@@ -18,6 +19,22 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/token"
 )
+
+var (
+	dummyPasswordOnce sync.Once
+	dummyPasswordHash string
+)
+
+func dummyHash() string {
+	dummyPasswordOnce.Do(func() {
+		hash, err := password.Hash("timing-dummy")
+		if err != nil {
+			panic(err)
+		}
+		dummyPasswordHash = hash
+	})
+	return dummyPasswordHash
+}
 
 // TODO: REMEMBER TO UPDATE SESSION LAST SEEN AT LATER ON WEBSOCKET CONN DISCONNECT
 
@@ -145,35 +162,30 @@ func (s *Service) Register(ctx context.Context, in input.Register) (output.Auth,
 // Login verifies credentials and starts a session.
 func (s *Service) Login(ctx context.Context, in input.Login) (output.Auth, error) {
 
-	// Load the account for this login
-	user, err := s.getUserByLogin(ctx, in.Login)
+	user, err := s.verifyCredentials(ctx, in.Login, in.Password)
 	if err != nil {
 		return output.Auth{}, err
 	}
 
-	// Check the password
-	if !password.Compare(user.PasswordHash, in.Password) {
-		return output.Auth{}, errcore.New(ctx, errs.UserInvalidCredentialsKey)
-	}
-
-	// Get the current time
 	now := s.clock.Now()
-	var issuedSession domain.IssuedSession
+	var (
+		issuedSession domain.IssuedSession
+		revoked       []id.Session
+	)
 
-	// Run the transaction to start the session
 	err = s.transactor.Run(ctx, func(ctx context.Context) error {
-
-		// Issue a session
 		issuedSession, err = s.issueSession(ctx, user, in.InstallationKey, in.Name, in.UserAgent, now)
-		return err
+		if err != nil {
+			return err
+		}
+		revoked = issuedSession.Revoked
+		return nil
 	})
-
 	if err != nil {
 		return output.Auth{}, err
 	}
 
-	// Kick the revoked sessions
-	s.kickSessions(user.ID, issuedSession.Revoked)
+	s.revokeAndKick(user.ID, revoked, now)
 
 	// Validate and make the authentication output
 	return s.makeAuthOutput(ctx, user, issuedSession)
@@ -197,6 +209,7 @@ func (s *Service) Refresh(ctx context.Context, in input.Refresh) (output.Auth, e
 		created     model.UserRefreshToken
 		plain       string
 		reused      bool
+		revoked     []id.Session
 	)
 
 	err := s.transactor.Run(ctx, func(ctx context.Context) error {
@@ -240,9 +253,11 @@ func (s *Service) Refresh(ctx context.Context, in input.Refresh) (output.Auth, e
 		if storedToken.RotatedAt != nil {
 			grace := s.token.RefreshReuseGrace()
 			if grace == 0 || now.Sub(*storedToken.RotatedAt) > grace {
-				if err := s.revokeReusedSession(ctx, storedToken, now); err != nil {
+				ids, err := s.repo.User.Session.Revoke(ctx, storedToken.UserID, storedToken.SessionID, now)
+				if err != nil {
 					return err
 				}
+				revoked = ids
 				reused = true
 				return nil
 			}
@@ -306,7 +321,7 @@ func (s *Service) Refresh(ctx context.Context, in input.Refresh) (output.Auth, e
 
 	// Kick after the reuse revoke has committed
 	if reused {
-		s.kickSession(storedToken.UserID, storedToken.SessionID)
+		s.revokeAndKick(storedToken.UserID, revoked, now)
 		return output.Auth{}, errcore.New(ctx, errs.AuthInvalidTokenKey)
 	}
 
@@ -331,18 +346,15 @@ func (s *Service) Logout(ctx context.Context, in input.Logout) error {
 		return err
 	}
 
-	// Revoke the session
-	ok, err := s.repo.User.Session.Revoke(ctx, in.UserID, session.ID, now)
+	ids, err := s.repo.User.Session.Revoke(ctx, in.UserID, session.ID, now)
 	if err != nil {
 		return err
 	}
-	if !ok {
+	if len(ids) == 0 {
 		return errcore.New(ctx, errs.AuthInvalidTokenKey)
 	}
 
-	// Kick the session connections
-	s.kickSession(in.UserID, session.ID)
-
+	s.revokeAndKick(in.UserID, ids, now)
 	return nil
 }
 
@@ -355,13 +367,12 @@ func (s *Service) LogoutAll(ctx context.Context, in input.LogoutAll) error {
 
 	now := s.clock.Now()
 
-	// Revoke all sessions
-	if err := s.repo.User.Session.RevokeAllByUser(ctx, in.UserID, now); err != nil {
+	ids, err := s.repo.User.Session.RevokeAllByUser(ctx, in.UserID, now)
+	if err != nil {
 		return err
 	}
 
-	// Disconnect all sessions
-	s.sessions.Disconnect(in.UserID)
+	s.revokeAndKick(in.UserID, ids, now)
 	return nil
 }
 
@@ -403,23 +414,24 @@ func (s *Service) ChangePassword(ctx context.Context, in input.ChangePassword) e
 	if err != nil {
 		return err
 	}
-	others, err := s.otherActiveSessions(ctx, in.UserID, session.ID)
-	if err != nil {
-		return err
-	}
 
-	// Run the transaction to update the password and revoke other sessions
+	var revoked []id.Session
 	err = s.transactor.Run(ctx, func(ctx context.Context) error {
 		if _, err := s.repo.User.UpdatePassword(ctx, in.UserID, hash, now); err != nil {
 			return err
 		}
-		return s.repo.User.Session.RevokeOthersByUser(ctx, in.UserID, session.ID, now)
+		ids, err := s.repo.User.Session.RevokeOthersByUser(ctx, in.UserID, session.ID, now)
+		if err != nil {
+			return err
+		}
+		revoked = ids
+		return nil
 	})
 	if err != nil {
 		return err
 	}
 
-	s.kickSessions(in.UserID, others)
+	s.revokeAndKick(in.UserID, revoked, now)
 	return nil
 }
 
@@ -449,26 +461,23 @@ func (s *Service) ListSessions(ctx context.Context, in input.ListSessions) ([]ou
 func (s *Service) LogoutSession(ctx context.Context, in input.LogoutSession) error {
 	now := s.clock.Now()
 
-	target, err := s.repo.User.Session.GetByID(ctx, in.TargetID)
+	target, err := s.getLiveSession(ctx, in.UserID, in.TargetID)
 	if err != nil {
-		if errcore.IsKey(err, errs.SessionNotFoundKey) {
-			return errcore.New(ctx, errs.AuthInvalidTokenKey)
+		if errcore.IsKey(err, errs.AuthInvalidTokenKey) {
+			return errcore.New(ctx, errs.SessionNotFoundKey)
 		}
 		return err
 	}
-	if target.UserID != in.UserID || target.RevokedAt != nil {
-		return errcore.New(ctx, errs.AuthInvalidTokenKey)
-	}
 
-	revoked, err := s.repo.User.Session.Revoke(ctx, in.UserID, target.ID, now)
+	ids, err := s.repo.User.Session.Revoke(ctx, in.UserID, target.ID, now)
 	if err != nil {
 		return err
 	}
-	if !revoked {
-		return errcore.New(ctx, errs.AuthInvalidTokenKey)
+	if len(ids) == 0 {
+		return errcore.New(ctx, errs.SessionNotFoundKey)
 	}
 
-	s.kickSession(in.UserID, target.ID)
+	s.revokeAndKick(in.UserID, ids, now)
 	return nil
 }
 
@@ -484,16 +493,13 @@ func (s *Service) LogoutOtherSessions(ctx context.Context, in input.LogoutOtherS
 	if err != nil {
 		return err
 	}
-	others, err := s.otherActiveSessions(ctx, in.UserID, session.ID)
+
+	ids, err := s.repo.User.Session.RevokeOthersByUser(ctx, in.UserID, session.ID, now)
 	if err != nil {
 		return err
 	}
 
-	if err := s.repo.User.Session.RevokeOthersByUser(ctx, in.UserID, session.ID, now); err != nil {
-		return err
-	}
-
-	s.kickSessions(in.UserID, others)
+	s.revokeAndKick(in.UserID, ids, now)
 	return nil
 }
 
@@ -503,12 +509,9 @@ func (s *Service) LogoutOtherSessions(ctx context.Context, in input.LogoutOtherS
 
 // ListLoginSessions lists active sessions after verifying credentials.
 func (s *Service) ListLoginSessions(ctx context.Context, in input.ListLoginSessions) ([]output.Session, error) {
-	user, err := s.getUserByLogin(ctx, in.Login)
+	user, err := s.verifyCredentials(ctx, in.Login, in.Password)
 	if err != nil {
 		return nil, err
-	}
-	if !password.Compare(user.PasswordHash, in.Password) {
-		return nil, errcore.New(ctx, errs.UserInvalidCredentialsKey)
 	}
 	return s.ListSessions(ctx, input.ListSessions{UserID: user.ID})
 }
@@ -519,12 +522,9 @@ func (s *Service) ListLoginSessions(ctx context.Context, in input.ListLoginSessi
 
 // LogoutLoginSession revokes one session after verifying credentials.
 func (s *Service) LogoutLoginSession(ctx context.Context, in input.LogoutLoginSession) error {
-	user, err := s.getUserByLogin(ctx, in.Login)
+	user, err := s.verifyCredentials(ctx, in.Login, in.Password)
 	if err != nil {
 		return err
-	}
-	if !password.Compare(user.PasswordHash, in.Password) {
-		return errcore.New(ctx, errs.UserInvalidCredentialsKey)
 	}
 	return s.LogoutSession(ctx, input.LogoutSession{UserID: user.ID, TargetID: in.TargetID})
 }
@@ -546,15 +546,8 @@ func (s *Service) Authenticate(ctx context.Context, in input.Authenticate) (outp
 	userID := id.User(access.UserID)
 	sessionID := id.Session(access.SessionID)
 
-	if _, err := s.getLiveSession(ctx, userID, sessionID); err != nil {
-		return output.Identity{}, err
-	}
-
-	if _, err := s.repo.User.GetByID(ctx, userID); err != nil {
-		if errcore.IsKey(err, errs.UserNotFoundKey) {
-			return output.Identity{}, errcore.New(ctx, errs.AuthInvalidTokenKey)
-		}
-		return output.Identity{}, err
+	if s.cache.Revoked.Has(sessionID) {
+		return output.Identity{}, errcore.New(ctx, errs.AuthInvalidTokenKey)
 	}
 
 	return output.Identity{UserID: userID, SessionID: sessionID, ExpiresAt: access.ExpiresAt}, nil
@@ -564,27 +557,29 @@ func (s *Service) Authenticate(ctx context.Context, in input.Authenticate) (outp
 // 		  Helper Functions
 // ================================
 
-// ✅ CHECKED
-// getUserByLogin resolves a user by login (username or email).
-func (s *Service) getUserByLogin(ctx context.Context, login string) (model.User, error) {
-
+func (s *Service) verifyCredentials(ctx context.Context, login, plain string) (model.User, error) {
 	var (
 		user model.User
 		err  error
 	)
 
-	// Get the user by email or username
 	if strings.Contains(login, "@") {
 		user, err = s.repo.User.GetByEmail(ctx, login)
 	} else {
 		user, err = s.repo.User.GetByUsername(ctx, login)
 	}
 
-	// Check if the user is not found
 	if errcore.IsKey(err, errs.UserNotFoundKey) {
+		password.Compare(dummyHash(), plain)
 		return model.User{}, errcore.New(ctx, errs.UserInvalidCredentialsKey)
 	}
-	return user, err
+	if err != nil {
+		return model.User{}, err
+	}
+	if !password.Compare(user.PasswordHash, plain) {
+		return model.User{}, errcore.New(ctx, errs.UserInvalidCredentialsKey)
+	}
+	return user, nil
 }
 
 // ✅ CHECKED
@@ -631,15 +626,15 @@ func (s *Service) issueSession(ctx context.Context, user model.User, installatio
 	if err == nil {
 
 		// revoke existing session
-		ok, err := s.repo.User.Session.Revoke(ctx, user.ID, existingSession.ID, now)
+		ids, err := s.repo.User.Session.Revoke(ctx, user.ID, existingSession.ID, now)
 		if err != nil {
 			return domain.IssuedSession{}, err
 		}
-		if !ok {
+		if len(ids) == 0 {
 			return domain.IssuedSession{}, errcore.New(ctx, errs.SessionNotFoundKey)
 		}
 
-		revoked = append(revoked, existingSession.ID)
+		revoked = ids
 	}
 
 	// check session limit, reject if limit is reached
@@ -775,53 +770,10 @@ func (s *Service) makeAuthOutput(ctx context.Context, user model.User, issued do
 	}, nil
 }
 
-// ✅ CHECKED
-// revokeReusedSession revokes a session after a refresh token is reused.
-func (s *Service) revokeReusedSession(ctx context.Context, stored model.UserRefreshToken, now timer.Millis,
-) error {
-	_, err := s.repo.User.Session.Revoke(ctx, stored.UserID, stored.SessionID, now)
-	return err
-}
-
-// ✅ CHECKED
-// otherActiveSessions lists other active sessions for a user.
-func (s *Service) otherActiveSessions(ctx context.Context, userID id.User, currentSession id.Session,
-) ([]id.Session, error) {
-
-	// get the list of user's active sessions
-	sessionList, err := s.repo.User.Session.ListActiveByUser(ctx, userID)
-	if err != nil {
-		return nil, err
+func (s *Service) revokeAndKick(userID id.User, ids []id.Session, now timer.Millis) {
+	s.cache.Revoked.Add(ids, now)
+	for _, sessionID := range ids {
+		s.pub.PublishEventToSession(userID, sessionID, s.events.SessionRevoked(sessionID))
+		s.sessions.DisconnectSession(userID, sessionID)
 	}
-
-	// build the list of other active sessions
-	otherSessionIDs := make([]id.Session, 0, len(sessionList))
-	for _, session := range sessionList {
-
-		// Skip the current session
-		if session.ID != currentSession {
-			otherSessionIDs = append(otherSessionIDs, session.ID)
-		}
-	}
-	return otherSessionIDs, nil
-}
-
-// ✅ CHECKED
-// kickSessions kicks a list of sessions and publishes a session revoked event for each session.
-func (s *Service) kickSessions(userID id.User, sessions []id.Session) {
-
-	for _, sessionID := range sessions {
-		s.kickSession(userID, sessionID)
-	}
-}
-
-// ✅ CHECKED
-// kickSession notifies and closes a session.
-func (s *Service) kickSession(userID id.User, sessionID id.Session) {
-
-	// publish the session revoked event
-	s.pub.PublishEventToSession(userID, sessionID, s.events.SessionRevoked(sessionID))
-
-	// disconnect the session
-	s.sessions.DisconnectSession(userID, sessionID)
 }

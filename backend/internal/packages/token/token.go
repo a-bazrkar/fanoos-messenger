@@ -47,10 +47,7 @@ type Signer struct {
 }
 
 func New(cfg Config) (*Signer, error) {
-	if err := cfg.Validate(); err != nil {
-		return nil, err
-	}
-	keys, err := parseKeys(cfg.Keys)
+	keys, err := cfg.parseAndValidate()
 	if err != nil {
 		return nil, err
 	}
@@ -62,6 +59,11 @@ func New(cfg Config) (*Signer, error) {
 		refreshTTL:        cfg.RefreshTTL,
 		refreshReuseGrace: cfg.RefreshReuseGrace,
 	}, nil
+}
+
+// AccessTTL is the configured access-token lifetime.
+func (s *Signer) AccessTTL() time.Duration {
+	return s.accessTTL
 }
 
 // RefreshTTL is the configured refresh-token lifetime.
@@ -107,9 +109,6 @@ func (s *Signer) Sign(userID, sessionIDRaw int64) (string, time.Time, error) {
 // Parse checks the signature, issuer, and expiry, and returns the access claims.
 func (s *Signer) Parse(raw string) (Access, error) {
 	parsed, err := jwt.ParseWithClaims(raw, &accessClaims{}, func(t *jwt.Token) (any, error) {
-		if t.Method != jwt.SigningMethodHS256 {
-			return nil, fmt.Errorf("token: unexpected signing method")
-		}
 		kid, _ := t.Header["kid"].(string)
 		if kid == "" {
 			return nil, fmt.Errorf("token: missing kid")
@@ -126,10 +125,7 @@ func (s *Signer) Parse(raw string) (Access, error) {
 		}
 		return Access{}, fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
-	claims, ok := parsed.Claims.(*accessClaims)
-	if !ok || !parsed.Valid {
-		return Access{}, ErrInvalid
-	}
+	claims := parsed.Claims.(*accessClaims)
 	var userID subjectID
 	if err := userID.UnmarshalParam(claims.Subject); err != nil {
 		return Access{}, fmt.Errorf("%w: subject: %w", ErrInvalid, err)
@@ -138,18 +134,14 @@ func (s *Signer) Parse(raw string) (Access, error) {
 	if err := sid.UnmarshalParam(claims.Session); err != nil {
 		return Access{}, fmt.Errorf("%w: session: %w", ErrInvalid, err)
 	}
-	expiresAt := time.Time{}
-	if claims.ExpiresAt != nil {
-		expiresAt = claims.ExpiresAt.Time
-	}
 	return Access{
 		UserID:    userID.Int64(),
 		SessionID: sid.Int64(),
-		ExpiresAt: expiresAt,
+		ExpiresAt: claims.ExpiresAt.Time,
 	}, nil
 }
 
-// NewRefresh returns a random refresh token and the SHA-256 hex stored in tokens.token_hash.
+// NewRefresh returns a random refresh token and the SHA-256 hex stored in user_refresh_tokens.token_hash.
 func NewRefresh() (plain string, hash string, err error) {
 	var raw [32]byte
 	if _, err = rand.Read(raw[:]); err != nil {
