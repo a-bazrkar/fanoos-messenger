@@ -4,12 +4,10 @@ import (
 	"context"
 	"net"
 	"strconv"
-	"time"
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/config"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/errs"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/event"
-	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/constant"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore"
@@ -158,26 +156,13 @@ func (cmd *Server) main(ctx context.Context, cfg *config.Config) error {
 		File: repository.NewFile(db),
 	}
 
-	revoked := cache.NewRevoked()
+	revoked := cache.NewRevoked(signer.AccessTTL(), clock.Now)
 	revokedRows, err := repo.User.Session.ListRevokedSince(ctx, clock.Now().Add(-signer.AccessTTL()))
 	if err != nil {
 		cmd.logger.WithLevel(logger.Error).Err(err).Msg("revoked session cache init failed")
 		return err
 	}
 	revoked.Rebuild(revokedRows)
-
-	go func() {
-		ticker := time.NewTicker(constant.SessionDenyPruneInterval)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				revoked.Prune(clock.Now().Add(-(signer.AccessTTL() + constant.SessionDenyPruneSlack)))
-			}
-		}
-	}()
 
 	go worker.NewCleanup(
 		repo.User.Session,

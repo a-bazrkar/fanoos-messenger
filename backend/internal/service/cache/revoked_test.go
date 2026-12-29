@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/constant"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
@@ -15,19 +16,45 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/repository"
 )
 
-func TestRevokedAddHasPrune(t *testing.T) {
-	revoked := NewRevoked()
-	revoked.Add([]id.Session{1, 2}, 100)
+func TestRevokedAddHas(t *testing.T) {
+	now := timer.Millis(1_700_000_000_000)
+	revoked := NewRevoked(time.Minute, func() timer.Millis { return now })
+	revoked.Add([]id.Session{1, 2}, now)
 	if !revoked.Has(1) || !revoked.Has(2) || revoked.Has(3) {
 		t.Fatal("add/has mismatch")
 	}
-	revoked.Prune(100)
-	if !revoked.Has(1) || !revoked.Has(2) {
-		t.Fatal("prune dropped entries at the cutoff")
+}
+
+func TestRevokedExpiresAfterAccessTTLAndSlack(t *testing.T) {
+	clock := timer.New()
+	revoked := NewRevoked(20*time.Millisecond, clock.Now)
+	revoked.Add([]id.Session{1}, clock.Now())
+	if !revoked.Has(1) {
+		t.Fatal("missing after add")
 	}
-	revoked.Prune(101)
-	if revoked.Has(1) || revoked.Has(2) {
-		t.Fatal("prune kept entries before the cutoff")
+	deadline := time.Now().Add(constant.RevokedSlack + 20*time.Millisecond + 2*time.Second)
+	for time.Now().Before(deadline) {
+		if !revoked.Has(1) {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("entry did not expire")
+}
+
+func TestRevokedRebuildSkipsNonPositiveTTL(t *testing.T) {
+	now := timer.Millis(1_700_000_000_000)
+	old := now.Add(-(time.Minute + constant.RevokedSlack + time.Millisecond))
+	revoked := NewRevoked(time.Minute, func() timer.Millis { return now })
+	revoked.Rebuild([]model.UserSession{
+		{ID: 1, RevokedAt: &old},
+		{ID: 2, RevokedAt: &now},
+	})
+	if revoked.Has(1) {
+		t.Fatal("rebuild stored a row whose remaining ttl was <= 0")
+	}
+	if !revoked.Has(2) {
+		t.Fatal("rebuild missed a live row")
 	}
 }
 
@@ -49,7 +76,7 @@ func TestRevokedRebuildFromListRevokedSince(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	now := timer.Millis(1_700_000_000_000)
+	now := timer.New().Now()
 	user, err := repository.NewUser(db).Create(ctx, &model.User{
 		Username: "ali", Email: "ali@example.com", PasswordHash: "hash", DisplayName: "Ali",
 		CreatedAt: now, UpdatedAt: now,
@@ -72,18 +99,18 @@ func TestRevokedRebuildFromListRevokedSince(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := sessions.Revoke(ctx, user.ID, old.ID, now+1); err != nil {
+	if _, err := sessions.Revoke(ctx, user.ID, old.ID, now-1); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := sessions.Revoke(ctx, user.ID, recent.ID, now+10); err != nil {
+	if _, err := sessions.Revoke(ctx, user.ID, recent.ID, now); err != nil {
 		t.Fatal(err)
 	}
 
-	rows, err := sessions.ListRevokedSince(ctx, now+10)
+	rows, err := sessions.ListRevokedSince(ctx, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	revoked := NewRevoked()
+	revoked := NewRevoked(time.Minute, func() timer.Millis { return now })
 	revoked.Rebuild(rows)
 	if revoked.Has(old.ID) {
 		t.Fatal("rebuild included a session revoked before since")

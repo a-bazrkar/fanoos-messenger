@@ -128,7 +128,7 @@ func authFixture(t *testing.T) (*service.Service, string) {
 		Pub:      nopPublisher{},
 		Events:   event.NewFactory(response.NewBuilder()),
 		Sessions: stubSessions{},
-		Cache:    service.Caches{Revoked: cache.NewRevoked()},
+		Cache:    service.Caches{Revoked: cache.NewRevoked(time.Minute, timer.New().Now)},
 		Log:      logger.Nop(),
 	})
 	registered, err := svc.Register(ctx, input.Register{

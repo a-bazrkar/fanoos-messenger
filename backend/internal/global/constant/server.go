@@ -8,8 +8,12 @@ const (
 )
 
 const (
-	SessionDenyPruneInterval = time.Minute
-	SessionDenyPruneSlack    = time.Minute
+	RevokedSlack = time.Minute
+)
+
+const (
+	MembersCacheMaxSize = 10000
+	MembersCacheTTL     = 30 * time.Minute
 )
 
 const (

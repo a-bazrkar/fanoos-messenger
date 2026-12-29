@@ -1072,11 +1072,12 @@ func openAuthEnvGrace(t *testing.T, grace time.Duration) authEnv {
 	}
 	pub := &recordingAuthPub{}
 	sessions := &recordingSessions{stubSessions: stubSessions{counts: map[id.User]int{}}}
-	revoked := cache.NewRevoked()
+	clock := timer.New()
+	revoked := cache.NewRevoked(time.Minute, clock.Now)
 	return authEnv{svc: NewService(Dependencies{
 		Transactor: transactor,
 		Repo:       repo,
-		Clock:      timer.New(),
+		Clock:      clock,
 		Token:      signer,
 		Policy:     Policy{MaxActive: 10, StoreIP: true, StoreCountry: true, StoreCity: true, ReuseDetection: true, LogRetention: 720 * time.Hour},
 		Pub:        pub,
