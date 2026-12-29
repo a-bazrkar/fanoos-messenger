@@ -14,6 +14,7 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/constant"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
+	pkgcache "github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/cache"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/logger"
@@ -387,7 +388,7 @@ func openReactionEnv(t *testing.T) reactionEnv {
 		Pub:        pub,
 		Events:     event.NewFactory(response.NewBuilder()),
 		Cache: Caches{
-			Member: cache.NewMembers(repo.Member),
+			Member: cache.NewMembers(repo.Member, pkgcache.Config{MaxSize: 100, TTL: time.Hour}),
 		},
 		Log: logger.Nop(),
 	})

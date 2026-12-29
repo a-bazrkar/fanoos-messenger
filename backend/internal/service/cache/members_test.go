@@ -10,6 +10,7 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/constant"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
+	pkgcache "github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/cache"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/logger"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
@@ -217,7 +218,7 @@ func (e *env) reopen(t *testing.T) {
 	t.Cleanup(func() { _ = db.Close() })
 	e.db = db
 	if e.cache == nil {
-		e.cache = NewMembers(repository.NewMember(db))
+		e.cache = NewMembers(repository.NewMember(db), pkgcache.Config{MaxSize: 100, TTL: time.Hour})
 	} else {
 		e.cache.repo = repository.NewMember(db)
 	}

@@ -13,6 +13,7 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/constant"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
+	pkgcache "github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/cache"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/logger"
@@ -161,7 +162,7 @@ func openHistoryEnv(t *testing.T) historyEnv {
 		Repo:       repo,
 		Clock:      timer.New(),
 		Cache: Caches{
-			Member: cache.NewMembers(repo.Member),
+			Member: cache.NewMembers(repo.Member, pkgcache.Config{MaxSize: 100, TTL: time.Hour}),
 		},
 	})
 	return historyEnv{db: db, svc: svc}

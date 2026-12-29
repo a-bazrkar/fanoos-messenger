@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"sync/atomic"
-	"time"
 
 	"github.com/maypok86/otter/v2"
 	"golang.org/x/sync/singleflight"
@@ -12,8 +11,7 @@ import (
 
 // Options configures a lookup cache.
 type Options[K comparable, V any] struct {
-	MaxSize     int
-	TTL         time.Duration // expire after write, 0 = no expiry
+	Config
 	Load        func(context.Context, K) (V, error)
 	ShouldStore func(V) bool // nil = always store
 }

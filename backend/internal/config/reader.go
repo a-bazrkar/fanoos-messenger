@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/cache"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/hashid"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/logger"
@@ -70,6 +71,10 @@ func Load() (*Config, error) {
 			ReuseDetection: loadBoolWithDefault("POLICY_REUSE_DETECTION", true),
 			LogRetention:   loadDurationWithDefault("SESSION_LOG_RETENTION", 720*time.Hour),
 		},
+		MembersCache: cache.Config{
+			MaxSize: loadIntWithDefault("CACHE_MEMBERS_MAX_SIZE", 10000),
+			TTL:     loadDurationWithDefault("CACHE_MEMBERS_TTL", 30*time.Minute),
+		},
 		GeoIPPath:       loadStringOptional("GEOIP_DATABASE_PATH"),
 		CleanupInterval: loadDurationWithDefault("CLEANUP_INTERVAL", time.Hour),
 		HashID: hashid.Config{
@@ -92,21 +97,8 @@ func Load() (*Config, error) {
 			HandshakeTimeout: loadDuration("WEBSOCKET_HANDSHAKE_TIMEOUT"),
 		},
 	}
-	if err := cfg.Policy.validate(cfg.Token); err != nil {
+	if err := cfg.validate(); err != nil {
 		return nil, err
 	}
 	return cfg, nil
-}
-
-func (p PolicyConfig) validate(tokenCfg token.Config) error {
-	if p.LogRetention < tokenCfg.AccessTTL {
-		return fmt.Errorf("SESSION_LOG_RETENTION must be >= TOKEN_ACCESS_TTL")
-	}
-	if p.LogRetention < tokenCfg.RefreshReuseGrace {
-		return fmt.Errorf("SESSION_LOG_RETENTION must be >= TOKEN_REFRESH_REUSE_GRACE")
-	}
-	if p.ReuseDetection && p.LogRetention < tokenCfg.RefreshTTL+24*time.Hour {
-		return fmt.Errorf("SESSION_LOG_RETENTION must be >= TOKEN_REFRESH_TTL + 24h when POLICY_REUSE_DETECTION is true")
-	}
-	return nil
 }

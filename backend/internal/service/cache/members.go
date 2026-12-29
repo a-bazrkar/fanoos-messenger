@@ -4,7 +4,6 @@ import (
 	"context"
 	"slices"
 
-	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/constant"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 	pkgcache "github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/cache"
 )
@@ -25,11 +24,10 @@ type Members struct {
 }
 
 // NewMembers returns a member cache backed by repo.
-func NewMembers(repo MemberRepository) *Members {
+func NewMembers(repo MemberRepository, cfg pkgcache.Config) *Members {
 	m := &Members{repo: repo}
 	m.cache = pkgcache.New(pkgcache.Options[id.Conversation, []id.User]{
-		MaxSize: constant.MembersCacheMaxSize,
-		TTL:     constant.MembersCacheTTL,
+		Config: cfg,
 		Load: func(ctx context.Context, conv id.Conversation) ([]id.User, error) {
 			users, err := m.repo.ActiveUserIDs(ctx, conv)
 			if err != nil {

@@ -156,6 +156,7 @@ func (cmd *Server) main(ctx context.Context, cfg *config.Config) error {
 		File: repository.NewFile(db),
 	}
 
+	// create revoked session cache
 	revoked := cache.NewRevoked(signer.AccessTTL(), clock.Now)
 	revokedRows, err := repo.User.Session.ListRevokedSince(ctx, clock.Now().Add(-signer.AccessTTL()))
 	if err != nil {
@@ -175,7 +176,7 @@ func (cmd *Server) main(ctx context.Context, cfg *config.Config) error {
 
 	// create caches
 	caches := service.Caches{
-		Member:  cache.NewMembers(repo.Member),
+		Member:  cache.NewMembers(repo.Member, cfg.MembersCache),
 		Revoked: revoked,
 	}
 
