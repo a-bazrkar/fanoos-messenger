@@ -99,6 +99,9 @@ func Load() (*Config, error) {
 }
 
 func (p PolicyConfig) validate(tokenCfg token.Config) error {
+	if p.LogRetention < tokenCfg.AccessTTL {
+		return fmt.Errorf("SESSION_LOG_RETENTION must be >= TOKEN_ACCESS_TTL")
+	}
 	if p.LogRetention < tokenCfg.RefreshReuseGrace {
 		return fmt.Errorf("SESSION_LOG_RETENTION must be >= TOKEN_REFRESH_REUSE_GRACE")
 	}

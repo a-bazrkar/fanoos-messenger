@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"strings"
-	"sync"
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/domain"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/domain/input"
@@ -14,43 +13,12 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/geoip"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/helper"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/password"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/token"
 )
-
-var (
-	dummyPasswordOnce sync.Once
-	dummyPasswordHash string
-)
-
-func dummyHash() string {
-	dummyPasswordOnce.Do(func() {
-		hash, err := password.Hash("timing-dummy")
-		if err != nil {
-			panic(err)
-		}
-		dummyPasswordHash = hash
-	})
-	return dummyPasswordHash
-}
-
-type sessionClient struct {
-	InstallationKey string
-	Name            string
-	UserAgent       string
-	Platform        string
-	AppVersion      string
-	IP              string
-}
-
-type storedLocation struct {
-	IP        *string
-	Country   *string
-	City      *string
-	UserAgent *string
-}
 
 // TODO: REMEMBER TO UPDATE SESSION LAST SEEN AT LATER ON WEBSOCKET CONN DISCONNECT
 
@@ -156,10 +124,7 @@ func (s *Service) Register(ctx context.Context, in input.Register) (output.Auth,
 			return err
 		}
 
-		issuedSession, err = s.issueSession(ctx, user, sessionClient{
-			InstallationKey: in.InstallationKey, Name: in.Name, UserAgent: in.UserAgent,
-			Platform: in.Platform, AppVersion: in.AppVersion, IP: in.IP,
-		}, now)
+		issuedSession, err = s.issueSession(ctx, user, in.Client, now)
 		return err
 	})
 
@@ -192,10 +157,7 @@ func (s *Service) Login(ctx context.Context, in input.Login) (output.Auth, error
 	)
 
 	err = s.transactor.Run(ctx, func(ctx context.Context) error {
-		issuedSession, err = s.issueSession(ctx, user, sessionClient{
-			InstallationKey: in.InstallationKey, Name: in.Name, UserAgent: in.UserAgent,
-			Platform: in.Platform, AppVersion: in.AppVersion, IP: in.IP,
-		}, now)
+		issuedSession, err = s.issueSession(ctx, user, in.Client, now)
 		if err != nil {
 			return err
 		}
@@ -222,39 +184,34 @@ func (s *Service) Refresh(ctx context.Context, in input.Refresh) (output.Auth, e
 
 	now := s.clock.Now()
 	tokenHash := token.HashRefresh(in.RefreshToken)
-	client := sessionClient{UserAgent: in.UserAgent, IP: in.IP}
+	client := input.Client{UserAgent: in.UserAgent, IP: in.IP}
 
-	var (
-		user    model.User
-		session model.UserSession
-		plain   string
-		reused  bool
-		revoked []id.Session
-	)
-
+	var result domain.RefreshResult
 	err := s.transactor.Run(ctx, func(ctx context.Context) error {
 		found, err := s.repo.User.Session.GetByRefreshHash(ctx, tokenHash)
 		if err != nil {
 			if errcore.IsKey(err, errs.SessionNotFoundKey) {
-				return s.refreshReplayPath(ctx, tokenHash, client, now, &user, &session, &plain, &reused, &revoked)
+				result, err = s.refreshReplayPath(ctx, tokenHash, client, now)
+				return err
 			}
 			return err
 		}
-		return s.rotateLiveSession(ctx, found, tokenHash, client, now, &user, &session, &plain)
+		result, err = s.rotateLiveSession(ctx, found, tokenHash, client, now)
+		return err
 	})
 
 	if err != nil {
 		return output.Auth{}, err
 	}
 
-	if reused {
-		s.revokeAndKick(session.UserID, revoked, now)
+	if result.Reused {
+		s.revokeAndKick(result.Session.UserID, result.Revoked, now)
 		return output.Auth{}, errcore.New(ctx, errs.AuthInvalidTokenKey)
 	}
 
-	return s.makeAuthOutput(ctx, user, domain.IssuedSession{
-		SessionID: session.ID,
-		Plain:     plain,
+	return s.makeAuthOutput(ctx, result.User, domain.IssuedSession{
+		SessionID: result.Session.ID,
+		Plain:     result.Plain,
 	})
 }
 
@@ -281,7 +238,7 @@ func (s *Service) Logout(ctx context.Context, in input.Logout) error {
 			return errcore.New(ctx, errs.AuthInvalidTokenKey)
 		}
 		ids = revoked
-		return s.writeRevokeLogs(ctx, in.UserID, ids, constant.SessionRevokeReasonLogout, storedLocation{}, now)
+		return s.writeRevokeLogs(ctx, in.UserID, ids, constant.SessionRevokeReasonLogout, domain.StoredClient{}, now)
 	})
 	if err != nil {
 		return err
@@ -306,7 +263,7 @@ func (s *Service) LogoutAll(ctx context.Context, in input.LogoutAll) error {
 			return err
 		}
 		ids = revoked
-		return s.writeRevokeLogs(ctx, in.UserID, ids, constant.SessionRevokeReasonLogoutAll, storedLocation{}, now)
+		return s.writeRevokeLogs(ctx, in.UserID, ids, constant.SessionRevokeReasonLogoutAll, domain.StoredClient{}, now)
 	})
 	if err != nil {
 		return err
@@ -365,7 +322,7 @@ func (s *Service) ChangePassword(ctx context.Context, in input.ChangePassword) e
 			return err
 		}
 		revoked = ids
-		return s.writeRevokeLogs(ctx, in.UserID, ids, constant.SessionRevokeReasonPasswordChange, storedLocation{}, now)
+		return s.writeRevokeLogs(ctx, in.UserID, ids, constant.SessionRevokeReasonPasswordChange, domain.StoredClient{}, now)
 	})
 	if err != nil {
 		return err
@@ -419,7 +376,7 @@ func (s *Service) LogoutSession(ctx context.Context, in input.LogoutSession) err
 			return errcore.New(ctx, errs.SessionNotFoundKey)
 		}
 		ids = revoked
-		return s.writeRevokeLogs(ctx, in.UserID, ids, constant.SessionRevokeReasonLogoutSession, storedLocation{}, now)
+		return s.writeRevokeLogs(ctx, in.UserID, ids, constant.SessionRevokeReasonLogoutSession, domain.StoredClient{}, now)
 	})
 	if err != nil {
 		return err
@@ -449,7 +406,7 @@ func (s *Service) LogoutOtherSessions(ctx context.Context, in input.LogoutOtherS
 			return err
 		}
 		ids = revoked
-		return s.writeRevokeLogs(ctx, in.UserID, ids, constant.SessionRevokeReasonLogoutOthers, storedLocation{}, now)
+		return s.writeRevokeLogs(ctx, in.UserID, ids, constant.SessionRevokeReasonLogoutOthers, domain.StoredClient{}, now)
 	})
 	if err != nil {
 		return err
@@ -489,7 +446,7 @@ func (s *Service) LogoutLoginSession(ctx context.Context, in input.LogoutLoginSe
 // 			Authenticate
 // ================================
 
-// Authenticate verifies an access token and its live session.
+// Authenticate parses an access token and rejects a session id in the revoked deny set.
 func (s *Service) Authenticate(ctx context.Context, in input.Authenticate) (output.Identity, error) {
 	access, err := s.token.Parse(in.AccessToken)
 	if err != nil {
@@ -526,7 +483,6 @@ func (s *Service) verifyCredentials(ctx context.Context, login, plain string) (m
 	}
 
 	if errcore.IsKey(err, errs.UserNotFoundKey) {
-		password.Compare(dummyHash(), plain)
 		return model.User{}, errcore.New(ctx, errs.UserInvalidCredentialsKey)
 	}
 	if err != nil {
@@ -560,7 +516,7 @@ func (s *Service) getLiveSession(ctx context.Context, userID id.User, sessionID 
 	return session, nil
 }
 
-func (s *Service) issueSession(ctx context.Context, user model.User, client sessionClient, now timer.Millis,
+func (s *Service) issueSession(ctx context.Context, user model.User, client input.Client, now timer.Millis,
 ) (domain.IssuedSession, error) {
 
 	var revoked []id.Session
@@ -624,27 +580,26 @@ func (s *Service) issueSession(ctx context.Context, user model.User, client sess
 }
 
 func (s *Service) rotateLiveSession(
-	ctx context.Context, session model.UserSession, oldHash string, client sessionClient, now timer.Millis,
-	user *model.User, outSession *model.UserSession, plain *string,
-) error {
+	ctx context.Context, session model.UserSession, oldHash string, client input.Client, now timer.Millis,
+) (domain.RefreshResult, error) {
 	if session.RevokedAt != nil || session.ExpiresAt <= now {
-		return errcore.New(ctx, errs.AuthInvalidTokenKey)
+		return domain.RefreshResult{}, errcore.New(ctx, errs.AuthInvalidTokenKey)
 	}
 	loaded, err := s.repo.User.GetByIDWithDeleted(ctx, session.UserID)
 	if err != nil {
-		return err
+		return domain.RefreshResult{}, err
 	}
 	if loaded.DeletedAt != nil {
-		return errcore.New(ctx, errs.AuthInvalidTokenKey)
+		return domain.RefreshResult{}, errcore.New(ctx, errs.AuthInvalidTokenKey)
 	}
 	expiresAt := s.sessionExpiry(session.CreatedAt, now)
 	if expiresAt <= now {
-		return errcore.New(ctx, errs.AuthInvalidTokenKey)
+		return domain.RefreshResult{}, errcore.New(ctx, errs.AuthInvalidTokenKey)
 	}
 
 	nextPlain, newHash, err := token.NewRefresh()
 	if err != nil {
-		return errcore.Wrap(ctx, errs.InternalUnexpectedErrorKey, err)
+		return domain.RefreshResult{}, errcore.Wrap(ctx, errs.InternalUnexpectedErrorKey, err)
 	}
 	loc := s.storeClientLocation(client)
 	old := oldHash
@@ -652,82 +607,83 @@ func (s *Service) rotateLiveSession(
 		SessionID: session.ID, UserID: session.UserID, Kind: constant.SessionLogKindRotate,
 		TokenHash: &old, IP: loc.IP, Country: loc.Country, City: loc.City, UserAgent: loc.UserAgent, CreatedAt: now,
 	}); err != nil {
-		return err
+		return domain.RefreshResult{}, err
 	}
 	if err := s.repo.User.Session.RotateRefresh(ctx, domain.SessionRotation{
 		SessionID: session.ID, OldHash: oldHash, NewHash: newHash, ExpiresAt: expiresAt,
 		RotatedAt: now, LastSeenAt: now, UserAgent: loc.UserAgent,
 		IP: loc.IP, Country: loc.Country, City: loc.City,
-		SetIP: s.policy.StoreIP, SetCountry: s.policy.StoreCountry, SetCity: s.policy.StoreCity,
+		SetIP:      s.policy.StoreIP,
+		SetCountry: s.policy.StoreCountry && loc.Country != nil,
+		SetCity:    s.policy.StoreCity && loc.City != nil,
 	}); err != nil {
-		return err
+		return domain.RefreshResult{}, err
 	}
-	*user = loaded
-	*outSession = session
-	*plain = nextPlain
-	return nil
+	return domain.RefreshResult{User: loaded, Session: session, Plain: nextPlain}, nil
 }
 
 func (s *Service) refreshReplayPath(
-	ctx context.Context, tokenHash string, client sessionClient, now timer.Millis,
-	user *model.User, session *model.UserSession, plain *string, reused *bool, revoked *[]id.Session,
-) error {
+	ctx context.Context, tokenHash string, client input.Client, now timer.Millis,
+) (domain.RefreshResult, error) {
 	log, err := s.repo.User.SessionLog.GetRotateByHash(ctx, tokenHash)
 	if err != nil {
 		if errcore.IsKey(err, errs.SessionNotFoundKey) {
-			return errcore.New(ctx, errs.AuthInvalidTokenKey)
+			return domain.RefreshResult{}, errcore.New(ctx, errs.AuthInvalidTokenKey)
 		}
-		return err
+		return domain.RefreshResult{}, err
 	}
 	found, err := s.repo.User.Session.GetByID(ctx, log.SessionID)
 	if err != nil {
 		if errcore.IsKey(err, errs.SessionNotFoundKey) {
-			return errcore.New(ctx, errs.AuthInvalidTokenKey)
+			return domain.RefreshResult{}, errcore.New(ctx, errs.AuthInvalidTokenKey)
 		}
-		return err
+		return domain.RefreshResult{}, err
 	}
 	if found.RevokedAt != nil || found.ExpiresAt <= now {
-		return errcore.New(ctx, errs.AuthInvalidTokenKey)
+		return domain.RefreshResult{}, errcore.New(ctx, errs.AuthInvalidTokenKey)
 	}
 
 	switch s.refreshReplay(log.CreatedAt, now) {
 	case replayGrace:
-		return s.rotateLiveSession(ctx, found, found.RefreshHash, client, now, user, session, plain)
+		return s.rotateLiveSession(ctx, found, found.RefreshHash, client, now)
 	case replayReject:
-		return errcore.New(ctx, errs.AuthInvalidTokenKey)
+		return domain.RefreshResult{}, errcore.New(ctx, errs.AuthInvalidTokenKey)
 	default:
 		ids, err := s.repo.User.Session.Revoke(ctx, found.UserID, found.ID, now)
 		if err != nil {
-			return err
+			return domain.RefreshResult{}, err
 		}
 		loc := s.storeClientLocation(client)
 		reason := string(constant.SessionRevokeReasonReuse)
-		if err := s.writeRevokeLogs(ctx, found.UserID, ids, constant.SessionRevokeReasonReuse, loc, now); err != nil {
-			return err
-		}
 		if _, err := s.repo.User.SessionLog.Create(ctx, &model.UserSessionLog{
 			SessionID: found.ID, UserID: found.UserID, Kind: constant.SessionLogKindReuseDetected,
 			Reason: &reason, IP: loc.IP, Country: loc.Country, City: loc.City, UserAgent: loc.UserAgent, CreatedAt: now,
 		}); err != nil {
-			return err
+			return domain.RefreshResult{}, err
 		}
-		*session = found
-		*reused = true
-		*revoked = ids
-		return nil
+		return domain.RefreshResult{Session: found, Reused: true, Revoked: ids}, nil
 	}
 }
 
-func (s *Service) storeClientLocation(client sessionClient) storedLocation {
-	ip, country, city := s.locationToStore(client.IP, s.lookupLocation(client.IP))
-	return storedLocation{
+func (s *Service) storeClientLocation(client input.Client) domain.StoredClient {
+	var loc geoip.Location
+	if s.policy.StoreCountry || s.policy.StoreCity {
+		loc = s.lookupLocation(client.IP)
+	}
+	ip, country, city := s.locationToStore(client.IP, loc)
+	return domain.StoredClient{
 		IP: ip, Country: country, City: city,
 		UserAgent: helper.OptionalString(helper.TruncateRunes(strings.TrimSpace(client.UserAgent), constant.SessionUserAgentMaxRunes)),
 	}
 }
 
+func (s *Service) lookupLocation(ip string) geoip.Location {
+	loc, _ := s.geoip.Lookup(ip)
+	return loc
+}
+
 func (s *Service) writeRevokeLogs(
-	ctx context.Context, userID id.User, ids []id.Session, reason constant.SessionRevokeReason, loc storedLocation, now timer.Millis,
+	ctx context.Context, userID id.User, ids []id.Session, reason constant.SessionRevokeReason, loc domain.StoredClient, now timer.Millis,
 ) error {
 	if len(ids) == 0 {
 		return nil

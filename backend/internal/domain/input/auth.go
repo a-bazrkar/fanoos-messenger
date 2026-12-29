@@ -5,12 +5,8 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 )
 
-// Register creates an account and the first session.
-type Register struct {
-	Username        string
-	Email           string
-	Password        string
-	DisplayName     string
+// Client is the device and network metadata stored with a session.
+type Client struct {
 	InstallationKey string
 	Name            string
 	UserAgent       string
@@ -19,16 +15,20 @@ type Register struct {
 	IP              string
 }
 
+// Register creates an account and the first session.
+type Register struct {
+	Username    string
+	Email       string
+	Password    string
+	DisplayName string
+	Client
+}
+
 // Login starts a session for an existing account.
 type Login struct {
-	Login           string // username or email
-	Password        string
-	InstallationKey string
-	Name            string
-	UserAgent       string
-	Platform        string
-	AppVersion      string
-	IP              string
+	Login    string // username or email
+	Password string
+	Client
 }
 
 // Refresh rotates a refresh token.

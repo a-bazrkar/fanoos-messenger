@@ -2,6 +2,7 @@ package domain
 
 import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
 )
 
@@ -27,4 +28,21 @@ type SessionRotation struct {
 	SetIP      bool
 	SetCountry bool
 	SetCity    bool
+}
+
+// StoredClient is the location and user-agent snapshot written on session rows and logs.
+type StoredClient struct {
+	IP        *string
+	Country   *string
+	City      *string
+	UserAgent *string
+}
+
+// RefreshResult is the outcome of rotating a live session or handling a refresh replay.
+type RefreshResult struct {
+	User    model.User
+	Session model.UserSession
+	Plain   string
+	Reused  bool
+	Revoked []id.Session
 }

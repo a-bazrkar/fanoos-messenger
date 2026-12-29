@@ -80,6 +80,9 @@ func TestRefreshReplayDetectionOnAndOff(t *testing.T) {
 	if logs := listLogs(t, env, registered.SessionID, constant.SessionLogKindReuseDetected); len(logs) != 1 {
 		t.Fatalf("reuse logs = %+v", logs)
 	}
+	if logs := listLogs(t, env, registered.SessionID, constant.SessionLogKindRevoke); len(logs) != 0 {
+		t.Fatalf("reuse revoke logs = %+v", logs)
+	}
 
 	off := openAuthEnvGrace(t, 0)
 	off.svc.policy.ReuseDetection = false
@@ -219,6 +222,33 @@ func TestLocationStoreFlags(t *testing.T) {
 		assertStored(t, rotateLogs[0].IP, tc.ip, "8.8.8.8")
 		assertStored(t, rotateLogs[0].Country, tc.country, "IR")
 		assertStored(t, rotateLogs[0].City, tc.city, "Tehran")
+	}
+}
+
+func TestRefreshKeepsStoredLocationWhenLookupUnknown(t *testing.T) {
+	ctx := context.Background()
+	env := openAuthEnv(t)
+	env.svc.geoip = stubLocator{loc: geoip.Location{Country: "IR", City: "Tehran"}}
+	registered, err := env.svc.Register(ctx, input.Register{
+		Username: "ali", Email: "ali@example.com", Password: "password1",
+		DisplayName: "Ali", InstallationKey: "phone-1", IP: "8.8.8.8",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	env.svc.geoip = stubLocator{loc: geoip.Location{}}
+	if _, err := env.svc.Refresh(ctx, input.Refresh{RefreshToken: registered.RefreshToken, IP: "8.8.8.8"}); err != nil {
+		t.Fatal(err)
+	}
+	session, err := repository.NewUserSession(env.db).GetByID(ctx, registered.SessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if session.Country == nil || *session.Country != "IR" {
+		t.Fatalf("country = %v", session.Country)
+	}
+	if session.City == nil || *session.City != "Tehran" {
+		t.Fatalf("city = %v", session.City)
 	}
 }
 

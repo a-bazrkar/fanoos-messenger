@@ -85,8 +85,3 @@ func (s *Service) refreshReplay(rotatedAt, now timer.Millis) replayAction {
 	}
 	return replayReject
 }
-
-func (s *Service) lookupLocation(ip string) geoip.Location {
-	loc, _ := s.geoip.Lookup(ip)
-	return loc
-}

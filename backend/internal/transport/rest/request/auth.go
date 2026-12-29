@@ -31,16 +31,18 @@ func (r *Register) PrepareForValidation() {
 
 func (r Register) ToInput(userAgent, ip string) input.Register {
 	return input.Register{
-		Username:        r.Username,
-		Email:           r.Email,
-		Password:        r.Password,
-		DisplayName:     r.DisplayName,
-		InstallationKey: r.InstallationKey,
-		Name:            r.Name,
-		UserAgent:       userAgent,
-		Platform:        r.Platform,
-		AppVersion:      r.AppVersion,
-		IP:              ip,
+		Username:    r.Username,
+		Email:       r.Email,
+		Password:    r.Password,
+		DisplayName: r.DisplayName,
+		Client: input.Client{
+			InstallationKey: r.InstallationKey,
+			Name:            r.Name,
+			UserAgent:       userAgent,
+			Platform:        r.Platform,
+			AppVersion:      r.AppVersion,
+			IP:              ip,
+		},
 	}
 }
 
@@ -67,14 +69,16 @@ func (r *Login) PrepareForValidation() {
 
 func (r Login) ToInput(userAgent, ip string) input.Login {
 	return input.Login{
-		Login:           r.Login,
-		Password:        r.Password,
-		InstallationKey: r.InstallationKey,
-		Name:            r.Name,
-		UserAgent:       userAgent,
-		Platform:        r.Platform,
-		AppVersion:      r.AppVersion,
-		IP:              ip,
+		Login:    r.Login,
+		Password: r.Password,
+		Client: input.Client{
+			InstallationKey: r.InstallationKey,
+			Name:            r.Name,
+			UserAgent:       userAgent,
+			Platform:        r.Platform,
+			AppVersion:      r.AppVersion,
+			IP:              ip,
+		},
 	}
 }
 

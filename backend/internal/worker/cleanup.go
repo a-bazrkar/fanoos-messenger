@@ -40,6 +40,7 @@ func NewCleanup(sessions Sessions, logs Logs, clock *timer.Timer, retention, int
 
 // Run ticks until ctx is cancelled.
 func (c *Cleanup) Run(ctx context.Context) {
+	c.runOnce(ctx)
 	ticker := time.NewTicker(c.interval)
 	defer ticker.Stop()
 	for {
