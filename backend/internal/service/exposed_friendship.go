@@ -113,7 +113,7 @@ func (s *Service) SendFriendRequest(ctx context.Context, in input.SendFriendRequ
 	// Incoming pending request: treat this send as accept
 	case pair.Status == constant.FriendshipStatusPending && pair.AddresseeID == in.UserID:
 
-		if err := s.rejectWhenBlocked(ctx, in.UserID, in.OtherID); err != nil {
+		if err := s.shared.access.rejectWhenBlocked(ctx, in.UserID, in.OtherID); err != nil {
 			return model.UserFriendship{}, err
 		}
 
@@ -170,7 +170,7 @@ func (s *Service) AcceptFriendRequest(ctx context.Context, in input.AcceptFriend
 		return model.UserFriendship{}, errcore.New(ctx, errs.FriendAccessDeniedKey)
 	}
 
-	if err := s.rejectWhenBlocked(ctx, in.UserID, in.OtherID); err != nil {
+	if err := s.shared.access.rejectWhenBlocked(ctx, in.UserID, in.OtherID); err != nil {
 		return model.UserFriendship{}, err
 	}
 
@@ -236,7 +236,7 @@ func (s *Service) ListMutualFriends(ctx context.Context, in input.ListMutualFrie
 		return nil, errcore.New(ctx, errs.UserNotFoundKey)
 	}
 
-	if err := s.rejectWhenBlocked(ctx, in.UserID, in.OtherID); err != nil {
+	if err := s.shared.access.rejectWhenBlocked(ctx, in.UserID, in.OtherID); err != nil {
 		return nil, err
 	}
 

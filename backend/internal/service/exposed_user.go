@@ -10,7 +10,6 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore"
-	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/logger"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
 )
 
@@ -32,7 +31,7 @@ func (s *Service) Account(ctx context.Context, in input.Me) (output.Account, err
 		return output.Account{}, err
 	}
 
-	status, lastSeen, err := s.selfPresence(ctx, in.UserID)
+	status, lastSeen, err := s.shared.presence.selfPresence(ctx, in.UserID)
 	if err != nil {
 		return output.Account{}, err
 	}
@@ -103,10 +102,10 @@ func (s *Service) UpdateSettings(ctx context.Context, in input.UpdateSettings) (
 
 	s.pub.PublishEvent([]id.User{in.UserID}, s.events.UserSettingsUpdated(updated))
 	if in.PresenceMode != nil && *in.PresenceMode != current.PresenceMode {
-		previous := s.effectiveStatus(in.UserID, current.PresenceMode)
-		next := s.effectiveStatus(in.UserID, updated.PresenceMode)
+		previous := s.shared.presence.effectiveStatus(in.UserID, current.PresenceMode)
+		next := s.shared.presence.effectiveStatus(in.UserID, updated.PresenceMode)
 		if previous != next {
-			s.publishPresence(ctx, in.UserID, next)
+			s.internal.user.publishPresence(ctx, in.UserID, next)
 		}
 	}
 	return updated, nil
@@ -119,7 +118,7 @@ func (s *Service) UpdateSettings(ctx context.Context, in input.UpdateSettings) (
 // VisiblePresence returns status and last_seen_at as viewer may see them.
 // Hidden fields are nil.
 func (s *Service) VisiblePresence(ctx context.Context, viewer, target id.User) (*constant.PresenceMode, *timer.Millis, error) {
-	blocked, err := s.blockedEitherWay(ctx, viewer, target)
+	blocked, err := s.shared.access.blockedEitherWay(ctx, viewer, target)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -142,7 +141,7 @@ func (s *Service) VisiblePresence(ctx context.Context, viewer, target id.User) (
 		return nil, nil, err
 	}
 	if seeStatus {
-		value := s.effectiveStatus(target, settings.PresenceMode)
+		value := s.shared.presence.effectiveStatus(target, settings.PresenceMode)
 		status = &value
 	}
 
@@ -164,18 +163,18 @@ func (s *Service) VisiblePresence(ctx context.Context, viewer, target id.User) (
 // HandleConnect publishes presence when the first socket for a user opens
 // and the effective status actually changes.
 func (s *Service) HandleConnect(ctx context.Context, userID id.User) error {
-	if s.connCount(userID) != 1 {
+	if s.internal.user.connCount(userID) != 1 {
 		return nil
 	}
 	settings, err := s.repo.User.Settings.Get(ctx, userID)
 	if err != nil {
 		return err
 	}
-	status := s.effectiveStatus(userID, settings.PresenceMode)
+	status := s.shared.presence.effectiveStatus(userID, settings.PresenceMode)
 	if status == constant.PresenceModeOffline {
 		return nil
 	}
-	s.publishPresence(ctx, userID, status)
+	s.internal.user.publishPresence(ctx, userID, status)
 	return nil
 }
 
@@ -185,7 +184,7 @@ func (s *Service) HandleConnect(ctx context.Context, userID id.User) error {
 
 // HandleDisconnect writes last_seen_at and publishes when the last socket closes.
 func (s *Service) HandleDisconnect(ctx context.Context, userID id.User) error {
-	if s.connCount(userID) != 0 {
+	if s.internal.user.connCount(userID) != 0 {
 		return nil
 	}
 	settings, err := s.repo.User.Settings.Get(ctx, userID)
@@ -197,12 +196,12 @@ func (s *Service) HandleDisconnect(ctx context.Context, userID id.User) error {
 		if _, err := s.repo.User.Presence.UpdateLastSeen(ctx, userID, now); err != nil {
 			return err
 		}
-		s.publishLastSeen(ctx, userID, now)
+		s.internal.user.publishLastSeen(ctx, userID, now)
 	}
 	if settings.PresenceMode == constant.PresenceModeOffline {
 		return nil
 	}
-	s.publishPresence(ctx, userID, constant.PresenceModeOffline)
+	s.internal.user.publishPresence(ctx, userID, constant.PresenceModeOffline)
 	return nil
 }
 
@@ -213,7 +212,7 @@ func (s *Service) HandleDisconnect(ctx context.Context, userID id.User) error {
 // CheckCanSendFriendRequest enforces blocks and who_can_friend_request for a new request.
 // Existing friends and already-pending requests are left to the caller.
 func (s *Service) CheckCanSendFriendRequest(ctx context.Context, sender, target id.User) error {
-	if err := s.rejectWhenBlocked(ctx, sender, target); err != nil {
+	if err := s.shared.access.rejectWhenBlocked(ctx, sender, target); err != nil {
 		return err
 	}
 	pair, err := s.repo.User.Friendship.GetPair(ctx, sender, target)
@@ -240,7 +239,7 @@ func (s *Service) CheckCanSendFriendRequest(ctx context.Context, sender, target 
 
 // CheckCanCreateDirect enforces blocks and who_can_message when creating a direct chat.
 func (s *Service) CheckCanCreateDirect(ctx context.Context, sender, target id.User) error {
-	if err := s.rejectWhenBlocked(ctx, sender, target); err != nil {
+	if err := s.shared.access.rejectWhenBlocked(ctx, sender, target); err != nil {
 		return err
 	}
 	settings, err := s.repo.User.Settings.Get(ctx, target)
@@ -266,7 +265,7 @@ func (s *Service) CheckCanCreateDirect(ctx context.Context, sender, target id.Us
 
 // CheckCanAddToGroup enforces blocks and who_can_add_to_groups for an admin add.
 func (s *Service) CheckCanAddToGroup(ctx context.Context, actor, target id.User) error {
-	if err := s.rejectWhenBlocked(ctx, actor, target); err != nil {
+	if err := s.shared.access.rejectWhenBlocked(ctx, actor, target); err != nil {
 		return err
 	}
 	settings, err := s.repo.User.Settings.Get(ctx, target)
@@ -292,29 +291,6 @@ func (s *Service) CheckCanAddToGroup(ctx context.Context, actor, target id.User)
 // 		  Helper Functions
 // ================================
 
-func (s *Service) selfPresence(ctx context.Context, userID id.User) (string, *timer.Millis, error) {
-	settings, err := s.repo.User.Settings.Get(ctx, userID)
-	if err != nil {
-		return "", nil, err
-	}
-	presence, err := s.repo.User.Presence.Get(ctx, userID)
-	if err != nil {
-		return "", nil, err
-	}
-	return string(s.effectiveStatus(userID, settings.PresenceMode)), presence.LastSeenAt, nil
-}
-
-func (s *Service) effectiveStatus(userID id.User, chosen constant.PresenceMode) constant.PresenceMode {
-	if !s.sessions.IsOnline(userID) {
-		return constant.PresenceModeOffline
-	}
-	return chosen
-}
-
-func (s *Service) connCount(userID id.User) int {
-	return s.sessions.ConnCount(userID)
-}
-
 func (s *Service) canSee(ctx context.Context, viewer, target id.User, visibility constant.Visibility) (bool, error) {
 	if viewer == target {
 		return true, nil
@@ -338,55 +314,4 @@ func (s *Service) acceptedFriends(ctx context.Context, userID, otherID id.User) 
 		return false, err
 	}
 	return pair.Status == constant.FriendshipStatusAccepted, nil
-}
-
-func (s *Service) blockedEitherWay(ctx context.Context, userID, otherID id.User) (bool, error) {
-	if userID == otherID {
-		return false, nil
-	}
-	rows, err := s.repo.User.Block.ListBetween(ctx, userID, otherID)
-	if err != nil {
-		return false, err
-	}
-	return len(rows) > 0, nil
-}
-
-func (s *Service) rejectWhenBlocked(ctx context.Context, userID, otherID id.User) error {
-	blocked, err := s.blockedEitherWay(ctx, userID, otherID)
-	if err != nil {
-		return err
-	}
-	if blocked {
-		return errcore.New(ctx, errs.BlockAccessDeniedKey)
-	}
-	return nil
-}
-
-func (s *Service) publishPresence(ctx context.Context, userID id.User, status constant.PresenceMode) {
-	settings, err := s.repo.User.Settings.Get(ctx, userID)
-	if err != nil {
-		s.log.WithLevel(logger.Error).Err(err).Int64("user_id", int64(userID)).Msg("load presence settings failed")
-		return
-	}
-	audience, err := s.repo.User.PresenceAudienceIDs(ctx, userID, settings.PresenceVisibility)
-	if err != nil {
-		s.log.WithLevel(logger.Error).Err(err).Int64("user_id", int64(userID)).Msg("load presence audience failed")
-		return
-	}
-
-	s.pub.PublishEvent(audience, s.events.UserPresenceChanged(userID, status))
-}
-
-func (s *Service) publishLastSeen(ctx context.Context, userID id.User, lastSeenAt timer.Millis) {
-	settings, err := s.repo.User.Settings.Get(ctx, userID)
-	if err != nil {
-		s.log.WithLevel(logger.Error).Err(err).Int64("user_id", int64(userID)).Msg("load last seen settings failed")
-		return
-	}
-	audience, err := s.repo.User.PresenceAudienceIDs(ctx, userID, settings.LastSeenVisibility)
-	if err != nil {
-		s.log.WithLevel(logger.Error).Err(err).Int64("user_id", int64(userID)).Msg("load last seen audience failed")
-		return
-	}
-	s.pub.PublishEvent(audience, s.events.UserLastSeenUpdated(userID, lastSeenAt))
 }

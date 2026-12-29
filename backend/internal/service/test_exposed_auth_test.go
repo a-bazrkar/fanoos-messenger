@@ -937,8 +937,8 @@ func TestVerifyCredentialsUnknownUserMatchesWrongPassword(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, unknown := env.svc.verifyCredentials(ctx, "nobody", "password1")
-	_, wrong := env.svc.verifyCredentials(ctx, "ali", "wrong-password")
+	_, unknown := env.svc.internal.auth.verifyCredentials(ctx, "nobody", "password1")
+	_, wrong := env.svc.internal.auth.verifyCredentials(ctx, "ali", "wrong-password")
 	if !errors.Is(unknown, errcore.New(ctx, errs.UserInvalidCredentialsKey)) {
 		t.Fatalf("unknown user = %v", unknown)
 	}
