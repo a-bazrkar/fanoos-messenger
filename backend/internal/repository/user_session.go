@@ -9,6 +9,7 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/errs"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/constant"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore"
@@ -45,24 +46,12 @@ func (r *UserSession) GetByID(ctx context.Context, sessionID id.Session) (model.
 	return session, nil
 }
 
-// GetByRefreshHash loads a session by its current refresh hash.
-func (r *UserSession) GetByRefreshHash(ctx context.Context, hash string) (model.UserSession, error) {
-	var session model.UserSession
-	err := r.db.GORM(ctx).Where("refresh_hash = ?", hash).First(&session).Error
-	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return model.UserSession{}, errcore.New(ctx, errs.SessionNotFoundKey)
-		}
-		return model.UserSession{}, dbutil.ClassifyError(ctx, err)
-	}
-	return session, nil
-}
-
-// GetActiveByInstallationKey loads the active session for a user installation.
-func (r *UserSession) GetActiveByInstallationKey(ctx context.Context, userID id.User, installationKey string, now timer.Millis) (model.UserSession, error) {
+// GetActiveBySessionKey loads the active session for a user session key.
+func (r *UserSession) GetActiveBySessionKey(ctx context.Context, userID id.User, sessionKey string, now timer.Millis) (model.UserSession, error) {
 	var session model.UserSession
 	err := r.db.GORM(ctx).
-		Where("user_id = ? AND installation_key = ? AND revoked_at IS NULL AND expires_at > ?", userID, installationKey, now).
+		Joins("INNER JOIN user_session_tokens ON user_session_tokens.session_id = user_sessions.id").
+		Where("user_sessions.user_id = ? AND user_sessions.session_key = ? AND user_sessions.revoked_at IS NULL AND user_session_tokens.expires_at > ?", userID, sessionKey, now).
 		First(&session).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -73,11 +62,11 @@ func (r *UserSession) GetActiveByInstallationKey(ctx context.Context, userID id.
 	return session, nil
 }
 
-// GetUnrevokedByInstallationKey loads the unrevoked session for a user installation, including an expired row.
-func (r *UserSession) GetUnrevokedByInstallationKey(ctx context.Context, userID id.User, installationKey string) (model.UserSession, error) {
+// GetUnrevokedBySessionKey loads the unrevoked session for a user session key, including an expired row.
+func (r *UserSession) GetUnrevokedBySessionKey(ctx context.Context, userID id.User, sessionKey string) (model.UserSession, error) {
 	var session model.UserSession
 	err := r.db.GORM(ctx).
-		Where("user_id = ? AND installation_key = ? AND revoked_at IS NULL", userID, installationKey).
+		Where("user_id = ? AND session_key = ? AND revoked_at IS NULL", userID, sessionKey).
 		First(&session).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -92,8 +81,9 @@ func (r *UserSession) GetUnrevokedByInstallationKey(ctx context.Context, userID 
 func (r *UserSession) ListActiveByUser(ctx context.Context, userID id.User, now timer.Millis) ([]model.UserSession, error) {
 	var sessions []model.UserSession
 	err := r.db.GORM(ctx).
-		Where("user_id = ? AND revoked_at IS NULL AND expires_at > ?", userID, now).
-		Order("last_seen_at DESC").
+		Joins("INNER JOIN user_session_tokens ON user_session_tokens.session_id = user_sessions.id").
+		Where("user_sessions.user_id = ? AND user_sessions.revoked_at IS NULL AND user_session_tokens.expires_at > ?", userID, now).
+		Order("user_sessions.last_seen_at DESC").
 		Find(&sessions).Error
 	if err != nil {
 		return nil, dbutil.ClassifyError(ctx, err)
@@ -105,7 +95,8 @@ func (r *UserSession) ListActiveByUser(ctx context.Context, userID id.User, now 
 func (r *UserSession) CountActiveByUser(ctx context.Context, userID id.User, now timer.Millis) (int64, error) {
 	var count int64
 	err := r.db.GORM(ctx).Model(&model.UserSession{}).
-		Where("user_id = ? AND revoked_at IS NULL AND expires_at > ?", userID, now).
+		Joins("INNER JOIN user_session_tokens ON user_session_tokens.session_id = user_sessions.id").
+		Where("user_sessions.user_id = ? AND user_sessions.revoked_at IS NULL AND user_session_tokens.expires_at > ?", userID, now).
 		Count(&count).Error
 	if err != nil {
 		return 0, dbutil.ClassifyError(ctx, err)
@@ -125,28 +116,25 @@ func (r *UserSession) ListRevokedSince(ctx context.Context, since timer.Millis) 
 	return sessions, nil
 }
 
-// RotateRefresh replaces the current refresh hash when the old hash still matches.
-func (r *UserSession) RotateRefresh(ctx context.Context, rotation domain.SessionRotation) error {
+// Touch updates last-seen and optional location fields on a live session.
+func (r *UserSession) Touch(ctx context.Context, touch domain.SessionActivity) error {
 	values := map[string]any{
-		"refresh_hash": rotation.NewHash,
-		"expires_at":   rotation.ExpiresAt,
-		"rotated_at":   rotation.RotatedAt,
-		"last_seen_at": rotation.LastSeenAt,
+		"last_seen_at": touch.LastSeenAt,
 	}
-	if rotation.UserAgent != nil {
-		values["user_agent"] = rotation.UserAgent
+	if touch.UserAgent != nil {
+		values["user_agent"] = touch.UserAgent
 	}
-	if rotation.SetIP {
-		values["ip"] = rotation.IP
+	if touch.SetIP {
+		values["ip"] = touch.IP
 	}
-	if rotation.SetCountry {
-		values["country"] = rotation.Country
+	if touch.SetCountry {
+		values["country"] = touch.Country
 	}
-	if rotation.SetCity {
-		values["city"] = rotation.City
+	if touch.SetCity {
+		values["city"] = touch.City
 	}
 	res := r.db.GORM(ctx).Model(&model.UserSession{}).
-		Where("id = ? AND refresh_hash = ? AND revoked_at IS NULL", rotation.SessionID, rotation.OldHash).
+		Where("id = ? AND revoked_at IS NULL", touch.SessionID).
 		Updates(values)
 	if res.Error != nil {
 		return dbutil.ClassifyError(ctx, res.Error)
@@ -157,16 +145,61 @@ func (r *UserSession) RotateRefresh(ctx context.Context, rotation domain.Session
 	return nil
 }
 
+// ListExpiredUnlogged lists unrevoked sessions whose refresh token has expired and that have no expire log yet.
+func (r *UserSession) ListExpiredUnlogged(ctx context.Context, now timer.Millis, limit int) ([]domain.ExpiredSession, error) {
+	var rows []struct {
+		ID        id.Session   `gorm:"column:id"`
+		UserID    id.User      `gorm:"column:user_id"`
+		IP        *string      `gorm:"column:ip"`
+		Country   *string      `gorm:"column:country"`
+		City      *string      `gorm:"column:city"`
+		UserAgent *string      `gorm:"column:user_agent"`
+		ExpiresAt timer.Millis `gorm:"column:expires_at"`
+	}
+	err := r.db.GORM(ctx).Table("user_sessions AS s").
+		Select("s.id, s.user_id, s.ip, s.country, s.city, s.user_agent, t.expires_at").
+		Joins("INNER JOIN user_session_tokens t ON t.session_id = s.id").
+		Where("s.revoked_at IS NULL AND t.expires_at <= ? AND NOT EXISTS (SELECT 1 FROM user_session_logs l WHERE l.session_id = s.id AND l.event = ?)", now, constant.SessionLogEventExpire).
+		Limit(limit).
+		Find(&rows).Error
+	if err != nil {
+		return nil, dbutil.ClassifyError(ctx, err)
+	}
+	out := make([]domain.ExpiredSession, len(rows))
+	for i, row := range rows {
+		out[i] = domain.ExpiredSession{
+			Session: model.UserSession{
+				ID: row.ID, UserID: row.UserID, IP: row.IP, Country: row.Country, City: row.City, UserAgent: row.UserAgent,
+			},
+			ExpiresAt: row.ExpiresAt,
+		}
+	}
+	return out, nil
+}
+
 // DeleteExpired deletes a batch of revoked or expired sessions older than cutoff.
 func (r *UserSession) DeleteExpired(ctx context.Context, cutoff, now timer.Millis, limit int) (int64, error) {
 	res := r.db.GORM(ctx).Exec(`
+		DELETE FROM user_session_tokens
+		WHERE session_id IN (
+			SELECT s.id FROM user_sessions s
+			INNER JOIN user_session_tokens t ON t.session_id = s.id
+			WHERE coalesce(s.revoked_at, t.expires_at) < ?
+			  AND (s.revoked_at IS NOT NULL OR t.expires_at <= ?)
+			LIMIT ?
+		)`, cutoff, now, limit)
+	if res.Error != nil {
+		return 0, dbutil.ClassifyError(ctx, res.Error)
+	}
+	res = r.db.GORM(ctx).Exec(`
 		DELETE FROM user_sessions
 		WHERE id IN (
 			SELECT id FROM user_sessions
-			WHERE coalesce(revoked_at, expires_at) < ?
-			  AND (revoked_at IS NOT NULL OR expires_at <= ?)
+			WHERE NOT EXISTS (
+				SELECT 1 FROM user_session_tokens t WHERE t.session_id = user_sessions.id
+			)
 			LIMIT ?
-		)`, cutoff, now, limit)
+		)`, limit)
 	if res.Error != nil {
 		return 0, dbutil.ClassifyError(ctx, res.Error)
 	}

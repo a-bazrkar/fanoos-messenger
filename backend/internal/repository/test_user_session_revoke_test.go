@@ -121,16 +121,27 @@ func TestSessionUpdateKeepsEmptyNameAndUserAgent(t *testing.T) {
 	sessions := NewUserSession(db)
 
 	created, err := sessions.Create(ctx, &model.UserSession{
-		UserID: user.ID, InstallationKey: "phone-1", RefreshHash: "hash-1",
+		UserID: user.ID, SessionKey: "phone-1",
 		Name: helper.OptionalString("Pixel"), UserAgent: helper.OptionalString("test-agent"),
-		CreatedAt: now, LastSeenAt: now, ExpiresAt: now + 3_600_000,
+		CreatedAt: now, LastSeenAt: now,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := sessions.RotateRefresh(ctx, domain.SessionRotation{
+	tokens := NewUserSessionToken(db)
+	if _, err := tokens.Create(ctx, &model.UserSessionToken{
+		SessionID: created.ID, RefreshTokenHash: "hash-1", CreatedAt: now, ExpiresAt: now + 3_600_000,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := tokens.Rotate(ctx, domain.SessionTokenRotation{
 		SessionID: created.ID, OldHash: "hash-1", NewHash: "hash-2",
-		ExpiresAt: now + 3_600_000, RotatedAt: now + 5, LastSeenAt: now + 5,
+		ExpiresAt: now + 3_600_000, RotatedAt: now + 5,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := sessions.Touch(ctx, domain.SessionActivity{
+		SessionID: created.ID, LastSeenAt: now + 5,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -144,18 +155,31 @@ func TestSessionUpdateKeepsEmptyNameAndUserAgent(t *testing.T) {
 	if got.UserAgent == nil || *got.UserAgent != "test-agent" {
 		t.Fatalf("user agent = %v", got.UserAgent)
 	}
-	if got.LastSeenAt != now+5 || got.RefreshHash != "hash-2" {
+	if got.LastSeenAt != now+5 {
 		t.Fatalf("rotated = %+v", got)
+	}
+	token, err := tokens.Get(ctx, created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if token.RefreshTokenHash != "hash-2" {
+		t.Fatalf("token = %+v", token)
 	}
 }
 
-func createScopeSession(t *testing.T, ctx context.Context, sessions *UserSession, userID id.User, installationKey string, now timer.Millis) model.UserSession {
+func createScopeSession(t *testing.T, ctx context.Context, sessions *UserSession, userID id.User, sessionKey string, now timer.Millis) model.UserSession {
 	t.Helper()
 	row, err := sessions.Create(ctx, &model.UserSession{
-		UserID: userID, InstallationKey: installationKey, RefreshHash: installationKey + "-hash",
-		CreatedAt: now, LastSeenAt: now, ExpiresAt: now + 3_600_000,
+		UserID: userID, SessionKey: sessionKey,
+		CreatedAt: now, LastSeenAt: now,
 	})
 	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewUserSessionToken(sessions.db).Create(ctx, &model.UserSessionToken{
+		SessionID: row.ID, RefreshTokenHash: sessionKey + "-hash",
+		CreatedAt: now, ExpiresAt: now + 3_600_000,
+	}); err != nil {
 		t.Fatal(err)
 	}
 	return row

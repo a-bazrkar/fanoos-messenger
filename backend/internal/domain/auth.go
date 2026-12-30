@@ -13,13 +13,18 @@ type IssuedSession struct {
 	Revoked   []id.Session
 }
 
-// SessionRotation is the conditional refresh-hash write for one session.
-type SessionRotation struct {
+// SessionTokenRotation is the conditional refresh-hash write for one session token.
+type SessionTokenRotation struct {
+	SessionID id.Session
+	OldHash   string
+	NewHash   string
+	ExpiresAt timer.Millis
+	RotatedAt timer.Millis
+}
+
+// SessionActivity updates last-seen and optional location fields on a session.
+type SessionActivity struct {
 	SessionID  id.Session
-	OldHash    string
-	NewHash    string
-	ExpiresAt  timer.Millis
-	RotatedAt  timer.Millis
 	LastSeenAt timer.Millis
 	UserAgent  *string
 	IP         *string
@@ -36,6 +41,12 @@ type StoredClient struct {
 	Country   *string
 	City      *string
 	UserAgent *string
+}
+
+// ExpiredSession is an unrevoked session whose refresh token has expired.
+type ExpiredSession struct {
+	Session   model.UserSession
+	ExpiresAt timer.Millis
 }
 
 // RefreshResult is the outcome of rotating a live session or handling a refresh replay.

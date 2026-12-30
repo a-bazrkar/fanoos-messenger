@@ -9,21 +9,21 @@ import (
 
 // Register is the body for POST /auth/register.
 type Register struct {
-	Username        string `json:"username" validate:"required,username"`
-	Email           string `json:"email" validate:"required,email,max=255"`
-	Password        string `json:"password" validate:"required,password"`
-	DisplayName     string `json:"display_name" validate:"required,min=1,max=64"`
-	InstallationKey string `json:"installation_key" validate:"required,min=1,max=128"`
-	Name            string `json:"name" validate:"omitempty,max=64"`
-	Platform        string `json:"platform" validate:"omitempty,max=64"`
-	AppVersion      string `json:"app_version" validate:"omitempty,max=32"`
+	Username    string `json:"username" validate:"required,username"`
+	Email       string `json:"email" validate:"required,email,max=255"`
+	Password    string `json:"password" validate:"required,password"`
+	DisplayName string `json:"display_name" validate:"required,min=1,max=64"`
+	SessionKey  string `json:"session_key" validate:"required,min=1,max=128"`
+	Name        string `json:"name" validate:"omitempty,max=64"`
+	Platform    string `json:"platform" validate:"omitempty,max=64"`
+	AppVersion  string `json:"app_version" validate:"omitempty,max=32"`
 }
 
 func (r *Register) PrepareForValidation() {
 	r.Username = strings.TrimSpace(r.Username)
 	r.Email = strings.ToLower(strings.TrimSpace(r.Email))
 	r.DisplayName = strings.TrimSpace(r.DisplayName)
-	r.InstallationKey = strings.TrimSpace(r.InstallationKey)
+	r.SessionKey = strings.TrimSpace(r.SessionKey)
 	r.Name = strings.TrimSpace(r.Name)
 	r.Platform = strings.TrimSpace(r.Platform)
 	r.AppVersion = strings.TrimSpace(r.AppVersion)
@@ -36,24 +36,24 @@ func (r Register) ToInput(userAgent, ip string) input.Register {
 		Password:    r.Password,
 		DisplayName: r.DisplayName,
 		Client: input.Client{
-			InstallationKey: r.InstallationKey,
-			Name:            r.Name,
-			UserAgent:       userAgent,
-			Platform:        r.Platform,
-			AppVersion:      r.AppVersion,
-			IP:              ip,
+			SessionKey: r.SessionKey,
+			Name:       r.Name,
+			UserAgent:  userAgent,
+			Platform:   r.Platform,
+			AppVersion: r.AppVersion,
+			IP:         ip,
 		},
 	}
 }
 
 // Login is the body for POST /auth/login.
 type Login struct {
-	Login           string `json:"login" validate:"required,max=255"`
-	Password        string `json:"password" validate:"required,password"`
-	InstallationKey string `json:"installation_key" validate:"required,min=1,max=128"`
-	Name            string `json:"name" validate:"omitempty,max=64"`
-	Platform        string `json:"platform" validate:"omitempty,max=64"`
-	AppVersion      string `json:"app_version" validate:"omitempty,max=32"`
+	Login      string `json:"login" validate:"required,max=255"`
+	Password   string `json:"password" validate:"required,password"`
+	SessionKey string `json:"session_key" validate:"required,min=1,max=128"`
+	Name       string `json:"name" validate:"omitempty,max=64"`
+	Platform   string `json:"platform" validate:"omitempty,max=64"`
+	AppVersion string `json:"app_version" validate:"omitempty,max=32"`
 }
 
 func (r *Login) PrepareForValidation() {
@@ -61,7 +61,7 @@ func (r *Login) PrepareForValidation() {
 	if strings.Contains(r.Login, "@") {
 		r.Login = strings.ToLower(r.Login)
 	}
-	r.InstallationKey = strings.TrimSpace(r.InstallationKey)
+	r.SessionKey = strings.TrimSpace(r.SessionKey)
 	r.Name = strings.TrimSpace(r.Name)
 	r.Platform = strings.TrimSpace(r.Platform)
 	r.AppVersion = strings.TrimSpace(r.AppVersion)
@@ -72,12 +72,12 @@ func (r Login) ToInput(userAgent, ip string) input.Login {
 		Login:    r.Login,
 		Password: r.Password,
 		Client: input.Client{
-			InstallationKey: r.InstallationKey,
-			Name:            r.Name,
-			UserAgent:       userAgent,
-			Platform:        r.Platform,
-			AppVersion:      r.AppVersion,
-			IP:              ip,
+			SessionKey: r.SessionKey,
+			Name:       r.Name,
+			UserAgent:  userAgent,
+			Platform:   r.Platform,
+			AppVersion: r.AppVersion,
+			IP:         ip,
 		},
 	}
 }

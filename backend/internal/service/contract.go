@@ -71,17 +71,24 @@ type UserPresenceRepository interface {
 type UserSessionRepository interface {
 	Create(ctx context.Context, row *model.UserSession) (model.UserSession, error)
 	GetByID(ctx context.Context, sessionID id.Session) (model.UserSession, error)
-	GetByRefreshHash(ctx context.Context, hash string) (model.UserSession, error)
-	GetActiveByInstallationKey(ctx context.Context, userID id.User, installationKey string, now timer.Millis) (model.UserSession, error)
-	GetUnrevokedByInstallationKey(ctx context.Context, userID id.User, installationKey string) (model.UserSession, error)
+	GetActiveBySessionKey(ctx context.Context, userID id.User, sessionKey string, now timer.Millis) (model.UserSession, error)
+	GetUnrevokedBySessionKey(ctx context.Context, userID id.User, sessionKey string) (model.UserSession, error)
 	ListActiveByUser(ctx context.Context, userID id.User, now timer.Millis) ([]model.UserSession, error)
 	CountActiveByUser(ctx context.Context, userID id.User, now timer.Millis) (int64, error)
 	ListRevokedSince(ctx context.Context, since timer.Millis) ([]model.UserSession, error)
-	RotateRefresh(ctx context.Context, rotation domain.SessionRotation) error
+	Touch(ctx context.Context, touch domain.SessionActivity) error
 	Revoke(ctx context.Context, userID id.User, sessionID id.Session, at timer.Millis) ([]id.Session, error)
 	RevokeOthersByUser(ctx context.Context, userID id.User, keepID id.Session, at timer.Millis) ([]id.Session, error)
 	RevokeAllByUser(ctx context.Context, userID id.User, at timer.Millis) ([]id.Session, error)
+	ListExpiredUnlogged(ctx context.Context, now timer.Millis, limit int) ([]domain.ExpiredSession, error)
 	DeleteExpired(ctx context.Context, cutoff, now timer.Millis, limit int) (int64, error)
+}
+
+type UserSessionTokenRepository interface {
+	Create(ctx context.Context, row *model.UserSessionToken) (model.UserSessionToken, error)
+	Get(ctx context.Context, sessionID id.Session) (model.UserSessionToken, error)
+	GetByRefreshTokenHash(ctx context.Context, hash string) (model.UserSessionToken, error)
+	Rotate(ctx context.Context, rotation domain.SessionTokenRotation) error
 }
 
 type UserSessionLogRepository interface {

@@ -86,17 +86,27 @@ func TestRevokedRebuildFromListRevokedSince(t *testing.T) {
 	}
 	sessions := repository.NewUserSession(db)
 	old, err := sessions.Create(ctx, &model.UserSession{
-		UserID: user.ID, InstallationKey: "phone-1", RefreshHash: "old-hash",
-		CreatedAt: now, LastSeenAt: now, ExpiresAt: now + 10,
+		UserID: user.ID, SessionKey: "phone-1",
+		CreatedAt: now, LastSeenAt: now,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := repository.NewUserSessionToken(db).Create(ctx, &model.UserSessionToken{
+		SessionID: old.ID, RefreshTokenHash: "old-hash", CreatedAt: now, ExpiresAt: now + 10,
+	}); err != nil {
+		t.Fatal(err)
+	}
 	recent, err := sessions.Create(ctx, &model.UserSession{
-		UserID: user.ID, InstallationKey: "laptop-1", RefreshHash: "recent-hash",
-		CreatedAt: now, LastSeenAt: now, ExpiresAt: now + 10,
+		UserID: user.ID, SessionKey: "laptop-1",
+		CreatedAt: now, LastSeenAt: now,
 	})
 	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repository.NewUserSessionToken(db).Create(ctx, &model.UserSessionToken{
+		SessionID: recent.ID, RefreshTokenHash: "recent-hash", CreatedAt: now, ExpiresAt: now + 10,
+	}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := sessions.Revoke(ctx, user.ID, old.ID, now-1); err != nil {

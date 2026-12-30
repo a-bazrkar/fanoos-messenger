@@ -99,25 +99,32 @@ const (
 	MessageKindSystem MessageKind = "system"
 )
 
-type SessionLogKind string
+type SessionLogEvent string
 
 const (
-	SessionLogKindLogin         SessionLogKind = "login"
-	SessionLogKindRotate        SessionLogKind = "rotate"
-	SessionLogKindRevoke        SessionLogKind = "revoke"
-	SessionLogKindReuseDetected SessionLogKind = "reuse_detected"
+	SessionLogEventLogin  SessionLogEvent = "login"
+	SessionLogEventRotate SessionLogEvent = "rotate"
+	SessionLogEventRevoke SessionLogEvent = "revoke"
+	SessionLogEventExpire SessionLogEvent = "expire"
 )
 
-type SessionRevokeReason string
+func DefaultSessionLogEvents() map[SessionLogEvent]struct{} {
+	return map[SessionLogEvent]struct{}{
+		SessionLogEventLogin:  {},
+		SessionLogEventRotate: {},
+		SessionLogEventRevoke: {},
+		SessionLogEventExpire: {},
+	}
+}
+
+type SessionLogReasonKey string
 
 const (
-	SessionRevokeReasonLogout         SessionRevokeReason = "logout"
-	SessionRevokeReasonLogoutAll      SessionRevokeReason = "logout_all"
-	SessionRevokeReasonLogoutSession  SessionRevokeReason = "logout_session"
-	SessionRevokeReasonLogoutOthers   SessionRevokeReason = "logout_others"
-	SessionRevokeReasonPasswordChange SessionRevokeReason = "password_change"
-	SessionRevokeReasonReplaced       SessionRevokeReason = "replaced"
-	SessionRevokeReasonReuse          SessionRevokeReason = "reuse"
+	SessionLogReasonKeyLogout            SessionLogReasonKey = "logout"
+	SessionLogReasonKeyReplaced          SessionLogReasonKey = "replaced"
+	SessionLogReasonKeyPasswordChanged   SessionLogReasonKey = "password_changed"
+	SessionLogReasonKeyRefreshTokenReuse SessionLogReasonKey = "refresh_token_reuse"
+	SessionLogReasonKeyAdminAction       SessionLogReasonKey = "admin_action"
 )
 
 const SessionUserAgentMaxRunes = 512

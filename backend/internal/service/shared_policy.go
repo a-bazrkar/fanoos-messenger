@@ -26,6 +26,14 @@ const (
 	replayRevoke
 )
 
+func (h sharedPolicy) shouldLog(event constant.SessionLogEvent) bool {
+	if !h.svc.policy.SessionLogging {
+		return false
+	}
+	_, ok := h.svc.policy.SessionLogEvents[event]
+	return ok
+}
+
 func (h sharedPolicy) sessionExpiry(createdAt, now timer.Millis) timer.Millis {
 	expires := now.Add(h.svc.token.RefreshTTL())
 	if h.svc.policy.MaxLifetime <= 0 {

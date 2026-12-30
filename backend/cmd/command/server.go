@@ -8,6 +8,7 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/config"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/errs"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/event"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/constant"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore"
@@ -118,12 +119,15 @@ func (cmd *Server) main(ctx context.Context, cfg *config.Config) error {
 	repo := service.Repository{
 		User: service.UserRepos{
 			UserRepository: repository.NewUser(db),
-			Session:        repository.NewUserSession(db),
-			SessionLog:     repository.NewUserSessionLog(db),
-			Friendship:     repository.NewUserFriendship(db),
-			Block:          repository.NewUserBlock(db),
-			Settings:       repository.NewUserSettings(db),
-			Presence:       repository.NewUserPresence(db),
+			Session: service.SessionRepos{
+				UserSessionRepository: repository.NewUserSession(db),
+				Token:                 repository.NewUserSessionToken(db),
+				Log:                   repository.NewUserSessionLog(db),
+			},
+			Friendship: repository.NewUserFriendship(db),
+			Block:      repository.NewUserBlock(db),
+			Settings:   repository.NewUserSettings(db),
+			Presence:   repository.NewUserPresence(db),
 		},
 		Conversation: service.ConversationRepos{
 			ConversationRepository: repository.NewConversation(db),
@@ -165,12 +169,14 @@ func (cmd *Server) main(ctx context.Context, cfg *config.Config) error {
 	}
 	revoked.Rebuild(revokedRows)
 
+	_, logExpire := cfg.Policy.SessionLogEvents[constant.SessionLogEventExpire]
 	go worker.NewCleanup(
 		repo.User.Session,
-		repo.User.SessionLog,
+		repo.User.Session.Log,
 		clock,
 		cfg.Policy.LogRetention,
 		cfg.CleanupInterval,
+		cfg.Policy.SessionLogging && logExpire,
 		cmd.logger,
 	).Run(ctx)
 
@@ -200,7 +206,8 @@ func (cmd *Server) main(ctx context.Context, cfg *config.Config) error {
 		Policy: service.Policy{
 			MaxActive: cfg.Policy.MaxActive, MaxLifetime: cfg.Policy.MaxLifetime,
 			StoreIP: cfg.Policy.StoreIP, StoreCountry: cfg.Policy.StoreCountry, StoreCity: cfg.Policy.StoreCity,
-			ReuseDetection: cfg.Policy.ReuseDetection, LogRetention: cfg.Policy.LogRetention,
+			ReuseDetection: cfg.Policy.ReuseDetection, SessionLogging: cfg.Policy.SessionLogging,
+			SessionLogEvents: cfg.Policy.SessionLogEvents, LogRetention: cfg.Policy.LogRetention,
 		},
 		GeoIP:    locator,
 		Pub:      pub,

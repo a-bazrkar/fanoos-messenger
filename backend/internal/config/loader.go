@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/constant"
 	"github.com/spf13/viper"
 )
 
@@ -36,6 +37,18 @@ func loadSliceString(envName string) []string {
 	validate(envName)
 
 	return strings.Fields(strings.ReplaceAll(viper.GetString(envName), ",", " "))
+}
+
+func loadSessionLogEvents(envName string, fallback map[constant.SessionLogEvent]struct{}) map[constant.SessionLogEvent]struct{} {
+	if !viper.IsSet(envName) {
+		return fallback
+	}
+	raw := strings.Fields(strings.ReplaceAll(viper.GetString(envName), ",", " "))
+	events := make(map[constant.SessionLogEvent]struct{}, len(raw))
+	for _, event := range raw {
+		events[constant.SessionLogEvent(event)] = struct{}{}
+	}
+	return events
 }
 
 func loadDuration(envName string) time.Duration {

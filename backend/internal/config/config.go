@@ -3,6 +3,7 @@ package config
 import (
 	"time"
 
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/constant"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/cache"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/hashid"
@@ -32,11 +33,13 @@ type Config struct {
 
 // PolicyConfig is session lifetime, location storage, and reuse policy.
 type PolicyConfig struct {
-	MaxActive      int
-	MaxLifetime    time.Duration
-	StoreIP        bool
-	StoreCountry   bool
-	StoreCity      bool
-	ReuseDetection bool
-	LogRetention   time.Duration
+	MaxActive        int
+	MaxLifetime      time.Duration
+	StoreIP          bool
+	StoreCountry     bool
+	StoreCity        bool
+	ReuseDetection   bool
+	SessionLogging   bool
+	SessionLogEvents map[constant.SessionLogEvent]struct{}
+	LogRetention     time.Duration
 }

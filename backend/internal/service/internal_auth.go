@@ -20,24 +20,29 @@ import (
 
 type internalAuth struct{ svc *Service }
 
+// verifyCredentials verifies the credentials and returns the user.
 func (h internalAuth) verifyCredentials(ctx context.Context, login, plain string) (model.User, error) {
 	var (
 		user model.User
 		err  error
 	)
 
+	// Get the user by email or username
 	if strings.Contains(login, "@") {
 		user, err = h.svc.repo.User.GetByEmail(ctx, login)
 	} else {
 		user, err = h.svc.repo.User.GetByUsername(ctx, login)
 	}
 
+	// Check if the user is not found
 	if errcore.IsKey(err, errs.UserNotFoundKey) {
 		return model.User{}, errcore.New(ctx, errs.UserInvalidCredentialsKey)
 	}
 	if err != nil {
 		return model.User{}, err
 	}
+
+	// Check if the password is incorrect
 	if !password.Compare(user.PasswordHash, plain) {
 		return model.User{}, errcore.New(ctx, errs.UserInvalidCredentialsKey)
 	}
@@ -47,27 +52,27 @@ func (h internalAuth) verifyCredentials(ctx context.Context, login, plain string
 // makeAuthOutput makes an auth output for a user and a session.
 func (h internalAuth) makeAuthOutput(ctx context.Context, user model.User, issued domain.IssuedSession) (output.Auth, error) {
 
-	// generate a new access token
-	access, accessExpires, err := h.svc.token.Sign(user.ID.Int64(), issued.SessionID.Int64())
+	// generate a new accessToken token
+	accessToken, expiresAt, err := h.svc.token.Sign(user.ID.Int64(), issued.SessionID.Int64())
 	if err != nil {
 		return output.Auth{}, errcore.Wrap(ctx, errs.InternalUnexpectedErrorKey, err)
 	}
 
 	// get the user's self presence
-	status, lastSeen, err := h.svc.shared.presence.selfPresence(ctx, user.ID)
+	userStatus, lastSeenAt, err := h.svc.shared.presence.selfPresence(ctx, user.ID)
 	if err != nil {
 		return output.Auth{}, err
 	}
 
 	// return the auth output
 	return output.Auth{
-		AccessToken:  access,
+		AccessToken:  accessToken,
 		RefreshToken: issued.Plain,
-		ExpiresAt:    accessExpires,
+		ExpiresAt:    expiresAt,
 		User:         user,
 		SessionID:    issued.SessionID,
-		Status:       status,
-		LastSeenAt:   lastSeen,
+		Status:       userStatus,
+		LastSeenAt:   lastSeenAt,
 	}, nil
 }
 
@@ -75,9 +80,11 @@ func (h internalAuth) makeAuthOutput(ctx context.Context, user model.User, issue
 func (h internalAuth) getLiveSession(ctx context.Context, userID id.User, sessionID id.Session, now timer.Millis,
 ) (model.UserSession, error) {
 
+	// load the session
 	session, err := h.svc.repo.User.Session.GetByID(ctx, sessionID)
 	if err != nil {
 
+		// check if the session is not found
 		if errcore.IsKey(err, errs.SessionNotFoundKey) {
 			return model.UserSession{}, errcore.New(ctx, errs.AuthInvalidTokenKey)
 		}
@@ -85,7 +92,18 @@ func (h internalAuth) getLiveSession(ctx context.Context, userID id.User, sessio
 		return model.UserSession{}, err
 	}
 
-	if session.UserID != userID || session.RevokedAt != nil || session.ExpiresAt <= now {
+	// check the session's validity
+	if session.UserID != userID || session.RevokedAt != nil {
+		return model.UserSession{}, errcore.New(ctx, errs.AuthInvalidTokenKey)
+	}
+	token, err := h.svc.repo.User.Session.Token.Get(ctx, session.ID)
+	if err != nil {
+		if errcore.IsKey(err, errs.SessionNotFoundKey) {
+			return model.UserSession{}, errcore.New(ctx, errs.AuthInvalidTokenKey)
+		}
+		return model.UserSession{}, err
+	}
+	if token.ExpiresAt <= now {
 		return model.UserSession{}, errcore.New(ctx, errs.AuthInvalidTokenKey)
 	}
 
@@ -96,9 +114,12 @@ func (h internalAuth) issueSession(ctx context.Context, user model.User, client 
 ) (domain.IssuedSession, error) {
 
 	var revoked []id.Session
-	loc := h.svc.shared.policy.storeClientLocation(client)
 
-	existingSession, err := h.svc.repo.User.Session.GetUnrevokedByInstallationKey(ctx, user.ID, client.InstallationKey)
+	// store the client location
+	location := h.svc.shared.policy.storeClientLocation(client)
+
+	// get the existing session
+	existingSession, err := h.svc.repo.User.Session.GetUnrevokedBySessionKey(ctx, user.ID, client.SessionKey)
 	if err != nil && !errcore.IsKey(err, errs.SessionNotFoundKey) {
 		return domain.IssuedSession{}, err
 	}
@@ -111,7 +132,7 @@ func (h internalAuth) issueSession(ctx context.Context, user model.User, client 
 		if len(ids) == 0 {
 			return domain.IssuedSession{}, errcore.New(ctx, errs.SessionNotFoundKey)
 		}
-		if err := h.writeRevokeLogs(ctx, user.ID, ids, constant.SessionRevokeReasonReplaced, loc, now); err != nil {
+		if err := h.writeRevokeLogs(ctx, user.ID, ids, constant.SessionLogReasonKeyReplaced, location, now); err != nil {
 			return domain.IssuedSession{}, err
 		}
 		revoked = ids
@@ -127,27 +148,34 @@ func (h internalAuth) issueSession(ctx context.Context, user model.User, client 
 	}
 
 	session, err := h.svc.repo.User.Session.Create(ctx, &model.UserSession{
-		UserID:          user.ID,
-		InstallationKey: client.InstallationKey,
-		RefreshHash:     hash,
-		Name:            helper.OptionalString(client.Name),
-		UserAgent:       loc.UserAgent,
-		Platform:        helper.OptionalString(client.Platform),
-		AppVersion:      helper.OptionalString(client.AppVersion),
-		IP:              loc.IP,
-		Country:         loc.Country,
-		City:            loc.City,
-		CreatedAt:       now,
-		LastSeenAt:      now,
-		ExpiresAt:       h.svc.shared.policy.sessionExpiry(now, now),
+		UserID:     user.ID,
+		SessionKey: client.SessionKey,
+		Name:       helper.OptionalString(client.Name),
+		UserAgent:  location.UserAgent,
+		Platform:   helper.OptionalString(client.Platform),
+		AppVersion: helper.OptionalString(client.AppVersion),
+		IP:         location.IP,
+		Country:    location.Country,
+		City:       location.City,
+		CreatedAt:  now,
+		LastSeenAt: now,
 	})
 	if err != nil {
 		return domain.IssuedSession{}, err
 	}
 
-	if _, err := h.svc.repo.User.SessionLog.Create(ctx, &model.UserSessionLog{
-		SessionID: session.ID, UserID: user.ID, Kind: constant.SessionLogKindLogin,
-		IP: loc.IP, Country: loc.Country, City: loc.City, UserAgent: loc.UserAgent, CreatedAt: now,
+	if _, err := h.svc.repo.User.Session.Token.Create(ctx, &model.UserSessionToken{
+		SessionID:        session.ID,
+		RefreshTokenHash: hash,
+		CreatedAt:        now,
+		ExpiresAt:        h.svc.shared.policy.sessionExpiry(now, now),
+	}); err != nil {
+		return domain.IssuedSession{}, err
+	}
+
+	if err := h.writeSessionLog(ctx, &model.UserSessionLog{
+		SessionID: session.ID, UserID: user.ID, Event: constant.SessionLogEventLogin,
+		IP: location.IP, Country: location.Country, City: location.City, UserAgent: location.UserAgent, CreatedAt: now,
 	}); err != nil {
 		return domain.IssuedSession{}, err
 	}
@@ -156,9 +184,9 @@ func (h internalAuth) issueSession(ctx context.Context, user model.User, client 
 }
 
 func (h internalAuth) rotateLiveSession(
-	ctx context.Context, session model.UserSession, oldHash string, client input.Client, now timer.Millis,
+	ctx context.Context, session model.UserSession, liveToken model.UserSessionToken, client input.Client, now timer.Millis,
 ) (domain.RefreshResult, error) {
-	if session.RevokedAt != nil || session.ExpiresAt <= now {
+	if session.RevokedAt != nil || liveToken.ExpiresAt <= now {
 		return domain.RefreshResult{}, errcore.New(ctx, errs.AuthInvalidTokenKey)
 	}
 	loaded, err := h.svc.repo.User.GetByIDWithDeleted(ctx, session.UserID)
@@ -178,17 +206,21 @@ func (h internalAuth) rotateLiveSession(
 		return domain.RefreshResult{}, errcore.Wrap(ctx, errs.InternalUnexpectedErrorKey, err)
 	}
 	loc := h.svc.shared.policy.storeClientLocation(client)
-	old := oldHash
-	if _, err := h.svc.repo.User.SessionLog.Create(ctx, &model.UserSessionLog{
-		SessionID: session.ID, UserID: session.UserID, Kind: constant.SessionLogKindRotate,
+	old := liveToken.RefreshTokenHash
+	if err := h.writeSessionLog(ctx, &model.UserSessionLog{
+		SessionID: session.ID, UserID: session.UserID, Event: constant.SessionLogEventRotate,
 		TokenHash: &old, IP: loc.IP, Country: loc.Country, City: loc.City, UserAgent: loc.UserAgent, CreatedAt: now,
 	}); err != nil {
 		return domain.RefreshResult{}, err
 	}
+	if err := h.svc.repo.User.Session.Token.Rotate(ctx, domain.SessionTokenRotation{
+		SessionID: session.ID, OldHash: liveToken.RefreshTokenHash, NewHash: newHash, ExpiresAt: expiresAt, RotatedAt: now,
+	}); err != nil {
+		return domain.RefreshResult{}, err
+	}
 	setIP, setCountry, setCity := h.svc.shared.policy.rotationFlags(loc)
-	if err := h.svc.repo.User.Session.RotateRefresh(ctx, domain.SessionRotation{
-		SessionID: session.ID, OldHash: oldHash, NewHash: newHash, ExpiresAt: expiresAt,
-		RotatedAt: now, LastSeenAt: now, UserAgent: loc.UserAgent,
+	if err := h.svc.repo.User.Session.Touch(ctx, domain.SessionActivity{
+		SessionID: session.ID, LastSeenAt: now, UserAgent: loc.UserAgent,
 		IP: loc.IP, Country: loc.Country, City: loc.City,
 		SetIP: setIP, SetCountry: setCountry, SetCity: setCity,
 	}); err != nil {
@@ -200,7 +232,7 @@ func (h internalAuth) rotateLiveSession(
 func (h internalAuth) refreshReplayPath(
 	ctx context.Context, tokenHash string, client input.Client, now timer.Millis,
 ) (domain.RefreshResult, error) {
-	log, err := h.svc.repo.User.SessionLog.GetRotateByHash(ctx, tokenHash)
+	log, err := h.svc.repo.User.Session.Log.GetRotateByHash(ctx, tokenHash)
 	if err != nil {
 		if errcore.IsKey(err, errs.SessionNotFoundKey) {
 			return domain.RefreshResult{}, errcore.New(ctx, errs.AuthInvalidTokenKey)
@@ -214,13 +246,20 @@ func (h internalAuth) refreshReplayPath(
 		}
 		return domain.RefreshResult{}, err
 	}
-	if found.RevokedAt != nil || found.ExpiresAt <= now {
+	liveToken, err := h.svc.repo.User.Session.Token.Get(ctx, found.ID)
+	if err != nil {
+		if errcore.IsKey(err, errs.SessionNotFoundKey) {
+			return domain.RefreshResult{}, errcore.New(ctx, errs.AuthInvalidTokenKey)
+		}
+		return domain.RefreshResult{}, err
+	}
+	if found.RevokedAt != nil || liveToken.ExpiresAt <= now {
 		return domain.RefreshResult{}, errcore.New(ctx, errs.AuthInvalidTokenKey)
 	}
 
 	switch h.svc.shared.policy.refreshReplay(log.CreatedAt, now) {
 	case replayGrace:
-		return h.rotateLiveSession(ctx, found, found.RefreshHash, client, now)
+		return h.rotateLiveSession(ctx, found, liveToken, client, now)
 	case replayReject:
 		return domain.RefreshResult{}, errcore.New(ctx, errs.AuthInvalidTokenKey)
 	default:
@@ -229,32 +268,36 @@ func (h internalAuth) refreshReplayPath(
 			return domain.RefreshResult{}, err
 		}
 		loc := h.svc.shared.policy.storeClientLocation(client)
-		reason := string(constant.SessionRevokeReasonReuse)
-		if _, err := h.svc.repo.User.SessionLog.Create(ctx, &model.UserSessionLog{
-			SessionID: found.ID, UserID: found.UserID, Kind: constant.SessionLogKindReuseDetected,
-			Reason: &reason, IP: loc.IP, Country: loc.Country, City: loc.City, UserAgent: loc.UserAgent, CreatedAt: now,
-		}); err != nil {
+		if err := h.writeRevokeLogs(ctx, found.UserID, ids, constant.SessionLogReasonKeyRefreshTokenReuse, loc, now); err != nil {
 			return domain.RefreshResult{}, err
 		}
 		return domain.RefreshResult{Session: found, Reused: true, Revoked: ids}, nil
 	}
 }
 
-func (h internalAuth) writeRevokeLogs(
-	ctx context.Context, userID id.User, ids []id.Session, reason constant.SessionRevokeReason, loc domain.StoredClient, now timer.Millis,
-) error {
-	if len(ids) == 0 {
+func (h internalAuth) writeSessionLog(ctx context.Context, row *model.UserSessionLog) error {
+	if !h.svc.shared.policy.shouldLog(row.Event) {
 		return nil
 	}
-	reasonText := string(reason)
+	_, err := h.svc.repo.User.Session.Log.Create(ctx, row)
+	return err
+}
+
+func (h internalAuth) writeRevokeLogs(
+	ctx context.Context, userID id.User, ids []id.Session, reason constant.SessionLogReasonKey, loc domain.StoredClient, now timer.Millis,
+) error {
+	if len(ids) == 0 || !h.svc.shared.policy.shouldLog(constant.SessionLogEventRevoke) {
+		return nil
+	}
+	reasonKey := reason
 	rows := make([]model.UserSessionLog, 0, len(ids))
 	for _, sessionID := range ids {
 		rows = append(rows, model.UserSessionLog{
-			SessionID: sessionID, UserID: userID, Kind: constant.SessionLogKindRevoke, Reason: &reasonText,
+			SessionID: sessionID, UserID: userID, Event: constant.SessionLogEventRevoke, ReasonKey: &reasonKey,
 			IP: loc.IP, Country: loc.Country, City: loc.City, UserAgent: loc.UserAgent, CreatedAt: now,
 		})
 	}
-	_, err := h.svc.repo.User.SessionLog.CreateMany(ctx, rows)
+	_, err := h.svc.repo.User.Session.Log.CreateMany(ctx, rows)
 	return err
 }
 

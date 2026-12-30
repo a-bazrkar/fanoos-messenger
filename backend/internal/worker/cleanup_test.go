@@ -36,15 +36,15 @@ func TestCleanupDeletesOnlyOldRows(t *testing.T) {
 	sessions := repository.NewUserSession(db)
 	logs := repository.NewUserSessionLog(db)
 
-	oldRevoked := insertSession(t, ctx, sessions, user.ID, "old-revoked", now, now.Add(time.Hour), &old)
-	recentRevoked := insertSession(t, ctx, sessions, user.ID, "recent-revoked", now, now.Add(time.Hour), &recent)
-	oldExpired := insertSession(t, ctx, sessions, user.ID, "old-expired", old, old, nil)
-	live := insertSession(t, ctx, sessions, user.ID, "live", now, now.Add(time.Hour), nil)
+	oldRevoked := insertSession(t, ctx, db, sessions, user.ID, "old-revoked", now, now.Add(time.Hour), &old)
+	recentRevoked := insertSession(t, ctx, db, sessions, user.ID, "recent-revoked", now, now.Add(time.Hour), &recent)
+	oldExpired := insertSession(t, ctx, db, sessions, user.ID, "old-expired", old, old, nil)
+	live := insertSession(t, ctx, db, sessions, user.ID, "live", now, now.Add(time.Hour), nil)
 
 	oldLog := insertLog(t, ctx, logs, oldRevoked.ID, user.ID, old)
 	recentLog := insertLog(t, ctx, logs, recentRevoked.ID, user.ID, recent)
 
-	cleanup := NewCleanup(sessions, logs, clock, retention, time.Hour, logger.Nop())
+	cleanup := NewCleanup(sessions, logs, clock, retention, time.Hour, false, logger.Nop())
 	if err := cleanup.RunOnce(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -62,6 +62,54 @@ func TestCleanupDeletesOnlyOldRows(t *testing.T) {
 		t.Fatalf("logs = %+v, want only %d", remaining, recentLog.ID)
 	}
 	_ = oldLog
+}
+
+func TestCleanupWritesExpireLogs(t *testing.T) {
+	ctx := context.Background()
+	db := openCleanupDB(t)
+	clock := timer.New()
+	now := clock.Now()
+	retention := 720 * time.Hour
+
+	user, err := repository.NewUser(db).Create(ctx, &model.User{
+		Username: "ali", Email: "ali@example.com", PasswordHash: "hash", DisplayName: "Ali",
+		CreatedAt: now, UpdatedAt: now,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	sessions := repository.NewUserSession(db)
+	logs := repository.NewUserSessionLog(db)
+	expiredAt := now.Add(-time.Hour)
+	expired := insertSession(t, ctx, db, sessions, user.ID, "just-expired", now.Add(-2*time.Hour), expiredAt, nil)
+	live := insertSession(t, ctx, db, sessions, user.ID, "live", now, now.Add(time.Hour), nil)
+
+	cleanup := NewCleanup(sessions, logs, clock, retention, time.Hour, true, logger.Nop())
+	if err := cleanup.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	assertSessionKept(t, ctx, sessions, expired.ID)
+	assertSessionKept(t, ctx, sessions, live.ID)
+
+	var expireLogs []model.UserSessionLog
+	if err := db.GORM(ctx).Where("event = ?", constant.SessionLogEventExpire).Find(&expireLogs).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(expireLogs) != 1 || expireLogs[0].SessionID != expired.ID || expireLogs[0].CreatedAt != expiredAt {
+		t.Fatalf("expire logs = %+v", expireLogs)
+	}
+
+	if err := cleanup.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.GORM(ctx).Where("event = ?", constant.SessionLogEventExpire).Find(&expireLogs).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(expireLogs) != 1 {
+		t.Fatalf("duplicate expire logs = %+v", expireLogs)
+	}
 }
 
 func openCleanupDB(t *testing.T) *database.DB {
@@ -85,13 +133,19 @@ func openCleanupDB(t *testing.T) *database.DB {
 	return db
 }
 
-func insertSession(t *testing.T, ctx context.Context, sessions *repository.UserSession, userID id.User, key string, created, expires timer.Millis, revoked *timer.Millis) model.UserSession {
+func insertSession(t *testing.T, ctx context.Context, db *database.DB, sessions *repository.UserSession, userID id.User, key string, created, expires timer.Millis, revoked *timer.Millis) model.UserSession {
 	t.Helper()
 	row, err := sessions.Create(ctx, &model.UserSession{
-		UserID: userID, InstallationKey: key, RefreshHash: key + "-hash",
-		CreatedAt: created, LastSeenAt: created, ExpiresAt: expires, RevokedAt: revoked,
+		UserID: userID, SessionKey: key,
+		CreatedAt: created, LastSeenAt: created, RevokedAt: revoked,
 	})
 	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repository.NewUserSessionToken(db).Create(ctx, &model.UserSessionToken{
+		SessionID: row.ID, RefreshTokenHash: key + "-hash",
+		CreatedAt: created, ExpiresAt: expires,
+	}); err != nil {
 		t.Fatal(err)
 	}
 	return row
@@ -100,7 +154,7 @@ func insertSession(t *testing.T, ctx context.Context, sessions *repository.UserS
 func insertLog(t *testing.T, ctx context.Context, logs *repository.UserSessionLog, sessionID id.Session, userID id.User, at timer.Millis) model.UserSessionLog {
 	t.Helper()
 	row, err := logs.Create(ctx, &model.UserSessionLog{
-		SessionID: sessionID, UserID: userID, Kind: constant.SessionLogKindLogin, CreatedAt: at,
+		SessionID: sessionID, UserID: userID, Event: constant.SessionLogEventLogin, CreatedAt: at,
 	})
 	if err != nil {
 		t.Fatal(err)

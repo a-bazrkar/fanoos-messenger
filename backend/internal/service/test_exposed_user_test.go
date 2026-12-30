@@ -38,7 +38,7 @@ func TestRegisterInsertsDefaultSettingsAndPresence(t *testing.T) {
 
 	registered, err := env.svc.Register(ctx, input.Register{
 		Username: "ali", Email: "ali@example.com", Password: "password1",
-		DisplayName: "Ali", InstallationKey: "phone-1",
+		DisplayName: "Ali", SessionKey: "phone-1",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -352,7 +352,7 @@ func registerUser(t *testing.T, env authEnv, username, email string) model.User 
 	t.Helper()
 	registered, err := env.svc.Register(context.Background(), input.Register{
 		Username: username, Email: email, Password: "password1",
-		DisplayName: username, InstallationKey: username + "-phone",
+		DisplayName: username, SessionKey: username + "-phone",
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -141,7 +141,7 @@ func (s *Signer) Parse(raw string) (Access, error) {
 	}, nil
 }
 
-// NewRefresh returns a random refresh token and the SHA-256 hex stored in user_sessions.refresh_hash.
+// NewRefresh returns a random refresh token and the SHA-256 hex stored in user_session_tokens.refresh_token_hash.
 func NewRefresh() (plain string, hash string, err error) {
 	var raw [32]byte
 	if _, err = rand.Read(raw[:]); err != nil {

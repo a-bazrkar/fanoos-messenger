@@ -101,20 +101,32 @@ func TestExpiredSessionIsNotActive(t *testing.T) {
 	now := timer.Millis(1_700_000_000_000)
 	user := createScopeUser(t, ctx, db, "ali", "ali@example.com", now)
 	sessions := NewUserSession(db)
-	if _, err := sessions.Create(ctx, &model.UserSession{
-		UserID: user.ID, InstallationKey: "phone-1", RefreshHash: "live",
-		CreatedAt: now, LastSeenAt: now, ExpiresAt: now + 10,
+	live, err := sessions.Create(ctx, &model.UserSession{
+		UserID: user.ID, SessionKey: "phone-1",
+		CreatedAt: now, LastSeenAt: now,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewUserSessionToken(db).Create(ctx, &model.UserSessionToken{
+		SessionID: live.ID, RefreshTokenHash: "live", CreatedAt: now, ExpiresAt: now + 10,
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := sessions.Create(ctx, &model.UserSession{
-		UserID: user.ID, InstallationKey: "phone-2", RefreshHash: "expired",
-		CreatedAt: now, LastSeenAt: now, ExpiresAt: now,
+	expired, err := sessions.Create(ctx, &model.UserSession{
+		UserID: user.ID, SessionKey: "phone-2",
+		CreatedAt: now, LastSeenAt: now,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewUserSessionToken(db).Create(ctx, &model.UserSessionToken{
+		SessionID: expired.ID, RefreshTokenHash: "expired", CreatedAt: now, ExpiresAt: now,
 	}); err != nil {
 		t.Fatal(err)
 	}
 	active, err := sessions.ListActiveByUser(ctx, user.ID, now)
-	if err != nil || len(active) != 1 || active[0].RefreshHash != "live" {
+	if err != nil || len(active) != 1 || active[0].ID != live.ID {
 		t.Fatalf("active = %+v, %v", active, err)
 	}
 	count, err := sessions.CountActiveByUser(ctx, user.ID, now)

@@ -21,6 +21,7 @@ DROP TABLE IF EXISTS conversations;
 DROP TABLE IF EXISTS user_friendships;
 DROP TABLE IF EXISTS user_blocks;
 DROP TABLE IF EXISTS user_session_logs;
+DROP TABLE IF EXISTS user_session_tokens;
 DROP TABLE IF EXISTS user_sessions;
 DROP TABLE IF EXISTS user_presence;
 DROP TABLE IF EXISTS user_settings;

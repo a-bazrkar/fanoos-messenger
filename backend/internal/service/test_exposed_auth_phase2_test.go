@@ -34,7 +34,7 @@ func TestRefreshRotationWritesLogAndHash(t *testing.T) {
 	env := openAuthEnv(t)
 	registered, err := env.svc.Register(ctx, input.Register{
 		Username: "ali", Email: "ali@example.com", Password: "password1",
-		DisplayName: "Ali", InstallationKey: "phone-1",
+		DisplayName: "Ali", SessionKey: "phone-1",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -44,14 +44,14 @@ func TestRefreshRotationWritesLogAndHash(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	session, err := repository.NewUserSession(env.db).GetByID(ctx, registered.SessionID)
+	liveToken, err := repository.NewUserSessionToken(env.db).Get(ctx, registered.SessionID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if session.RefreshHash != token.HashRefresh(refreshed.RefreshToken) || session.RefreshHash == oldHash {
-		t.Fatalf("refresh hash = %s", session.RefreshHash)
+	if liveToken.RefreshTokenHash != token.HashRefresh(refreshed.RefreshToken) || liveToken.RefreshTokenHash == oldHash {
+		t.Fatalf("refresh hash = %s", liveToken.RefreshTokenHash)
 	}
-	logs := listLogs(t, env, registered.SessionID, constant.SessionLogKindRotate)
+	logs := listLogs(t, env, registered.SessionID, constant.SessionLogEventRotate)
 	if len(logs) != 1 || logs[0].TokenHash == nil || *logs[0].TokenHash != oldHash {
 		t.Fatalf("rotate logs = %+v", logs)
 	}
@@ -62,7 +62,7 @@ func TestRefreshReplayDetectionOnAndOff(t *testing.T) {
 	env := openAuthEnvGrace(t, 0)
 	registered, err := env.svc.Register(ctx, input.Register{
 		Username: "ali", Email: "ali@example.com", Password: "password1",
-		DisplayName: "Ali", InstallationKey: "phone-1",
+		DisplayName: "Ali", SessionKey: "phone-1",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -77,18 +77,18 @@ func TestRefreshReplayDetectionOnAndOff(t *testing.T) {
 	if err != nil || session.RevokedAt == nil {
 		t.Fatalf("detection on session = %+v, %v", session, err)
 	}
-	if logs := listLogs(t, env, registered.SessionID, constant.SessionLogKindReuseDetected); len(logs) != 1 {
-		t.Fatalf("reuse logs = %+v", logs)
-	}
-	if logs := listLogs(t, env, registered.SessionID, constant.SessionLogKindRevoke); len(logs) != 0 {
+	if logs := listLogs(t, env, registered.SessionID, constant.SessionLogEventRevoke); len(logs) != 1 {
 		t.Fatalf("reuse revoke logs = %+v", logs)
+	}
+	if logs := listLogs(t, env, registered.SessionID, constant.SessionLogEventRevoke); logs[0].ReasonKey == nil || *logs[0].ReasonKey != constant.SessionLogReasonKeyRefreshTokenReuse {
+		t.Fatalf("reuse reason = %+v", logs)
 	}
 
 	off := openAuthEnvGrace(t, 0)
 	off.svc.policy.ReuseDetection = false
 	other, err := off.svc.Register(ctx, input.Register{
 		Username: "bob", Email: "bob@example.com", Password: "password1",
-		DisplayName: "Bob", InstallationKey: "phone-1",
+		DisplayName: "Bob", SessionKey: "phone-1",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -115,7 +115,7 @@ func TestSessionLifetimeCap(t *testing.T) {
 	env.svc.policy.MaxLifetime = 30 * time.Minute
 	registered, err := env.svc.Register(ctx, input.Register{
 		Username: "ali", Email: "ali@example.com", Password: "password1",
-		DisplayName: "Ali", InstallationKey: "phone-1",
+		DisplayName: "Ali", SessionKey: "phone-1",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -125,12 +125,20 @@ func TestSessionLifetimeCap(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := session.CreatedAt.Add(30 * time.Minute)
-	if session.ExpiresAt != want {
-		t.Fatalf("expires = %d, want %d", session.ExpiresAt, want)
+	liveToken, err := repository.NewUserSessionToken(env.db).Get(ctx, registered.SessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if liveToken.ExpiresAt != want {
+		t.Fatalf("expires = %d, want %d", liveToken.ExpiresAt, want)
 	}
 
 	if err := env.db.GORM(ctx).Model(&model.UserSession{}).Where("id = ?", registered.SessionID).
-		Updates(map[string]any{"created_at": env.svc.clock.Now().Add(-time.Hour), "expires_at": env.svc.clock.Now().Add(time.Hour)}).Error; err != nil {
+		Update("created_at", env.svc.clock.Now().Add(-time.Hour)).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := env.db.GORM(ctx).Model(&model.UserSessionToken{}).Where("session_id = ?", registered.SessionID).
+		Update("expires_at", env.svc.clock.Now().Add(time.Hour)).Error; err != nil {
 		t.Fatal(err)
 	}
 	if _, err := env.svc.Refresh(ctx, input.Refresh{RefreshToken: registered.RefreshToken}); !errors.Is(err, errcore.New(ctx, errs.AuthInvalidTokenKey)) {
@@ -141,7 +149,7 @@ func TestSessionLifetimeCap(t *testing.T) {
 	open.svc.policy.MaxLifetime = 0
 	free, err := open.svc.Register(ctx, input.Register{
 		Username: "bob", Email: "bob@example.com", Password: "password1",
-		DisplayName: "Bob", InstallationKey: "phone-1",
+		DisplayName: "Bob", SessionKey: "phone-1",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -150,8 +158,12 @@ func TestSessionLifetimeCap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if row.ExpiresAt != row.CreatedAt.Add(time.Hour) {
-		t.Fatalf("uncapped expires = %d", row.ExpiresAt)
+	tokenRow, err := repository.NewUserSessionToken(open.db).Get(ctx, free.SessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tokenRow.ExpiresAt != row.CreatedAt.Add(time.Hour) {
+		t.Fatalf("uncapped expires = %d", tokenRow.ExpiresAt)
 	}
 }
 
@@ -161,17 +173,17 @@ func TestExpiredSessionDoesNotCountAsActive(t *testing.T) {
 	env.svc.policy.MaxActive = 1
 	registered, err := env.svc.Register(ctx, input.Register{
 		Username: "ali", Email: "ali@example.com", Password: "password1",
-		DisplayName: "Ali", InstallationKey: "phone-1",
+		DisplayName: "Ali", SessionKey: "phone-1",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := env.db.GORM(ctx).Model(&model.UserSession{}).Where("id = ?", registered.SessionID).
+	if err := env.db.GORM(ctx).Model(&model.UserSessionToken{}).Where("session_id = ?", registered.SessionID).
 		Update("expires_at", env.svc.clock.Now().Add(-time.Second)).Error; err != nil {
 		t.Fatal(err)
 	}
 	if _, err := env.svc.Login(ctx, input.Login{
-		Login: "ali", Password: "password1", InstallationKey: "laptop-1",
+		Login: "ali", Password: "password1", SessionKey: "laptop-1",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +204,7 @@ func TestLocationStoreFlags(t *testing.T) {
 		env.svc.geoip = stubLocator{loc: geoip.Location{Country: "IR", City: "Tehran"}}
 		registered, err := env.svc.Register(ctx, input.Register{
 			Username: "ali" + strconv.Itoa(i), Email: "ali" + strconv.Itoa(i) + "@example.com", Password: "password1",
-			DisplayName: "Ali", InstallationKey: "phone-1", IP: "8.8.8.8",
+			DisplayName: "Ali", SessionKey: "phone-1", IP: "8.8.8.8",
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -204,7 +216,7 @@ func TestLocationStoreFlags(t *testing.T) {
 		assertStored(t, session.IP, tc.ip, "8.8.8.8")
 		assertStored(t, session.Country, tc.country, "IR")
 		assertStored(t, session.City, tc.city, "Tehran")
-		loginLogs := listLogs(t, env, registered.SessionID, constant.SessionLogKindLogin)
+		loginLogs := listLogs(t, env, registered.SessionID, constant.SessionLogEventLogin)
 		if len(loginLogs) != 1 {
 			t.Fatalf("login logs = %+v", loginLogs)
 		}
@@ -215,7 +227,7 @@ func TestLocationStoreFlags(t *testing.T) {
 		if _, err := env.svc.Refresh(ctx, input.Refresh{RefreshToken: registered.RefreshToken, IP: "8.8.8.8"}); err != nil {
 			t.Fatal(err)
 		}
-		rotateLogs := listLogs(t, env, registered.SessionID, constant.SessionLogKindRotate)
+		rotateLogs := listLogs(t, env, registered.SessionID, constant.SessionLogEventRotate)
 		if len(rotateLogs) != 1 {
 			t.Fatalf("rotate logs = %+v", rotateLogs)
 		}
@@ -231,7 +243,7 @@ func TestRefreshKeepsStoredLocationWhenLookupUnknown(t *testing.T) {
 	env.svc.geoip = stubLocator{loc: geoip.Location{Country: "IR", City: "Tehran"}}
 	registered, err := env.svc.Register(ctx, input.Register{
 		Username: "ali", Email: "ali@example.com", Password: "password1",
-		DisplayName: "Ali", InstallationKey: "phone-1", IP: "8.8.8.8",
+		DisplayName: "Ali", SessionKey: "phone-1", IP: "8.8.8.8",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -258,7 +270,7 @@ func TestLogoutRevokeLogsHaveNullLocation(t *testing.T) {
 	env.svc.geoip = stubLocator{loc: geoip.Location{Country: "IR", City: "Tehran"}}
 	registered, err := env.svc.Register(ctx, input.Register{
 		Username: "ali", Email: "ali@example.com", Password: "password1",
-		DisplayName: "Ali", InstallationKey: "phone-1", IP: "8.8.8.8",
+		DisplayName: "Ali", SessionKey: "phone-1", IP: "8.8.8.8",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -266,7 +278,7 @@ func TestLogoutRevokeLogsHaveNullLocation(t *testing.T) {
 	if err := env.svc.Logout(ctx, input.Logout{UserID: registered.User.ID, SessionID: registered.SessionID}); err != nil {
 		t.Fatal(err)
 	}
-	logs := listLogs(t, env, registered.SessionID, constant.SessionLogKindRevoke)
+	logs := listLogs(t, env, registered.SessionID, constant.SessionLogEventRevoke)
 	if len(logs) != 1 || logs[0].IP != nil || logs[0].Country != nil || logs[0].City != nil {
 		t.Fatalf("logout logs = %+v", logs)
 	}
@@ -278,7 +290,7 @@ func TestUserAgentTruncatesOnRuneBoundary(t *testing.T) {
 	long := strings.Repeat("a", 511) + "€" + "tail"
 	registered, err := env.svc.Register(ctx, input.Register{
 		Username: "ali", Email: "ali@example.com", Password: "password1",
-		DisplayName: "Ali", InstallationKey: "phone-1", UserAgent: long,
+		DisplayName: "Ali", SessionKey: "phone-1", UserAgent: long,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -293,7 +305,7 @@ func TestUserAgentTruncatesOnRuneBoundary(t *testing.T) {
 	if strings.Contains(*session.UserAgent, "tail") {
 		t.Fatal("user agent was not truncated")
 	}
-	logs := listLogs(t, env, registered.SessionID, constant.SessionLogKindLogin)
+	logs := listLogs(t, env, registered.SessionID, constant.SessionLogEventLogin)
 	if len(logs) != 1 || logs[0].UserAgent == nil || *logs[0].UserAgent != *session.UserAgent {
 		t.Fatalf("login log agent = %+v", logs)
 	}
@@ -304,7 +316,7 @@ func TestGraceRetryRejectsDeletedUserAndExpiredLifetime(t *testing.T) {
 	env := openAuthEnv(t)
 	registered, err := env.svc.Register(ctx, input.Register{
 		Username: "ali", Email: "ali@example.com", Password: "password1",
-		DisplayName: "Ali", InstallationKey: "phone-1",
+		DisplayName: "Ali", SessionKey: "phone-1",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -323,7 +335,7 @@ func TestGraceRetryRejectsDeletedUserAndExpiredLifetime(t *testing.T) {
 	life.svc.policy.MaxLifetime = time.Hour
 	other, err := life.svc.Register(ctx, input.Register{
 		Username: "bob", Email: "bob@example.com", Password: "password1",
-		DisplayName: "Bob", InstallationKey: "phone-1",
+		DisplayName: "Bob", SessionKey: "phone-1",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -345,25 +357,55 @@ func TestSessionLogsForLoginRotateRevoke(t *testing.T) {
 	env := openAuthEnv(t)
 	registered, err := env.svc.Register(ctx, input.Register{
 		Username: "ali", Email: "ali@example.com", Password: "password1",
-		DisplayName: "Ali", InstallationKey: "phone-1",
+		DisplayName: "Ali", SessionKey: "phone-1",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if logs := listLogs(t, env, registered.SessionID, constant.SessionLogKindLogin); len(logs) != 1 {
+	if logs := listLogs(t, env, registered.SessionID, constant.SessionLogEventLogin); len(logs) != 1 {
 		t.Fatalf("login logs = %+v", logs)
 	}
 	if _, err := env.svc.Refresh(ctx, input.Refresh{RefreshToken: registered.RefreshToken}); err != nil {
 		t.Fatal(err)
 	}
-	if logs := listLogs(t, env, registered.SessionID, constant.SessionLogKindRotate); len(logs) != 1 {
+	if logs := listLogs(t, env, registered.SessionID, constant.SessionLogEventRotate); len(logs) != 1 {
 		t.Fatalf("rotate logs = %+v", logs)
 	}
 	if err := env.svc.Logout(ctx, input.Logout{UserID: registered.User.ID, SessionID: registered.SessionID}); err != nil {
 		t.Fatal(err)
 	}
-	if logs := listLogs(t, env, registered.SessionID, constant.SessionLogKindRevoke); len(logs) != 1 {
+	if logs := listLogs(t, env, registered.SessionID, constant.SessionLogEventRevoke); len(logs) != 1 {
 		t.Fatalf("revoke logs = %+v", logs)
+	}
+	if logs := listLogs(t, env, registered.SessionID, constant.SessionLogEventRevoke); logs[0].ReasonKey == nil || *logs[0].ReasonKey != constant.SessionLogReasonKeyLogout {
+		t.Fatalf("logout reason = %+v", logs)
+	}
+}
+
+func TestSessionLoggingOffWritesNothing(t *testing.T) {
+	ctx := context.Background()
+	env := openAuthEnv(t)
+	env.svc.policy.SessionLogging = false
+	env.svc.policy.ReuseDetection = false
+	registered, err := env.svc.Register(ctx, input.Register{
+		Username: "ali", Email: "ali@example.com", Password: "password1",
+		DisplayName: "Ali", SessionKey: "phone-1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.svc.Refresh(ctx, input.Refresh{RefreshToken: registered.RefreshToken}); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.svc.Logout(ctx, input.Logout{UserID: registered.User.ID, SessionID: registered.SessionID}); err != nil {
+		t.Fatal(err)
+	}
+	var count int64
+	if err := env.db.GORM(ctx).Model(&model.UserSessionLog{}).Count(&count).Error; err != nil {
+		t.Fatal(err)
+	}
+	if count != 0 {
+		t.Fatalf("logs = %d", count)
 	}
 }
 
@@ -372,7 +414,7 @@ func TestDoubleSubmitHitsGracePath(t *testing.T) {
 	env := openAuthEnv(t)
 	registered, err := env.svc.Register(ctx, input.Register{
 		Username: "ali", Email: "ali@example.com", Password: "password1",
-		DisplayName: "Ali", InstallationKey: "phone-1",
+		DisplayName: "Ali", SessionKey: "phone-1",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -388,17 +430,17 @@ func TestDoubleSubmitHitsGracePath(t *testing.T) {
 	if second.RefreshToken == first.RefreshToken || second.RefreshToken == registered.RefreshToken {
 		t.Fatal("grace retry did not issue a new token")
 	}
-	logs := listLogs(t, env, registered.SessionID, constant.SessionLogKindRotate)
+	logs := listLogs(t, env, registered.SessionID, constant.SessionLogEventRotate)
 	if len(logs) != 2 {
 		t.Fatalf("rotate logs = %d", len(logs))
 	}
 }
 
-func listLogs(t *testing.T, env authEnv, sessionID id.Session, kind constant.SessionLogKind) []model.UserSessionLog {
+func listLogs(t *testing.T, env authEnv, sessionID id.Session, event constant.SessionLogEvent) []model.UserSessionLog {
 	t.Helper()
 	var logs []model.UserSessionLog
 	if err := env.db.GORM(context.Background()).
-		Where("session_id = ? AND kind = ?", sessionID, kind).
+		Where("session_id = ? AND event = ?", sessionID, event).
 		Find(&logs).Error; err != nil {
 		t.Fatal(err)
 	}

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/constant"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/token"
 )
 
@@ -29,6 +30,16 @@ func (p PolicyConfig) validate(tokenCfg token.Config) error {
 	}
 	if p.ReuseDetection && p.LogRetention < tokenCfg.RefreshTTL+24*time.Hour {
 		return fmt.Errorf("SESSION_LOG_RETENTION must be >= TOKEN_REFRESH_TTL + 24h when POLICY_REUSE_DETECTION is true")
+	}
+	known := constant.DefaultSessionLogEvents()
+	for event := range p.SessionLogEvents {
+		if _, ok := known[event]; !ok {
+			return fmt.Errorf("POLICY_SESSION_LOG_EVENTS contains unknown event %q", event)
+		}
+	}
+	_, hasRotate := p.SessionLogEvents[constant.SessionLogEventRotate]
+	if p.ReuseDetection && (!p.SessionLogging || !hasRotate) {
+		return fmt.Errorf("POLICY_SESSION_LOG_EVENTS must include rotate when POLICY_REUSE_DETECTION is true")
 	}
 	return nil
 }

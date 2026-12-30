@@ -56,22 +56,19 @@ func (UserPresence) TableName() string {
 }
 
 type UserSession struct {
-	ID              id.Session
-	UserID          id.User
-	InstallationKey string
-	RefreshHash     string
-	Name            *string
-	UserAgent       *string
-	Platform        *string
-	AppVersion      *string
-	IP              *string
-	Country         *string
-	City            *string
-	CreatedAt       timer.Millis `gorm:"autoCreateTime:false"`
-	LastSeenAt      timer.Millis
-	ExpiresAt       timer.Millis
-	RotatedAt       *timer.Millis
-	RevokedAt       *timer.Millis
+	ID         id.Session
+	UserID     id.User
+	SessionKey string
+	Name       *string
+	UserAgent  *string
+	Platform   *string
+	AppVersion *string
+	IP         *string
+	Country    *string
+	City       *string
+	CreatedAt  timer.Millis `gorm:"autoCreateTime:false"`
+	LastSeenAt timer.Millis
+	RevokedAt  *timer.Millis
 
 	// relations
 	User *User
@@ -81,12 +78,27 @@ func (UserSession) TableName() string {
 	return "user_sessions"
 }
 
+type UserSessionToken struct {
+	SessionID        id.Session `gorm:"primaryKey;autoIncrement:false"`
+	RefreshTokenHash string
+	CreatedAt        timer.Millis `gorm:"autoCreateTime:false"`
+	ExpiresAt        timer.Millis
+	RotatedAt        *timer.Millis
+
+	// relations
+	Session *UserSession
+}
+
+func (UserSessionToken) TableName() string {
+	return "user_session_tokens"
+}
+
 type UserSessionLog struct {
 	ID        int64
 	SessionID id.Session
 	UserID    id.User
-	Kind      constant.SessionLogKind
-	Reason    *string
+	Event     constant.SessionLogEvent
+	ReasonKey *constant.SessionLogReasonKey
 	TokenHash *string
 	IP        *string
 	Country   *string

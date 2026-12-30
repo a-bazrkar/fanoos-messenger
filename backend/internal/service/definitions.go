@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/event"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/constant"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/geoip"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/logger"
@@ -14,12 +15,17 @@ import (
 
 type UserRepos struct {
 	UserRepository // repo.User.GetByID
-	Session        UserSessionRepository
-	SessionLog     UserSessionLogRepository
+	Session        SessionRepos
 	Friendship     UserFriendshipRepository
 	Block          UserBlockRepository
 	Settings       UserSettingsRepository
 	Presence       UserPresenceRepository
+}
+
+type SessionRepos struct {
+	UserSessionRepository // repo.User.Session.GetByID
+	Token                 UserSessionTokenRepository
+	Log                   UserSessionLogRepository
 }
 
 type ConversationRepos struct {
@@ -66,13 +72,15 @@ type Repository struct {
 }
 
 type Policy struct {
-	MaxActive      int
-	MaxLifetime    time.Duration
-	StoreIP        bool
-	StoreCountry   bool
-	StoreCity      bool
-	ReuseDetection bool
-	LogRetention   time.Duration
+	MaxActive        int
+	MaxLifetime      time.Duration
+	StoreIP          bool
+	StoreCountry     bool
+	StoreCity        bool
+	ReuseDetection   bool
+	SessionLogging   bool
+	SessionLogEvents map[constant.SessionLogEvent]struct{}
+	LogRetention     time.Duration
 }
 
 type Dependencies struct {

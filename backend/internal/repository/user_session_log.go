@@ -38,7 +38,7 @@ func (r *UserSessionLog) CreateMany(ctx context.Context, rows []model.UserSessio
 func (r *UserSessionLog) GetRotateByHash(ctx context.Context, hash string) (model.UserSessionLog, error) {
 	var row model.UserSessionLog
 	err := r.db.GORM(ctx).
-		Where("kind = ? AND token_hash = ?", constant.SessionLogKindRotate, hash).
+		Where("event = ? AND token_hash = ?", constant.SessionLogEventRotate, hash).
 		First(&row).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {

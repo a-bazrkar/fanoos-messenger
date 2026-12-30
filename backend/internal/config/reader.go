@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/constant"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/cache"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/hashid"
@@ -63,13 +64,15 @@ func Load() (*Config, error) {
 			RefreshReuseGrace: loadDurationWithDefault("TOKEN_REFRESH_REUSE_GRACE", 10*time.Second),
 		},
 		Policy: PolicyConfig{
-			MaxActive:      loadIntWithDefault("AUTH_MAX_ACTIVE_SESSIONS", 0),
-			MaxLifetime:    loadDurationWithDefault("SESSION_MAX_LIFETIME", 0),
-			StoreIP:        loadBoolWithDefault("POLICY_STORE_IP", true),
-			StoreCountry:   loadBoolWithDefault("POLICY_STORE_COUNTRY", true),
-			StoreCity:      loadBoolWithDefault("POLICY_STORE_CITY", true),
-			ReuseDetection: loadBoolWithDefault("POLICY_REUSE_DETECTION", true),
-			LogRetention:   loadDurationWithDefault("SESSION_LOG_RETENTION", 720*time.Hour),
+			MaxActive:        loadIntWithDefault("AUTH_MAX_ACTIVE_SESSIONS", 0),
+			MaxLifetime:      loadDurationWithDefault("SESSION_MAX_LIFETIME", 0),
+			StoreIP:          loadBoolWithDefault("POLICY_STORE_IP", true),
+			StoreCountry:     loadBoolWithDefault("POLICY_STORE_COUNTRY", true),
+			StoreCity:        loadBoolWithDefault("POLICY_STORE_CITY", true),
+			ReuseDetection:   loadBoolWithDefault("POLICY_REUSE_DETECTION", true),
+			SessionLogging:   loadBoolWithDefault("POLICY_SESSION_LOGGING", true),
+			SessionLogEvents: loadSessionLogEvents("POLICY_SESSION_LOG_EVENTS", constant.DefaultSessionLogEvents()),
+			LogRetention:     loadDurationWithDefault("SESSION_LOG_RETENTION", 720*time.Hour),
 		},
 		MembersCache: cache.Config{
 			MaxSize: loadIntWithDefault("CACHE_MEMBERS_MAX_SIZE", 10000),

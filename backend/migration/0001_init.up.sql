@@ -60,34 +60,48 @@ CREATE TABLE user_presence (
 -- ---------------------------- SESSIONS ------------------------------------
 
 CREATE TABLE user_sessions (
-    id               INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id          INTEGER NOT NULL REFERENCES users(id),
-    installation_key TEXT NOT NULL,
-    refresh_hash     TEXT NOT NULL UNIQUE,
-    name             TEXT,
-    user_agent       TEXT,
-    platform         TEXT,
-    app_version      TEXT,
-    ip               TEXT,
-    country          TEXT,
-    city             TEXT,
-    created_at       INTEGER NOT NULL,
-    last_seen_at     INTEGER NOT NULL,
-    expires_at       INTEGER NOT NULL,   -- refresh expiry, slides on rotation, clamped by SESSION_MAX_LIFETIME
-    rotated_at       INTEGER,
-    revoked_at       INTEGER
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id      INTEGER NOT NULL REFERENCES users(id),
+    session_key  TEXT NOT NULL,
+    name         TEXT,
+    user_agent   TEXT,
+    platform     TEXT,
+    app_version  TEXT,
+    ip           TEXT,
+    country      TEXT,
+    city         TEXT,
+    created_at   INTEGER NOT NULL,
+    last_seen_at INTEGER NOT NULL,
+    revoked_at   INTEGER
 ) STRICT;
-CREATE UNIQUE INDEX user_sessions_active_installation_uq ON user_sessions (user_id, installation_key) WHERE revoked_at IS NULL;
+CREATE UNIQUE INDEX user_sessions_active_session_key_uq ON user_sessions (user_id, session_key) WHERE revoked_at IS NULL;
 CREATE INDEX user_sessions_user_idx ON user_sessions (user_id);
 CREATE INDEX user_sessions_revoked_idx ON user_sessions (revoked_at) WHERE revoked_at IS NOT NULL;
+
+
+-- ---------------------------- SESSION TOKENS ------------------------------
+
+CREATE TABLE user_session_tokens (
+    session_id         INTEGER PRIMARY KEY REFERENCES user_sessions(id),
+    refresh_token_hash TEXT NOT NULL UNIQUE,
+    created_at         INTEGER NOT NULL,
+    expires_at         INTEGER NOT NULL,   -- refresh expiry, slides on rotation, clamped by SESSION_MAX_LIFETIME
+    rotated_at         INTEGER
+) STRICT;
+CREATE INDEX user_session_tokens_expiry_idx ON user_session_tokens (expires_at);
+
+
+-- ---------------------------- USER SESSION LOGS ---------------------------
 
 CREATE TABLE user_session_logs (
     id         INTEGER PRIMARY KEY,
     session_id INTEGER NOT NULL,          -- no FK, purging sessions must not cascade
     user_id    INTEGER NOT NULL,
-    kind       TEXT NOT NULL,             -- login | rotate | revoke | reuse_detected (constants)
-    reason     TEXT,
-    token_hash TEXT,                      -- kind=rotate: hash of the retired refresh token
+    event      TEXT NOT NULL CHECK (event IN ('login', 'rotate', 'revoke', 'expire')),
+    reason_key TEXT CHECK (reason_key IS NULL OR reason_key IN (
+        'logout', 'replaced', 'password_changed', 'refresh_token_reuse', 'admin_action'
+    )),
+    token_hash TEXT,                      -- event=rotate: hash of the retired refresh token
     ip         TEXT,
     country    TEXT,
     city       TEXT,
@@ -95,6 +109,7 @@ CREATE TABLE user_session_logs (
     created_at INTEGER NOT NULL
 ) STRICT;
 CREATE UNIQUE INDEX user_session_logs_token_hash_uq ON user_session_logs (token_hash) WHERE token_hash IS NOT NULL;
+CREATE UNIQUE INDEX user_session_logs_expire_uq ON user_session_logs (session_id) WHERE event = 'expire';
 CREATE INDEX user_session_logs_user_idx ON user_session_logs (user_id, created_at);
 CREATE INDEX user_session_logs_created_idx ON user_session_logs (created_at);
 

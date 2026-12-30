@@ -13,6 +13,7 @@ import (
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/domain/input"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/event"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/constant"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/logger"
@@ -114,17 +115,23 @@ func authFixture(t *testing.T) (*service.Service, string) {
 		Repo: service.Repository{
 			User: service.UserRepos{
 				UserRepository: repository.NewUser(db),
-				Session:        repository.NewUserSession(db),
-				SessionLog:     repository.NewUserSessionLog(db),
-				Settings:       repository.NewUserSettings(db),
-				Presence:       repository.NewUserPresence(db),
+				Session: service.SessionRepos{
+					UserSessionRepository: repository.NewUserSession(db),
+					Token:                 repository.NewUserSessionToken(db),
+					Log:                   repository.NewUserSessionLog(db),
+				},
+				Settings: repository.NewUserSettings(db),
+				Presence: repository.NewUserPresence(db),
 			},
 			Conversation: service.ConversationRepos{ConversationRepository: repository.NewConversation(db)},
 			Member:       service.MemberRepos{MemberRepository: repository.NewMember(db)},
 		},
-		Clock:    timer.New(),
-		Token:    signer,
-		Policy:   service.Policy{MaxActive: 10, StoreIP: true, StoreCountry: true, StoreCity: true, ReuseDetection: true},
+		Clock: timer.New(),
+		Token: signer,
+		Policy: service.Policy{
+			MaxActive: 10, StoreIP: true, StoreCountry: true, StoreCity: true, ReuseDetection: true,
+			SessionLogging: true, SessionLogEvents: constant.DefaultSessionLogEvents(),
+		},
 		Pub:      nopPublisher{},
 		Events:   event.NewFactory(response.NewBuilder()),
 		Sessions: stubSessions{},
@@ -133,7 +140,7 @@ func authFixture(t *testing.T) (*service.Service, string) {
 	})
 	registered, err := svc.Register(ctx, input.Register{
 		Username: "ali", Email: "ali@example.com", Password: "password1",
-		DisplayName: "Ali", InstallationKey: "phone-1",
+		DisplayName: "Ali", SessionKey: "phone-1",
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -549,8 +549,8 @@ func TestSchemaRoundTrip(t *testing.T) {
 	}
 
 	session, err := NewUserSession(db).Create(ctx, &model.UserSession{
-		UserID: user.ID, InstallationKey: "phone-1", RefreshHash: "hash",
-		CreatedAt: now, LastSeenAt: now, ExpiresAt: now + 10,
+		UserID: user.ID, SessionKey: "phone-1",
+		CreatedAt: now, LastSeenAt: now,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -558,7 +558,12 @@ func TestSchemaRoundTrip(t *testing.T) {
 	if session.ID == 0 {
 		t.Fatal("created session id was not returned")
 	}
-	if _, err := NewUserSession(db).GetActiveByInstallationKey(ctx, user.ID, "phone-1", now); err != nil {
+	if _, err := NewUserSessionToken(db).Create(ctx, &model.UserSessionToken{
+		SessionID: session.ID, RefreshTokenHash: "hash", CreatedAt: now, ExpiresAt: now + 10,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewUserSession(db).GetActiveBySessionKey(ctx, user.ID, "phone-1", now); err != nil {
 		t.Fatal(err)
 	}
 }

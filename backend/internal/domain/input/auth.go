@@ -7,12 +7,12 @@ import (
 
 // Client is the device and network metadata stored with a session.
 type Client struct {
-	InstallationKey string
-	Name            string
-	UserAgent       string
-	Platform        string
-	AppVersion      string
-	IP              string
+	SessionKey string
+	Name       string
+	UserAgent  string
+	Platform   string
+	AppVersion string
+	IP         string
 }
 
 // Register creates an account and the first session.

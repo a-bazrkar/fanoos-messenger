@@ -115,7 +115,7 @@ func TestAuthRegisterLoginRefreshLogout(t *testing.T) {
 
 	registered, err := env.svc.Register(ctx, input.Register{
 		Username: "ali", Email: "ali@example.com", Password: "password1",
-		DisplayName: "Ali", InstallationKey: "phone-1", Name: "Pixel",
+		DisplayName: "Ali", SessionKey: "phone-1", Name: "Pixel",
 		UserAgent: "test",
 	})
 	if err != nil {
@@ -127,19 +127,19 @@ func TestAuthRegisterLoginRefreshLogout(t *testing.T) {
 
 	if _, err := env.svc.Register(ctx, input.Register{
 		Username: "ali", Email: "other@example.com", Password: "password1",
-		DisplayName: "Ali", InstallationKey: "phone-2",
+		DisplayName: "Ali", SessionKey: "phone-2",
 	}); !errors.Is(err, errcore.New(ctx, errs.UserAlreadyExistsKey)) {
 		t.Fatalf("duplicate = %v", err)
 	}
 
 	if _, err := env.svc.Login(ctx, input.Login{
-		Login: "ali", Password: "wrong-password", InstallationKey: "phone-1",
+		Login: "ali", Password: "wrong-password", SessionKey: "phone-1",
 	}); !errors.Is(err, errcore.New(ctx, errs.UserInvalidCredentialsKey)) {
 		t.Fatalf("bad password = %v", err)
 	}
 
 	loggedIn, err := env.svc.Login(ctx, input.Login{
-		Login: "ali@example.com", Password: "password1", InstallationKey: "phone-1", Name: "Pixel",
+		Login: "ali@example.com", Password: "password1", SessionKey: "phone-1", Name: "Pixel",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -177,7 +177,7 @@ func TestAuthRegisterLoginRefreshLogout(t *testing.T) {
 
 	var rotateCount int64
 	if err := env.db.GORM(ctx).Model(&model.UserSessionLog{}).
-		Where("session_id = ? AND kind = ?", loggedIn.SessionID, constant.SessionLogKindRotate).
+		Where("session_id = ? AND event = ?", loggedIn.SessionID, constant.SessionLogEventRotate).
 		Count(&rotateCount).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -186,7 +186,7 @@ func TestAuthRegisterLoginRefreshLogout(t *testing.T) {
 	}
 
 	again, err := env.svc.Login(ctx, input.Login{
-		Login: "ali", Password: "password1", InstallationKey: "laptop-1",
+		Login: "ali", Password: "password1", SessionKey: "laptop-1",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -210,7 +210,7 @@ func TestAuthRegisterLoginRefreshLogout(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := env.svc.Login(ctx, input.Login{
-		Login: "ali", Password: "password1", InstallationKey: "laptop-1",
+		Login: "ali", Password: "password1", SessionKey: "laptop-1",
 	}); !errors.Is(err, errcore.New(ctx, errs.UserInvalidCredentialsKey)) {
 		t.Fatalf("old password = %v", err)
 	}
@@ -229,14 +229,14 @@ func TestAuthSessionReloginAndName(t *testing.T) {
 
 	registered, err := env.svc.Register(ctx, input.Register{
 		Username: "ali", Email: "ali@example.com", Password: "password1",
-		DisplayName: "Ali", InstallationKey: "phone-1", Name: "Pixel",
+		DisplayName: "Ali", SessionKey: "phone-1", Name: "Pixel",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	loggedIn, err := env.svc.Login(ctx, input.Login{
-		Login: "ali", Password: "password1", InstallationKey: "phone-1", Name: "Pixel 8",
+		Login: "ali", Password: "password1", SessionKey: "phone-1", Name: "Pixel 8",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -244,14 +244,14 @@ func TestAuthSessionReloginAndName(t *testing.T) {
 
 	var sessionCount int64
 	if err := env.db.GORM(ctx).Model(&model.UserSession{}).
-		Where("user_id = ? AND installation_key = ?", registered.User.ID, "phone-1").
+		Where("user_id = ? AND session_key = ?", registered.User.ID, "phone-1").
 		Count(&sessionCount).Error; err != nil {
 		t.Fatal(err)
 	}
 	if sessionCount != 2 {
 		t.Fatalf("session rows = %d", sessionCount)
 	}
-	session, err := repository.NewUserSession(env.db).GetActiveByInstallationKey(ctx, registered.User.ID, "phone-1", env.svc.clock.Now())
+	session, err := repository.NewUserSession(env.db).GetActiveBySessionKey(ctx, registered.User.ID, "phone-1", env.svc.clock.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,28 +264,32 @@ func TestAuthSessionReloginAndName(t *testing.T) {
 
 	other, err := env.svc.Register(ctx, input.Register{
 		Username: "bob", Email: "bob@example.com", Password: "password1",
-		DisplayName: "Bob", InstallationKey: "phone-1", Name: "Bob Phone",
+		DisplayName: "Bob", SessionKey: "phone-1", Name: "Bob Phone",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := env.db.GORM(ctx).Model(&model.UserSession{}).
-		Where("installation_key = ?", "phone-1").
+		Where("session_key = ?", "phone-1").
 		Count(&sessionCount).Error; err != nil {
 		t.Fatal(err)
 	}
 	if sessionCount != 3 {
-		t.Fatalf("shared installation_key rows = %d", sessionCount)
+		t.Fatalf("shared session_key rows = %d", sessionCount)
 	}
-	if _, err := repository.NewUserSession(env.db).GetActiveByInstallationKey(ctx, other.User.ID, "phone-1", env.svc.clock.Now()); err != nil {
+	if _, err := repository.NewUserSession(env.db).GetActiveBySessionKey(ctx, other.User.ID, "phone-1", env.svc.clock.Now()); err != nil {
 		t.Fatal(err)
 	}
 
-	cols := tableColumns(t, env, "user_sessions")
-	if _, ok := cols["refresh_hash"]; !ok {
-		t.Fatal("refresh_hash is missing")
+	sessionCols := tableColumns(t, env, "user_sessions")
+	if _, ok := sessionCols["session_key"]; !ok {
+		t.Fatal("session_key is missing")
 	}
-	if _, ok := cols["expires_at"]; !ok {
+	tokenCols := tableColumns(t, env, "user_session_tokens")
+	if _, ok := tokenCols["refresh_token_hash"]; !ok {
+		t.Fatal("refresh_token_hash is missing")
+	}
+	if _, ok := tokenCols["expires_at"]; !ok {
 		t.Fatal("expires_at is missing")
 	}
 
@@ -305,7 +309,7 @@ func TestRefreshUnknownHashIsInvalidOnly(t *testing.T) {
 	env := openAuthEnv(t)
 	registered, err := env.svc.Register(ctx, input.Register{
 		Username: "ali", Email: "ali@example.com", Password: "password1",
-		DisplayName: "Ali", InstallationKey: "phone-1",
+		DisplayName: "Ali", SessionKey: "phone-1",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -325,13 +329,13 @@ func TestRefreshRotatedTokenRevokesOnlyThatSession(t *testing.T) {
 
 	phone, err := env.svc.Register(ctx, input.Register{
 		Username: "ali", Email: "ali@example.com", Password: "password1",
-		DisplayName: "Ali", InstallationKey: "phone-1",
+		DisplayName: "Ali", SessionKey: "phone-1",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	laptop, err := env.svc.Login(ctx, input.Login{
-		Login: "ali", Password: "password1", InstallationKey: "laptop-1",
+		Login: "ali", Password: "password1", SessionKey: "laptop-1",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -377,7 +381,7 @@ func TestRefreshGraceRetryIssuesNewToken(t *testing.T) {
 	env := openAuthEnv(t)
 	registered, err := env.svc.Register(ctx, input.Register{
 		Username: "ali", Email: "ali@example.com", Password: "password1",
-		DisplayName: "Ali", InstallationKey: "phone-1",
+		DisplayName: "Ali", SessionKey: "phone-1",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -397,11 +401,11 @@ func TestRefreshGraceRetryIssuesNewToken(t *testing.T) {
 	if _, err := env.svc.Authenticate(ctx, input.Authenticate{AccessToken: retry.AccessToken}); err != nil {
 		t.Fatalf("session after grace retry = %v", err)
 	}
-	session, err := repository.NewUserSession(env.db).GetByID(ctx, registered.SessionID)
+	liveToken, err := repository.NewUserSessionToken(env.db).Get(ctx, registered.SessionID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if session.RefreshHash != token.HashRefresh(retry.RefreshToken) {
+	if liveToken.RefreshTokenHash != token.HashRefresh(retry.RefreshToken) {
 		t.Fatal("grace retry did not store the latest refresh hash")
 	}
 	if _, err := env.svc.Refresh(ctx, input.Refresh{RefreshToken: retry.RefreshToken}); err != nil {
@@ -414,7 +418,7 @@ func TestRefreshReuseAfterWindowRevokesSession(t *testing.T) {
 	env := openAuthEnv(t)
 	registered, err := env.svc.Register(ctx, input.Register{
 		Username: "ali", Email: "ali@example.com", Password: "password1",
-		DisplayName: "Ali", InstallationKey: "phone-1",
+		DisplayName: "Ali", SessionKey: "phone-1",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -458,12 +462,12 @@ func TestRefreshReturnsNewLiveToken(t *testing.T) {
 	env := openAuthEnv(t)
 	registered, err := env.svc.Register(ctx, input.Register{
 		Username: "ali", Email: "ali@example.com", Password: "password1",
-		DisplayName: "Ali", InstallationKey: "phone-1",
+		DisplayName: "Ali", SessionKey: "phone-1",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	before, err := repository.NewUserSession(env.db).GetByRefreshHash(ctx, token.HashRefresh(registered.RefreshToken))
+	before, err := repository.NewUserSessionToken(env.db).GetByRefreshTokenHash(ctx, token.HashRefresh(registered.RefreshToken))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -472,12 +476,12 @@ func TestRefreshReturnsNewLiveToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	live, err := repository.NewUserSession(env.db).GetByRefreshHash(ctx, token.HashRefresh(refreshed.RefreshToken))
+	live, err := repository.NewUserSessionToken(env.db).GetByRefreshTokenHash(ctx, token.HashRefresh(refreshed.RefreshToken))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if live.ID != before.ID || live.RefreshHash == before.RefreshHash {
-		t.Fatalf("refresh session = %+v", live)
+	if live.SessionID != before.SessionID || live.RefreshTokenHash == before.RefreshTokenHash {
+		t.Fatalf("refresh token = %+v", live)
 	}
 }
 
@@ -487,14 +491,14 @@ func TestLoginSameInstallationCreatesNewSession(t *testing.T) {
 
 	registered, err := env.svc.Register(ctx, input.Register{
 		Username: "ali", Email: "ali@example.com", Password: "password1",
-		DisplayName: "Ali", InstallationKey: "phone-1", Name: "Pixel",
+		DisplayName: "Ali", SessionKey: "phone-1", Name: "Pixel",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	loggedIn, err := env.svc.Login(ctx, input.Login{
-		Login: "ali", Password: "password1", InstallationKey: "phone-1", Name: "Pixel",
+		Login: "ali", Password: "password1", SessionKey: "phone-1", Name: "Pixel",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -503,7 +507,7 @@ func TestLoginSameInstallationCreatesNewSession(t *testing.T) {
 		t.Fatalf("session id stayed %d", registered.SessionID)
 	}
 
-	session, err := repository.NewUserSession(env.db).GetActiveByInstallationKey(ctx, registered.User.ID, "phone-1", env.svc.clock.Now())
+	session, err := repository.NewUserSession(env.db).GetActiveBySessionKey(ctx, registered.User.ID, "phone-1", env.svc.clock.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -522,19 +526,19 @@ func TestMaxActiveSessionsRejectsAndAllowsCredentialRevoke(t *testing.T) {
 
 	registered, err := env.svc.Register(ctx, input.Register{
 		Username: "ali", Email: "ali@example.com", Password: "password1",
-		DisplayName: "Ali", InstallationKey: "device-0",
+		DisplayName: "Ali", SessionKey: "device-0",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := env.svc.Login(ctx, input.Login{
-		Login: "ali", Password: "password1", InstallationKey: "device-1",
+		Login: "ali", Password: "password1", SessionKey: "device-1",
 	}); err != nil {
 		t.Fatal(err)
 	}
 
 	if _, err := env.svc.Login(ctx, input.Login{
-		Login: "ali", Password: "password1", InstallationKey: "device-extra",
+		Login: "ali", Password: "password1", SessionKey: "device-extra",
 	}); !errors.Is(err, errcore.New(ctx, errs.AuthSessionLimitKey)) {
 		t.Fatalf("cap login = %v", err)
 	}
@@ -552,7 +556,7 @@ func TestMaxActiveSessionsRejectsAndAllowsCredentialRevoke(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := env.svc.Login(ctx, input.Login{
-		Login: "ali", Password: "password1", InstallationKey: "device-extra",
+		Login: "ali", Password: "password1", SessionKey: "device-extra",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -565,13 +569,13 @@ func TestMaxActiveSessionsZeroIsUnlimited(t *testing.T) {
 
 	if _, err := env.svc.Register(ctx, input.Register{
 		Username: "ali", Email: "ali@example.com", Password: "password1",
-		DisplayName: "Ali", InstallationKey: "device-0",
+		DisplayName: "Ali", SessionKey: "device-0",
 	}); err != nil {
 		t.Fatal(err)
 	}
 	for i := 1; i < 12; i++ {
 		if _, err := env.svc.Login(ctx, input.Login{
-			Login: "ali", Password: "password1", InstallationKey: "device-" + strconv.Itoa(i),
+			Login: "ali", Password: "password1", SessionKey: "device-" + strconv.Itoa(i),
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -583,7 +587,7 @@ func TestConcurrentRefreshLetsOneRotateWin(t *testing.T) {
 	env := openAuthEnv(t)
 	registered, err := env.svc.Register(ctx, input.Register{
 		Username: "ali", Email: "ali@example.com", Password: "password1",
-		DisplayName: "Ali", InstallationKey: "phone-1",
+		DisplayName: "Ali", SessionKey: "phone-1",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -620,12 +624,12 @@ func TestConcurrentRefreshLetsOneRotateWin(t *testing.T) {
 		t.Fatal("concurrent refreshes returned the same token")
 	}
 
-	session, err := repository.NewUserSession(env.db).GetByID(ctx, registered.SessionID)
+	liveToken, err := repository.NewUserSessionToken(env.db).Get(ctx, registered.SessionID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if session.RefreshHash != token.HashRefresh(tokens[0]) && session.RefreshHash != token.HashRefresh(tokens[1]) {
-		t.Fatalf("live hash = %s", session.RefreshHash)
+	if liveToken.RefreshTokenHash != token.HashRefresh(tokens[0]) && liveToken.RefreshTokenHash != token.HashRefresh(tokens[1]) {
+		t.Fatalf("live hash = %s", liveToken.RefreshTokenHash)
 	}
 }
 
@@ -635,19 +639,19 @@ func TestSessionRevokePublishesAndKicksThatSession(t *testing.T) {
 
 	phone, err := env.svc.Register(ctx, input.Register{
 		Username: "ali", Email: "ali@example.com", Password: "password1",
-		DisplayName: "Ali", InstallationKey: "phone-1",
+		DisplayName: "Ali", SessionKey: "phone-1",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	laptop, err := env.svc.Login(ctx, input.Login{
-		Login: "ali", Password: "password1", InstallationKey: "laptop-1",
+		Login: "ali", Password: "password1", SessionKey: "laptop-1",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	tablet, err := env.svc.Login(ctx, input.Login{
-		Login: "ali", Password: "password1", InstallationKey: "tablet-1",
+		Login: "ali", Password: "password1", SessionKey: "tablet-1",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -681,7 +685,7 @@ func TestSessionRevokePublishesAndKicksThatSession(t *testing.T) {
 	}
 
 	other, err := env.svc.Login(ctx, input.Login{
-		Login: "ali", Password: "password1", InstallationKey: "watch-1",
+		Login: "ali", Password: "password1", SessionKey: "watch-1",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -722,13 +726,13 @@ func TestAuthenticateDeniedSessionSkipsDB(t *testing.T) {
 	env := openAuthEnv(t)
 	registered, err := env.svc.Register(ctx, input.Register{
 		Username: "ali", Email: "ali@example.com", Password: "password1",
-		DisplayName: "Ali", InstallationKey: "phone-1",
+		DisplayName: "Ali", SessionKey: "phone-1",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	env.svc.repo.User.Session = failSessionReads{UserSessionRepository: env.svc.repo.User.Session, t: t}
+	env.svc.repo.User.Session.UserSessionRepository = failSessionReads{UserSessionRepository: env.svc.repo.User.Session.UserSessionRepository, t: t}
 	env.svc.repo.User.UserRepository = failUserReads{UserRepository: env.svc.repo.User.UserRepository, t: t}
 
 	if _, err := env.svc.Authenticate(ctx, input.Authenticate{AccessToken: registered.AccessToken}); err != nil {
@@ -747,13 +751,13 @@ func TestRevokePathsDenyAndPublish(t *testing.T) {
 
 	phone, err := env.svc.Register(ctx, input.Register{
 		Username: "ali", Email: "ali@example.com", Password: "password1",
-		DisplayName: "Ali", InstallationKey: "phone-1",
+		DisplayName: "Ali", SessionKey: "phone-1",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	laptop, err := env.svc.Login(ctx, input.Login{
-		Login: "ali", Password: "password1", InstallationKey: "laptop-1",
+		Login: "ali", Password: "password1", SessionKey: "laptop-1",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -762,7 +766,7 @@ func TestRevokePathsDenyAndPublish(t *testing.T) {
 	env.pub.sessions = nil
 	env.sessions.sessionKicks = nil
 	relogin, err := env.svc.Login(ctx, input.Login{
-		Login: "ali", Password: "password1", InstallationKey: "phone-1",
+		Login: "ali", Password: "password1", SessionKey: "phone-1",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -770,7 +774,7 @@ func TestRevokePathsDenyAndPublish(t *testing.T) {
 	assertRevokedPath(t, env, phone.User.ID, phone.SessionID, phone.AccessToken)
 
 	tablet, err := env.svc.Login(ctx, input.Login{
-		Login: "ali", Password: "password1", InstallationKey: "tablet-1",
+		Login: "ali", Password: "password1", SessionKey: "tablet-1",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -786,7 +790,7 @@ func TestRevokePathsDenyAndPublish(t *testing.T) {
 	assertRevokedPath(t, env, phone.User.ID, laptop.SessionID, laptop.AccessToken)
 
 	watch, err := env.svc.Login(ctx, input.Login{
-		Login: "ali", Password: "password1", InstallationKey: "watch-1",
+		Login: "ali", Password: "password1", SessionKey: "watch-1",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -803,7 +807,7 @@ func TestRevokePathsDenyAndPublish(t *testing.T) {
 	assertRevokedPath(t, env, phone.User.ID, watch.SessionID, watch.AccessToken)
 
 	other, err := env.svc.Login(ctx, input.Login{
-		Login: "ali", Password: "password1", InstallationKey: "tv-1",
+		Login: "ali", Password: "password1", SessionKey: "tv-1",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -830,7 +834,7 @@ func TestRevokePathsDenyAndPublish(t *testing.T) {
 	assertRevokedPath(t, env, phone.User.ID, relogin.SessionID, relogin.AccessToken)
 
 	again, err := env.svc.Login(ctx, input.Login{
-		Login: "ali", Password: "password2", InstallationKey: "phone-2",
+		Login: "ali", Password: "password2", SessionKey: "phone-2",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -845,7 +849,7 @@ func TestRevokePathsDenyAndPublish(t *testing.T) {
 	reuseEnv := openAuthEnvGrace(t, 0)
 	reuse, err := reuseEnv.svc.Register(ctx, input.Register{
 		Username: "bob", Email: "bob@example.com", Password: "password1",
-		DisplayName: "Bob", InstallationKey: "phone-1",
+		DisplayName: "Bob", SessionKey: "phone-1",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -867,14 +871,14 @@ func TestLogoutSessionMissingTargetIsNotFound(t *testing.T) {
 	env := openAuthEnv(t)
 	phone, err := env.svc.Register(ctx, input.Register{
 		Username: "ali", Email: "ali@example.com", Password: "password1",
-		DisplayName: "Ali", InstallationKey: "phone-1",
+		DisplayName: "Ali", SessionKey: "phone-1",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	other, err := env.svc.Register(ctx, input.Register{
 		Username: "bob", Email: "bob@example.com", Password: "password1",
-		DisplayName: "Bob", InstallationKey: "phone-1",
+		DisplayName: "Bob", SessionKey: "phone-1",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -907,7 +911,7 @@ func TestRefreshEmptyUserAgentKeepsSessionFields(t *testing.T) {
 	env := openAuthEnv(t)
 	registered, err := env.svc.Register(ctx, input.Register{
 		Username: "ali", Email: "ali@example.com", Password: "password1",
-		DisplayName: "Ali", InstallationKey: "phone-1", Name: "Pixel", UserAgent: "original-agent",
+		DisplayName: "Ali", SessionKey: "phone-1", Name: "Pixel", UserAgent: "original-agent",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -932,7 +936,7 @@ func TestVerifyCredentialsUnknownUserMatchesWrongPassword(t *testing.T) {
 	env := openAuthEnv(t)
 	if _, err := env.svc.Register(ctx, input.Register{
 		Username: "ali", Email: "ali@example.com", Password: "password1",
-		DisplayName: "Ali", InstallationKey: "phone-1",
+		DisplayName: "Ali", SessionKey: "phone-1",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -1062,10 +1066,13 @@ func openAuthEnvGrace(t *testing.T, grace time.Duration) authEnv {
 	repo := Repository{
 		User: UserRepos{
 			UserRepository: repository.NewUser(db),
-			Session:        repository.NewUserSession(db),
-			SessionLog:     repository.NewUserSessionLog(db),
-			Settings:       repository.NewUserSettings(db),
-			Presence:       repository.NewUserPresence(db),
+			Session: SessionRepos{
+				UserSessionRepository: repository.NewUserSession(db),
+				Token:                 repository.NewUserSessionToken(db),
+				Log:                   repository.NewUserSessionLog(db),
+			},
+			Settings: repository.NewUserSettings(db),
+			Presence: repository.NewUserPresence(db),
 		},
 		Conversation: ConversationRepos{ConversationRepository: repository.NewConversation(db)},
 		Member:       MemberRepos{MemberRepository: repository.NewMember(db)},
@@ -1079,11 +1086,14 @@ func openAuthEnvGrace(t *testing.T, grace time.Duration) authEnv {
 		Repo:       repo,
 		Clock:      clock,
 		Token:      signer,
-		Policy:     Policy{MaxActive: 10, StoreIP: true, StoreCountry: true, StoreCity: true, ReuseDetection: true, LogRetention: 720 * time.Hour},
-		Pub:        pub,
-		Events:     event.NewFactory(response.NewBuilder()),
-		Sessions:   sessions,
-		Cache:      Caches{Revoked: revoked},
-		Log:        logger.Nop(),
+		Policy: Policy{
+			MaxActive: 10, StoreIP: true, StoreCountry: true, StoreCity: true, ReuseDetection: true,
+			SessionLogging: true, SessionLogEvents: constant.DefaultSessionLogEvents(), LogRetention: 720 * time.Hour,
+		},
+		Pub:      pub,
+		Events:   event.NewFactory(response.NewBuilder()),
+		Sessions: sessions,
+		Cache:    Caches{Revoked: revoked},
+		Log:      logger.Nop(),
 	}), db: db, pub: pub, sessions: sessions, revoked: revoked}
 }

@@ -278,22 +278,27 @@ func TestRevokeResolveVerifyAcceptAndEditWrites(t *testing.T) {
 	user := createScopeUser(t, ctx, db, "ali", "ali@example.com", now)
 	other := createScopeUser(t, ctx, db, "sam", "sam@example.com", now)
 	session, err := NewUserSession(db).Create(ctx, &model.UserSession{
-		UserID: user.ID, InstallationKey: "phone-1", RefreshHash: "hash",
-		CreatedAt: now, LastSeenAt: now, ExpiresAt: now + 10,
+		UserID: user.ID, SessionKey: "phone-1",
+		CreatedAt: now, LastSeenAt: now,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	sessions := NewUserSession(db)
-	if err := sessions.RotateRefresh(ctx, domain.SessionRotation{
-		SessionID: session.ID, OldHash: "hash", NewHash: "hash-2",
-		ExpiresAt: now + 20, RotatedAt: now + 1, LastSeenAt: now + 1,
+	tokens := NewUserSessionToken(db)
+	if _, err := tokens.Create(ctx, &model.UserSessionToken{
+		SessionID: session.ID, RefreshTokenHash: "hash", CreatedAt: now, ExpiresAt: now + 10,
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := sessions.RotateRefresh(ctx, domain.SessionRotation{
+	if err := tokens.Rotate(ctx, domain.SessionTokenRotation{
+		SessionID: session.ID, OldHash: "hash", NewHash: "hash-2",
+		ExpiresAt: now + 20, RotatedAt: now + 1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := tokens.Rotate(ctx, domain.SessionTokenRotation{
 		SessionID: session.ID, OldHash: "hash", NewHash: "hash-3",
-		ExpiresAt: now + 20, RotatedAt: now + 2, LastSeenAt: now + 2,
+		ExpiresAt: now + 20, RotatedAt: now + 2,
 	}); !errors.Is(err, errcore.New(ctx, errs.AuthInvalidTokenKey)) {
 		t.Fatalf("stale rotate = %v", err)
 	}
