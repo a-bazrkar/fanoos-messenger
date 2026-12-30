@@ -8,14 +8,14 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
 )
 
-type sharedPresence struct{ s *Service }
+type sharedPresence struct{ svc *Service }
 
 func (h sharedPresence) selfPresence(ctx context.Context, userID id.User) (string, *timer.Millis, error) {
-	settings, err := h.s.repo.User.Settings.Get(ctx, userID)
+	settings, err := h.svc.repo.User.Settings.Get(ctx, userID)
 	if err != nil {
 		return "", nil, err
 	}
-	presence, err := h.s.repo.User.Presence.Get(ctx, userID)
+	presence, err := h.svc.repo.User.Presence.Get(ctx, userID)
 	if err != nil {
 		return "", nil, err
 	}
@@ -23,7 +23,7 @@ func (h sharedPresence) selfPresence(ctx context.Context, userID id.User) (strin
 }
 
 func (h sharedPresence) effectiveStatus(userID id.User, chosen constant.PresenceMode) constant.PresenceMode {
-	if !h.s.sessions.IsOnline(userID) {
+	if !h.svc.sessions.IsOnline(userID) {
 		return constant.PresenceModeOffline
 	}
 	return chosen

@@ -92,6 +92,13 @@ func (h sharedPolicy) refreshReplay(rotatedAt, now timer.Millis) replayAction {
 	return replayReject
 }
 
+// rotationFlags says which stored location fields a refresh may overwrite.
+func (h sharedPolicy) rotationFlags(loc domain.StoredClient) (setIP, setCountry, setCity bool) {
+	return h.svc.policy.StoreIP,
+		h.svc.policy.StoreCountry && loc.Country != nil,
+		h.svc.policy.StoreCity && loc.City != nil
+}
+
 func (h sharedPolicy) storeClientLocation(client input.Client) domain.StoredClient {
 	var loc geoip.Location
 	if h.svc.policy.StoreCountry || h.svc.policy.StoreCity {

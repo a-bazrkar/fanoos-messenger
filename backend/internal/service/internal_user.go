@@ -9,37 +9,37 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
 )
 
-type internalUser struct{ s *Service }
+type internalUser struct{ svc *Service }
 
 func (h internalUser) connCount(userID id.User) int {
-	return h.s.sessions.ConnCount(userID)
+	return h.svc.sessions.ConnCount(userID)
 }
 
 func (h internalUser) publishPresence(ctx context.Context, userID id.User, status constant.PresenceMode) {
-	settings, err := h.s.repo.User.Settings.Get(ctx, userID)
+	settings, err := h.svc.repo.User.Settings.Get(ctx, userID)
 	if err != nil {
-		h.s.log.WithLevel(logger.Error).Err(err).Int64("user_id", int64(userID)).Msg("load presence settings failed")
+		h.svc.log.WithLevel(logger.Error).Err(err).Int64("user_id", int64(userID)).Msg("load presence settings failed")
 		return
 	}
-	audience, err := h.s.repo.User.PresenceAudienceIDs(ctx, userID, settings.PresenceVisibility)
+	audience, err := h.svc.repo.User.PresenceAudienceIDs(ctx, userID, settings.PresenceVisibility)
 	if err != nil {
-		h.s.log.WithLevel(logger.Error).Err(err).Int64("user_id", int64(userID)).Msg("load presence audience failed")
+		h.svc.log.WithLevel(logger.Error).Err(err).Int64("user_id", int64(userID)).Msg("load presence audience failed")
 		return
 	}
 
-	h.s.pub.PublishEvent(audience, h.s.events.UserPresenceChanged(userID, status))
+	h.svc.pub.PublishEvent(audience, h.svc.events.UserPresenceChanged(userID, status))
 }
 
 func (h internalUser) publishLastSeen(ctx context.Context, userID id.User, lastSeenAt timer.Millis) {
-	settings, err := h.s.repo.User.Settings.Get(ctx, userID)
+	settings, err := h.svc.repo.User.Settings.Get(ctx, userID)
 	if err != nil {
-		h.s.log.WithLevel(logger.Error).Err(err).Int64("user_id", int64(userID)).Msg("load last seen settings failed")
+		h.svc.log.WithLevel(logger.Error).Err(err).Int64("user_id", int64(userID)).Msg("load last seen settings failed")
 		return
 	}
-	audience, err := h.s.repo.User.PresenceAudienceIDs(ctx, userID, settings.LastSeenVisibility)
+	audience, err := h.svc.repo.User.PresenceAudienceIDs(ctx, userID, settings.LastSeenVisibility)
 	if err != nil {
-		h.s.log.WithLevel(logger.Error).Err(err).Int64("user_id", int64(userID)).Msg("load last seen audience failed")
+		h.svc.log.WithLevel(logger.Error).Err(err).Int64("user_id", int64(userID)).Msg("load last seen audience failed")
 		return
 	}
-	h.s.pub.PublishEvent(audience, h.s.events.UserLastSeenUpdated(userID, lastSeenAt))
+	h.svc.pub.PublishEvent(audience, h.svc.events.UserLastSeenUpdated(userID, lastSeenAt))
 }

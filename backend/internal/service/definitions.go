@@ -110,18 +110,18 @@ type Service struct {
 	shared     sharedOps
 }
 
-// internalOps holds helpers used by one exposed_*.go file.
-// Internal helpers may call shared helpers. Shared helpers must never call internal ones.
+// internalOps holds each feature's own implementation helpers (internal.auth is auth's).
+// Another exposed file may call them when it needs that feature's behavior, and the call
+// site then shows the dependency. Two features must not call each other's internals; move
+// the common part to sharedOps. Internal helpers may call shared helpers, never the reverse.
 type internalOps struct {
 	auth     internalAuth
 	user     internalUser
 	reaction internalReaction
 }
 
-// sharedOps holds helpers used by more than one exposed_*.go file.
-// When an internal helper gets a second caller in another exposed file, move it here.
+// sharedOps holds feature-independent core utilities: policy, presence and access.
 type sharedOps struct {
-	session  sharedSession
 	policy   sharedPolicy
 	presence sharedPresence
 	access   sharedAccess

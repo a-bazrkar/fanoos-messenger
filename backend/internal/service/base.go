@@ -29,16 +29,15 @@ func NewService(deps Dependencies) *Service {
 func newInternalOps(s *Service) internalOps {
 	return internalOps{
 		auth:     internalAuth{svc: s},
-		user:     internalUser{s: s},
+		user:     internalUser{svc: s},
 		reaction: internalReaction{svc: s},
 	}
 }
 
 func newSharedOps(s *Service) sharedOps {
 	return sharedOps{
-		session:  sharedSession{s: s},
 		policy:   sharedPolicy{svc: s},
-		presence: sharedPresence{s: s},
+		presence: sharedPresence{svc: s},
 		access:   sharedAccess{svc: s},
 	}
 }

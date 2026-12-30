@@ -118,7 +118,7 @@ func (s *Service) Register(ctx context.Context, in input.Register) (output.Auth,
 			return err
 		}
 
-		issuedSession, err = s.shared.session.issueSession(ctx, user, in.Client, now)
+		issuedSession, err = s.internal.auth.issueSession(ctx, user, in.Client, now)
 		return err
 	})
 
@@ -147,14 +147,14 @@ func (s *Service) Login(ctx context.Context, in input.Login) (output.Auth, error
 	var issued domain.IssuedSession
 	err = s.transactor.Run(ctx, func(ctx context.Context) error {
 		var err error
-		issued, err = s.shared.session.issueSession(ctx, user, in.Client, now)
+		issued, err = s.internal.auth.issueSession(ctx, user, in.Client, now)
 		return err
 	})
 	if err != nil {
 		return output.Auth{}, err
 	}
 
-	s.shared.session.revokeAndKick(user.ID, issued.Revoked, now)
+	s.internal.auth.revokeAndKick(user.ID, issued.Revoked, now)
 
 	// Validate and make the authentication output
 	return s.internal.auth.makeAuthOutput(ctx, user, issued)
@@ -176,12 +176,12 @@ func (s *Service) Refresh(ctx context.Context, in input.Refresh) (output.Auth, e
 		found, err := s.repo.User.Session.GetByRefreshHash(ctx, tokenHash)
 		if err != nil {
 			if errcore.IsKey(err, errs.SessionNotFoundKey) {
-				result, err = s.shared.session.refreshReplayPath(ctx, tokenHash, client, now)
+				result, err = s.internal.auth.refreshReplayPath(ctx, tokenHash, client, now)
 				return err
 			}
 			return err
 		}
-		result, err = s.shared.session.rotateLiveSession(ctx, found, tokenHash, client, now)
+		result, err = s.internal.auth.rotateLiveSession(ctx, found, tokenHash, client, now)
 		return err
 	})
 
@@ -190,7 +190,7 @@ func (s *Service) Refresh(ctx context.Context, in input.Refresh) (output.Auth, e
 	}
 
 	if result.Reused {
-		s.shared.session.revokeAndKick(result.Session.UserID, result.Revoked, now)
+		s.internal.auth.revokeAndKick(result.Session.UserID, result.Revoked, now)
 		return output.Auth{}, errcore.New(ctx, errs.AuthInvalidTokenKey)
 	}
 
@@ -208,7 +208,7 @@ func (s *Service) Refresh(ctx context.Context, in input.Refresh) (output.Auth, e
 func (s *Service) Logout(ctx context.Context, in input.Logout) error {
 	now := s.clock.Now()
 
-	session, err := s.shared.session.getLiveSession(ctx, in.UserID, in.SessionID, now)
+	session, err := s.internal.auth.getLiveSession(ctx, in.UserID, in.SessionID, now)
 	if err != nil {
 		return err
 	}
@@ -223,13 +223,13 @@ func (s *Service) Logout(ctx context.Context, in input.Logout) error {
 			return errcore.New(ctx, errs.AuthInvalidTokenKey)
 		}
 		ids = revoked
-		return s.shared.session.writeRevokeLogs(ctx, in.UserID, ids, constant.SessionRevokeReasonLogout, domain.StoredClient{}, now)
+		return s.internal.auth.writeRevokeLogs(ctx, in.UserID, ids, constant.SessionRevokeReasonLogout, domain.StoredClient{}, now)
 	})
 	if err != nil {
 		return err
 	}
 
-	s.shared.session.revokeAndKick(in.UserID, ids, now)
+	s.internal.auth.revokeAndKick(in.UserID, ids, now)
 	return nil
 }
 
@@ -248,13 +248,13 @@ func (s *Service) LogoutAll(ctx context.Context, in input.LogoutAll) error {
 			return err
 		}
 		ids = revoked
-		return s.shared.session.writeRevokeLogs(ctx, in.UserID, ids, constant.SessionRevokeReasonLogoutAll, domain.StoredClient{}, now)
+		return s.internal.auth.writeRevokeLogs(ctx, in.UserID, ids, constant.SessionRevokeReasonLogoutAll, domain.StoredClient{}, now)
 	})
 	if err != nil {
 		return err
 	}
 
-	s.shared.session.revokeAndKick(in.UserID, ids, now)
+	s.internal.auth.revokeAndKick(in.UserID, ids, now)
 	return nil
 }
 
@@ -292,7 +292,7 @@ func (s *Service) ChangePassword(ctx context.Context, in input.ChangePassword) e
 
 	now := s.clock.Now()
 
-	session, err := s.shared.session.getLiveSession(ctx, in.UserID, in.SessionID, now)
+	session, err := s.internal.auth.getLiveSession(ctx, in.UserID, in.SessionID, now)
 	if err != nil {
 		return err
 	}
@@ -307,13 +307,13 @@ func (s *Service) ChangePassword(ctx context.Context, in input.ChangePassword) e
 			return err
 		}
 		revoked = ids
-		return s.shared.session.writeRevokeLogs(ctx, in.UserID, ids, constant.SessionRevokeReasonPasswordChange, domain.StoredClient{}, now)
+		return s.internal.auth.writeRevokeLogs(ctx, in.UserID, ids, constant.SessionRevokeReasonPasswordChange, domain.StoredClient{}, now)
 	})
 	if err != nil {
 		return err
 	}
 
-	s.shared.session.revokeAndKick(in.UserID, revoked, now)
+	s.internal.auth.revokeAndKick(in.UserID, revoked, now)
 	return nil
 }
 
@@ -343,7 +343,7 @@ func (s *Service) ListSessions(ctx context.Context, in input.ListSessions) ([]ou
 func (s *Service) LogoutSession(ctx context.Context, in input.LogoutSession) error {
 	now := s.clock.Now()
 
-	target, err := s.shared.session.getLiveSession(ctx, in.UserID, in.TargetID, now)
+	target, err := s.internal.auth.getLiveSession(ctx, in.UserID, in.TargetID, now)
 	if err != nil {
 		if errcore.IsKey(err, errs.AuthInvalidTokenKey) {
 			return errcore.New(ctx, errs.SessionNotFoundKey)
@@ -361,13 +361,13 @@ func (s *Service) LogoutSession(ctx context.Context, in input.LogoutSession) err
 			return errcore.New(ctx, errs.SessionNotFoundKey)
 		}
 		ids = revoked
-		return s.shared.session.writeRevokeLogs(ctx, in.UserID, ids, constant.SessionRevokeReasonLogoutSession, domain.StoredClient{}, now)
+		return s.internal.auth.writeRevokeLogs(ctx, in.UserID, ids, constant.SessionRevokeReasonLogoutSession, domain.StoredClient{}, now)
 	})
 	if err != nil {
 		return err
 	}
 
-	s.shared.session.revokeAndKick(in.UserID, ids, now)
+	s.internal.auth.revokeAndKick(in.UserID, ids, now)
 	return nil
 }
 
@@ -379,7 +379,7 @@ func (s *Service) LogoutSession(ctx context.Context, in input.LogoutSession) err
 func (s *Service) LogoutOtherSessions(ctx context.Context, in input.LogoutOtherSessions) error {
 	now := s.clock.Now()
 
-	session, err := s.shared.session.getLiveSession(ctx, in.UserID, in.SessionID, now)
+	session, err := s.internal.auth.getLiveSession(ctx, in.UserID, in.SessionID, now)
 	if err != nil {
 		return err
 	}
@@ -391,13 +391,13 @@ func (s *Service) LogoutOtherSessions(ctx context.Context, in input.LogoutOtherS
 			return err
 		}
 		ids = revoked
-		return s.shared.session.writeRevokeLogs(ctx, in.UserID, ids, constant.SessionRevokeReasonLogoutOthers, domain.StoredClient{}, now)
+		return s.internal.auth.writeRevokeLogs(ctx, in.UserID, ids, constant.SessionRevokeReasonLogoutOthers, domain.StoredClient{}, now)
 	})
 	if err != nil {
 		return err
 	}
 
-	s.shared.session.revokeAndKick(in.UserID, ids, now)
+	s.internal.auth.revokeAndKick(in.UserID, ids, now)
 	return nil
 }
 
