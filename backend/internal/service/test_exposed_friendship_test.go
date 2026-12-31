@@ -145,8 +145,8 @@ func TestSendFriendRequestHonorsNobodyAndBlocks(t *testing.T) {
 	sam := registerUser(t, env.authEnv, "sam", "sam@example.com")
 	pat := registerUser(t, env.authEnv, "pat", "pat@example.com")
 
-	nobody := constant.WhoCanFriendRequestNobody
-	if _, err := env.svc.UpdateSettings(ctx, input.UpdateSettings{UserID: sam.ID, WhoCanFriendRequest: &nobody}); err != nil {
+	nobody := constant.WhoCanSendFriendRequestsNobody
+	if _, err := env.svc.UpdateSettings(ctx, input.UpdateSettings{UserID: sam.ID, WhoCanSendFriendRequests: &nobody}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := env.svc.SendFriendRequest(ctx, input.SendFriendRequest{UserID: ali.ID, OtherID: sam.ID}); !errors.Is(err, errcore.New(ctx, errs.UserNotAcceptingFriendRequestsKey)) {

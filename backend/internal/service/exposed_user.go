@@ -22,34 +22,42 @@ func IsDND(settings model.UserSettings) bool {
 // 			Account
 // ================================
 
+// ✅ CHECKED
 // Account returns the authenticated user with own presence fields.
 func (s *Service) Account(ctx context.Context, userID id.User) (output.Account, error) {
 
-	// Check the caller is a live account
+	// Check the caller account is active
 	user, err := s.repo.User.GetByID(ctx, userID)
 	if err != nil {
 		return output.Account{}, err
 	}
 
+	// Get the self presence
 	status, lastSeen, err := s.shared.presence.selfPresence(ctx, userID)
 	if err != nil {
 		return output.Account{}, err
 	}
-	return output.Account{User: user, Status: status, LastSeenAt: lastSeen}, nil
+	return output.Account{
+		User:       user,
+		Status:     status,
+		LastSeenAt: lastSeen,
+	}, nil
 }
 
 // ================================
 // 			GetSettings
 // ================================
 
+// ✅ CHECKED
 // GetSettings returns the authenticated user's settings.
 func (s *Service) GetSettings(ctx context.Context, userID id.User) (model.UserSettings, error) {
 
-	// Check the caller is a live account
+	// Check the caller account is active
 	if _, err := s.repo.User.GetByID(ctx, userID); err != nil {
 		return model.UserSettings{}, err
 	}
 
+	// Get the user settings
 	return s.repo.User.Settings.Get(ctx, userID)
 }
 
@@ -60,52 +68,43 @@ func (s *Service) GetSettings(ctx context.Context, userID id.User) (model.UserSe
 // UpdateSettings applies a partial settings patch and publishes the result.
 func (s *Service) UpdateSettings(ctx context.Context, in input.UpdateSettings) (model.UserSettings, error) {
 
-	// Check the caller is a live account
+	// Check the caller account is active
 	if _, err := s.repo.User.GetByID(ctx, in.UserID); err != nil {
 		return model.UserSettings{}, err
 	}
 
-	// Load the current settings
+	// Load the current user settings
 	current, err := s.repo.User.Settings.Get(ctx, in.UserID)
 	if err != nil {
 		return model.UserSettings{}, err
 	}
 
-	values := map[string]any{}
-	if in.PresenceMode != nil {
-		values["presence_mode"] = *in.PresenceMode
-	}
-	if in.PresenceVisibility != nil {
-		values["presence_visibility"] = *in.PresenceVisibility
-	}
-	if in.LastSeenVisibility != nil {
-		values["last_seen_visibility"] = *in.LastSeenVisibility
-	}
-	if in.WhoCanMessage != nil {
-		values["who_can_message"] = *in.WhoCanMessage
-	}
-	if in.WhoCanFriendRequest != nil {
-		values["who_can_friend_request"] = *in.WhoCanFriendRequest
-	}
-	if in.WhoCanAddToGroups != nil {
-		values["who_can_add_to_groups"] = *in.WhoCanAddToGroups
-	}
+	// Prepare the settings values
+	values := s.internal.user.prepareSettingsValues(in)
 	if len(values) == 0 {
 		return current, nil
 	}
 
 	now := s.clock.Now()
+
+	// Update the user settings
 	updated, err := s.repo.User.Settings.Update(ctx, in.UserID, values, now)
 	if err != nil {
 		return model.UserSettings{}, err
 	}
 
+	// Publish the event
 	s.pub.PublishEvent([]id.User{in.UserID}, s.events.UserSettingsUpdated(updated))
+
 	if in.PresenceMode != nil && *in.PresenceMode != current.PresenceMode {
-		previous := s.shared.presence.effectiveStatus(in.UserID, current.PresenceMode)
-		next := s.shared.presence.effectiveStatus(in.UserID, updated.PresenceMode)
-		if previous != next {
-			s.internal.user.publishPresence(ctx, in.UserID, next)
+
+		// Get the effective presence status
+		previousStatus := s.shared.presence.effectiveStatus(in.UserID, current.PresenceMode)
+		nextStatus := s.shared.presence.effectiveStatus(in.UserID, updated.PresenceMode)
+
+		// Publish the presence if the status has changed
+		if previousStatus != nextStatus {
+			s.internal.user.publishPresence(ctx, in.UserID, nextStatus)
 		}
 	}
 	return updated, nil
@@ -209,7 +208,7 @@ func (s *Service) HandleDisconnect(ctx context.Context, userID id.User) error {
 // 	CheckCanSendFriendRequest
 // ================================
 
-// CheckCanSendFriendRequest enforces blocks and who_can_friend_request for a new request.
+// CheckCanSendFriendRequest enforces blocks and who_can_send_friend_requests for a new request.
 // Existing friends and already-pending requests are left to the caller.
 func (s *Service) CheckCanSendFriendRequest(ctx context.Context, sender, target id.User) error {
 	if err := s.shared.access.rejectWhenBlocked(ctx, sender, target); err != nil {
@@ -227,7 +226,7 @@ func (s *Service) CheckCanSendFriendRequest(ctx context.Context, sender, target 
 	if err != nil {
 		return err
 	}
-	if settings.WhoCanFriendRequest == constant.WhoCanFriendRequestNobody {
+	if settings.WhoCanSendFriendRequests == constant.WhoCanSendFriendRequestsNobody {
 		return errcore.New(ctx, errs.UserNotAcceptingFriendRequestsKey)
 	}
 	return nil

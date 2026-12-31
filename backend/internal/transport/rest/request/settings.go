@@ -8,12 +8,12 @@ import (
 
 // UpdateSettings is the body for PATCH /auth/settings.
 type UpdateSettings struct {
-	PresenceMode        *string `json:"presence_mode" validate:"omitempty,presence_mode"`
-	PresenceVisibility  *string `json:"presence_visibility" validate:"omitempty,visibility"`
-	LastSeenVisibility  *string `json:"last_seen_visibility" validate:"omitempty,visibility"`
-	WhoCanMessage       *string `json:"who_can_message" validate:"omitempty,who_can_message"`
-	WhoCanFriendRequest *string `json:"who_can_friend_request" validate:"omitempty,who_can_friend_request"`
-	WhoCanAddToGroups   *string `json:"who_can_add_to_groups" validate:"omitempty,who_can_add_to_groups"`
+	PresenceMode             *string `json:"presence_mode" validate:"omitempty,presence_mode"`
+	PresenceVisibility       *string `json:"presence_visibility" validate:"omitempty,visibility"`
+	LastSeenVisibility       *string `json:"last_seen_visibility" validate:"omitempty,visibility"`
+	WhoCanMessage            *string `json:"who_can_message" validate:"omitempty,who_can_message"`
+	WhoCanSendFriendRequests *string `json:"who_can_send_friend_requests" validate:"omitempty,who_can_send_friend_requests"`
+	WhoCanAddToGroups        *string `json:"who_can_add_to_groups" validate:"omitempty,who_can_add_to_groups"`
 }
 
 func (r *UpdateSettings) PrepareForValidation() {}
@@ -36,9 +36,9 @@ func (r UpdateSettings) ToInput(userID id.User) input.UpdateSettings {
 		value := constant.WhoCanMessage(*r.WhoCanMessage)
 		out.WhoCanMessage = &value
 	}
-	if r.WhoCanFriendRequest != nil {
-		value := constant.WhoCanFriendRequest(*r.WhoCanFriendRequest)
-		out.WhoCanFriendRequest = &value
+	if r.WhoCanSendFriendRequests != nil {
+		value := constant.WhoCanSendFriendRequests(*r.WhoCanSendFriendRequests)
+		out.WhoCanSendFriendRequests = &value
 	}
 	if r.WhoCanAddToGroups != nil {
 		value := constant.WhoCanAddToGroups(*r.WhoCanAddToGroups)

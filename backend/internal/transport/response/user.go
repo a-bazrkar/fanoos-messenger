@@ -2,6 +2,7 @@ package response
 
 import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/domain/output"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/constant"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
@@ -32,13 +33,13 @@ type Account struct {
 
 // Settings is the authenticated user's privacy and notification settings.
 type Settings struct {
-	PresenceMode        string       `json:"presence_mode"`
-	PresenceVisibility  string       `json:"presence_visibility"`
-	LastSeenVisibility  string       `json:"last_seen_visibility"`
-	WhoCanMessage       string       `json:"who_can_message"`
-	WhoCanFriendRequest string       `json:"who_can_friend_request"`
-	WhoCanAddToGroups   string       `json:"who_can_add_to_groups"`
-	UpdatedAt           timer.Millis `json:"updated_at"`
+	PresenceMode             string       `json:"presence_mode"`
+	PresenceVisibility       string       `json:"presence_visibility"`
+	LastSeenVisibility       string       `json:"last_seen_visibility"`
+	WhoCanMessage            string       `json:"who_can_message"`
+	WhoCanSendFriendRequests string       `json:"who_can_send_friend_requests"`
+	WhoCanAddToGroups        string       `json:"who_can_add_to_groups"`
+	UpdatedAt                timer.Millis `json:"updated_at"`
 }
 
 // Friendship is the shape of a friendship a client sees.
@@ -100,13 +101,13 @@ func (b *Builder) User(u model.User) User {
 }
 
 // Account builds the authenticated user's profile from fields already loaded on u.
-func (b *Builder) Account(u model.User, status string, lastSeenAt *timer.Millis) Account {
+func (b *Builder) Account(u model.User, status constant.PresenceMode, lastSeenAt *timer.Millis) Account {
 	out := Account{
 		ID:           u.ID,
 		Username:     u.Username,
 		DisplayName:  u.DisplayName,
 		AvatarFileID: u.AvatarFileID,
-		Status:       status,
+		Status:       string(status),
 		LastSeenAt:   lastSeenAt,
 		Email:        u.Email,
 		CreatedAt:    u.CreatedAt,
@@ -168,13 +169,13 @@ func (b *Builder) Auth(a output.Auth) Auth {
 // Settings builds the authenticated user's settings from fields already loaded on s.
 func (b *Builder) Settings(s model.UserSettings) Settings {
 	return Settings{
-		PresenceMode:        string(s.PresenceMode),
-		PresenceVisibility:  string(s.PresenceVisibility),
-		LastSeenVisibility:  string(s.LastSeenVisibility),
-		WhoCanMessage:       string(s.WhoCanMessage),
-		WhoCanFriendRequest: string(s.WhoCanFriendRequest),
-		WhoCanAddToGroups:   string(s.WhoCanAddToGroups),
-		UpdatedAt:           s.UpdatedAt,
+		PresenceMode:             string(s.PresenceMode),
+		PresenceVisibility:       string(s.PresenceVisibility),
+		LastSeenVisibility:       string(s.LastSeenVisibility),
+		WhoCanMessage:            string(s.WhoCanMessage),
+		WhoCanSendFriendRequests: string(s.WhoCanSendFriendRequests),
+		WhoCanAddToGroups:        string(s.WhoCanAddToGroups),
+		UpdatedAt:                s.UpdatedAt,
 	}
 }
 

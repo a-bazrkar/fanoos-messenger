@@ -26,14 +26,14 @@ func (User) TableName() string {
 }
 
 type UserSettings struct {
-	UserID              id.User `gorm:"primaryKey"`
-	PresenceMode        constant.PresenceMode
-	PresenceVisibility  constant.Visibility
-	LastSeenVisibility  constant.Visibility
-	WhoCanMessage       constant.WhoCanMessage
-	WhoCanFriendRequest constant.WhoCanFriendRequest
-	WhoCanAddToGroups   constant.WhoCanAddToGroups
-	UpdatedAt           timer.Millis `gorm:"autoUpdateTime:false"`
+	UserID                   id.User `gorm:"primaryKey"`
+	PresenceMode             constant.PresenceMode
+	PresenceVisibility       constant.Visibility
+	LastSeenVisibility       constant.Visibility
+	WhoCanMessage            constant.WhoCanMessage
+	WhoCanSendFriendRequests constant.WhoCanSendFriendRequests
+	WhoCanAddToGroups        constant.WhoCanAddToGroups
+	UpdatedAt                timer.Millis `gorm:"autoUpdateTime:false"`
 
 	// relations
 	User *User

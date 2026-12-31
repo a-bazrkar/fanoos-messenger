@@ -33,7 +33,7 @@ Register and login take `device_key`, the client-generated identifier stored on 
 
 ## User settings
 
-`GET /auth/settings` returns the authenticated user's settings: `presence_mode`, `presence_visibility`, `last_seen_visibility`, `who_can_message`, `who_can_friend_request`, `who_can_add_to_groups`, and `updated_at`. `presence_mode` is `online`, `dnd`, or `offline`.
+`GET /auth/settings` returns the authenticated user's settings: `presence_mode`, `presence_visibility`, `last_seen_visibility`, `who_can_message`, `who_can_send_friend_requests`, `who_can_add_to_groups`, and `updated_at`. `presence_mode` is `online`, `dnd`, or `offline`.
 
 `PATCH /auth/settings` updates any subset of those fields. Enum values are checked by request rules. A successful patch publishes `user.settings_updated` to that user's own devices. Changing `presence_mode` also publishes `user.presence_changed` when the effective status changes.
 
@@ -61,7 +61,7 @@ A friendship is one row per unordered pair. Status is `pending` or `accepted`. A
 
 Sending a friend request creates a pending row with the caller as requester. Sending the same outgoing request again returns the existing row and publishes nothing. If the other user already sent a pending request, sending accepts it. Already accepted friends get `friend.already_exists`.
 
-A new request is denied when either user has blocked the other, or when the target's `who_can_friend_request` is `nobody`. Existing friends and already-pending requests skip that privacy check. Accepting an incoming request, including the auto-accept on send, still checks blocks and skips `who_can_friend_request`.
+A new request is denied when either user has blocked the other, or when the target's `who_can_send_friend_requests` is `nobody`. Existing friends and already-pending requests skip that privacy check. Accepting an incoming request, including the auto-accept on send, still checks blocks and skips `who_can_send_friend_requests`.
 
 Only the addressee can accept. The requester accepting gets `friend.access_denied`. Accepting an already accepted pair returns the row.
 

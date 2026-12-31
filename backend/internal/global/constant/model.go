@@ -23,11 +23,11 @@ const (
 	WhoCanMessageFriends  WhoCanMessage = "friends"
 )
 
-type WhoCanFriendRequest string
+type WhoCanSendFriendRequests string
 
 const (
-	WhoCanFriendRequestEveryone WhoCanFriendRequest = "everyone"
-	WhoCanFriendRequestNobody   WhoCanFriendRequest = "nobody"
+	WhoCanSendFriendRequestsEveryone WhoCanSendFriendRequests = "everyone"
+	WhoCanSendFriendRequestsNobody   WhoCanSendFriendRequests = "nobody"
 )
 
 type WhoCanAddToGroups string

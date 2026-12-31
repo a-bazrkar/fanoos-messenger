@@ -77,14 +77,14 @@ func (s *Service) Register(ctx context.Context, in input.Register) (output.Auth,
 
 		// Create the user settings
 		if _, err := s.repo.User.Settings.Create(ctx, &model.UserSettings{
-			UserID:              user.ID,
-			PresenceMode:        constant.PresenceModeOnline,
-			PresenceVisibility:  constant.VisibilityEveryone,
-			LastSeenVisibility:  constant.VisibilityEveryone,
-			WhoCanMessage:       constant.WhoCanMessageEveryone,
-			WhoCanFriendRequest: constant.WhoCanFriendRequestEveryone,
-			WhoCanAddToGroups:   constant.WhoCanAddToGroupsEveryone,
-			UpdatedAt:           now,
+			UserID:                   user.ID,
+			PresenceMode:             constant.PresenceModeOnline,
+			PresenceVisibility:       constant.VisibilityEveryone,
+			LastSeenVisibility:       constant.VisibilityEveryone,
+			WhoCanMessage:            constant.WhoCanMessageEveryone,
+			WhoCanSendFriendRequests: constant.WhoCanSendFriendRequestsEveryone,
+			WhoCanAddToGroups:        constant.WhoCanAddToGroupsEveryone,
+			UpdatedAt:                now,
 		}); err != nil {
 			return err
 		}

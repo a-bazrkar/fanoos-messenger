@@ -10,21 +10,35 @@ import (
 
 type sharedPresence struct{ svc *Service }
 
-func (h sharedPresence) selfPresence(ctx context.Context, userID id.User) (string, *timer.Millis, error) {
+// ✅ CHECKED
+// selfPresence returns the self presence status and last seen at.
+func (h sharedPresence) selfPresence(ctx context.Context, userID id.User,
+) (constant.PresenceMode, *timer.Millis, error) {
+
+	// Get the user settings
 	settings, err := h.svc.repo.User.Settings.Get(ctx, userID)
 	if err != nil {
 		return "", nil, err
 	}
+
+	// Get the user presence
 	presence, err := h.svc.repo.User.Presence.Get(ctx, userID)
 	if err != nil {
 		return "", nil, err
 	}
-	return string(h.effectiveStatus(userID, settings.PresenceMode)), presence.LastSeenAt, nil
+
+	status := h.effectiveStatus(userID, settings.PresenceMode)
+
+	return status, presence.LastSeenAt, nil
 }
 
-func (h sharedPresence) effectiveStatus(userID id.User, chosen constant.PresenceMode) constant.PresenceMode {
+// effectiveStatus returns the effective presence status based on the user settings and session status.
+func (h sharedPresence) effectiveStatus(userID id.User, presenceMode constant.PresenceMode,
+) constant.PresenceMode {
+
 	if !h.svc.sessions.IsOnline(userID) {
 		return constant.PresenceModeOffline
 	}
-	return chosen
+
+	return presenceMode
 }

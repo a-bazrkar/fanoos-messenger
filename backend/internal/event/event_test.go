@@ -49,7 +49,7 @@ func TestFactoryNamesAndPayloads(t *testing.T) {
 	settings := model.UserSettings{
 		UserID: 33, PresenceMode: constant.PresenceModeOnline,
 		PresenceVisibility: constant.VisibilityEveryone, LastSeenVisibility: constant.VisibilityEveryone,
-		WhoCanMessage: constant.WhoCanMessageEveryone, WhoCanFriendRequest: constant.WhoCanFriendRequestEveryone,
+		WhoCanMessage: constant.WhoCanMessageEveryone, WhoCanSendFriendRequests: constant.WhoCanSendFriendRequestsEveryone,
 		WhoCanAddToGroups: constant.WhoCanAddToGroupsEveryone, UpdatedAt: now,
 	}
 	pinnedBy := id.User(33)

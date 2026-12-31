@@ -73,11 +73,11 @@ type LogoutLoginSession struct {
 
 // UpdateSettings patches the authenticated user's settings.
 type UpdateSettings struct {
-	UserID              id.User
-	PresenceMode        *constant.PresenceMode
-	PresenceVisibility  *constant.Visibility
-	LastSeenVisibility  *constant.Visibility
-	WhoCanMessage       *constant.WhoCanMessage
-	WhoCanFriendRequest *constant.WhoCanFriendRequest
-	WhoCanAddToGroups   *constant.WhoCanAddToGroups
+	UserID                   id.User
+	PresenceMode             *constant.PresenceMode
+	PresenceVisibility       *constant.Visibility
+	LastSeenVisibility       *constant.Visibility
+	WhoCanMessage            *constant.WhoCanMessage
+	WhoCanSendFriendRequests *constant.WhoCanSendFriendRequests
+	WhoCanAddToGroups        *constant.WhoCanAddToGroups
 }

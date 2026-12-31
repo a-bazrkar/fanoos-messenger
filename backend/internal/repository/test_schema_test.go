@@ -64,7 +64,7 @@ func TestSchemaRoundTrip(t *testing.T) {
 	if _, err := settingsRepo.Create(ctx, &model.UserSettings{
 		UserID: user.ID, PresenceMode: constant.PresenceModeOnline,
 		PresenceVisibility: constant.VisibilityEveryone, LastSeenVisibility: constant.VisibilityEveryone,
-		WhoCanMessage: constant.WhoCanMessageEveryone, WhoCanFriendRequest: constant.WhoCanFriendRequestEveryone,
+		WhoCanMessage: constant.WhoCanMessageEveryone, WhoCanSendFriendRequests: constant.WhoCanSendFriendRequestsEveryone,
 		WhoCanAddToGroups: constant.WhoCanAddToGroupsEveryone, UpdatedAt: now,
 	}); err != nil {
 		t.Fatal(err)

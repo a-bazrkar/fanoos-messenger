@@ -52,7 +52,7 @@ func TestRegisterInsertsDefaultSettingsAndPresence(t *testing.T) {
 		settings.PresenceVisibility != constant.VisibilityEveryone ||
 		settings.LastSeenVisibility != constant.VisibilityEveryone ||
 		settings.WhoCanMessage != constant.WhoCanMessageEveryone ||
-		settings.WhoCanFriendRequest != constant.WhoCanFriendRequestEveryone ||
+		settings.WhoCanSendFriendRequests != constant.WhoCanSendFriendRequestsEveryone ||
 		settings.WhoCanAddToGroups != constant.WhoCanAddToGroupsEveryone {
 		t.Fatalf("settings = %+v", settings)
 	}
@@ -302,14 +302,14 @@ func TestContactRules(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	nobodyReq := constant.WhoCanFriendRequestNobody
+	nobodyReq := constant.WhoCanSendFriendRequestsNobody
 	friendsMsg := constant.WhoCanMessageFriends
 	nobodyGroup := constant.WhoCanAddToGroupsNobody
 	if _, err := env.svc.UpdateSettings(ctx, input.UpdateSettings{
-		UserID:              target.ID,
-		WhoCanFriendRequest: &nobodyReq,
-		WhoCanMessage:       &friendsMsg,
-		WhoCanAddToGroups:   &nobodyGroup,
+		UserID:                   target.ID,
+		WhoCanSendFriendRequests: &nobodyReq,
+		WhoCanMessage:            &friendsMsg,
+		WhoCanAddToGroups:        &nobodyGroup,
 	}); err != nil {
 		t.Fatal(err)
 	}

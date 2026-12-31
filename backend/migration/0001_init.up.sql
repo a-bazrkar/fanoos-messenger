@@ -38,14 +38,14 @@ CREATE TABLE user_settings (
         CHECK (last_seen_visibility IN ('everyone', 'friends', 'nobody')),
 
     -- who can reach me
-    who_can_message        TEXT NOT NULL
+    who_can_message               TEXT NOT NULL
         CHECK (who_can_message IN ('everyone', 'friends')),
-    who_can_friend_request TEXT NOT NULL
-        CHECK (who_can_friend_request IN ('everyone', 'nobody')),
-    who_can_add_to_groups  TEXT NOT NULL
+    who_can_send_friend_requests  TEXT NOT NULL
+        CHECK (who_can_send_friend_requests IN ('everyone', 'nobody')),
+    who_can_add_to_groups         TEXT NOT NULL
         CHECK (who_can_add_to_groups IN ('everyone', 'friends', 'nobody')),
 
-    updated_at             INTEGER NOT NULL
+    updated_at                    INTEGER NOT NULL
 
 ) STRICT;
 
