@@ -287,7 +287,7 @@ func TestLogoutRevokeLogsHaveNullLocation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := env.svc.Logout(ctx, input.Logout{UserID: registered.User.ID, SessionID: registered.SessionID}); err != nil {
+	if err := env.svc.Logout(ctx, registered.User.ID, registered.SessionID); err != nil {
 		t.Fatal(err)
 	}
 	logs := listLogs(t, env, registered.SessionID, constant.SessionLogEventRevoke)
@@ -385,7 +385,7 @@ func TestSessionLogsForLoginRotateRevoke(t *testing.T) {
 	if logs := listLogs(t, env, registered.SessionID, constant.SessionLogEventRotate); len(logs) != 1 || logs[0].TokenHash == nil || *logs[0].TokenHash != issuedHash {
 		t.Fatalf("rotate logs = %+v", logs)
 	}
-	if err := env.svc.Logout(ctx, input.Logout{UserID: registered.User.ID, SessionID: registered.SessionID}); err != nil {
+	if err := env.svc.Logout(ctx, registered.User.ID, registered.SessionID); err != nil {
 		t.Fatal(err)
 	}
 	if logs := listLogs(t, env, registered.SessionID, constant.SessionLogEventRevoke); len(logs) != 1 {
@@ -414,7 +414,7 @@ func TestSessionLoggingOffWritesNothing(t *testing.T) {
 	if _, err := env.svc.Refresh(ctx, input.Refresh{RefreshToken: registered.RefreshToken}); err != nil {
 		t.Fatal(err)
 	}
-	if err := env.svc.Logout(ctx, input.Logout{UserID: registered.User.ID, SessionID: registered.SessionID}); err != nil {
+	if err := env.svc.Logout(ctx, registered.User.ID, registered.SessionID); err != nil {
 		t.Fatal(err)
 	}
 	var count int64

@@ -38,22 +38,6 @@ type Refresh struct {
 	IP           string
 }
 
-// Logout revokes the current session.
-type Logout struct {
-	UserID    id.User
-	SessionID id.Session
-}
-
-// LogoutAll revokes every session for the user.
-type LogoutAll struct {
-	UserID id.User
-}
-
-// Me loads the authenticated account.
-type Me struct {
-	UserID id.User
-}
-
 // ChangePassword updates the password and revokes other sessions.
 type ChangePassword struct {
 	UserID          id.User
@@ -62,23 +46,11 @@ type ChangePassword struct {
 	NewPassword     string
 }
 
-// ListSessions lists active sessions for the user.
-type ListSessions struct {
-	UserID    id.User
-	SessionID id.Session
-}
-
 // LogoutSession revokes one session.
 type LogoutSession struct {
 	UserID    id.User
 	SessionID id.Session
 	TargetID  id.Session
-}
-
-// LogoutOtherSessions revokes every session except the current one.
-type LogoutOtherSessions struct {
-	UserID    id.User
-	SessionID id.Session
 }
 
 // Authenticate checks a presented access token.
@@ -97,11 +69,6 @@ type LogoutLoginSession struct {
 	Login    string
 	Password string
 	TargetID id.Session
-}
-
-// GetSettings loads the authenticated user's settings.
-type GetSettings struct {
-	UserID id.User
 }
 
 // UpdateSettings patches the authenticated user's settings.

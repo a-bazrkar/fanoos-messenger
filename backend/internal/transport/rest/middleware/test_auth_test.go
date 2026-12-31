@@ -71,7 +71,7 @@ func TestAuthRejectsMissingAndRevokedTokens(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.Logout(context.Background(), input.Logout{UserID: identity.UserID, SessionID: identity.SessionID}); err != nil {
+	if err := svc.Logout(context.Background(), identity.UserID, identity.SessionID); err != nil {
 		t.Fatal(err)
 	}
 

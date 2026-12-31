@@ -248,12 +248,12 @@ func (s *Service) Refresh(ctx context.Context, in input.Refresh) (output.Auth, e
 
 // ✅ CHECKED
 // Logout revokes the current session.
-func (s *Service) Logout(ctx context.Context, in input.Logout) error {
+func (s *Service) Logout(ctx context.Context, userID id.User, sessionID id.Session) error {
 
 	now := s.clock.Now()
 
 	// get the active session
-	session, err := s.internal.auth.getLiveSession(ctx, in.UserID, in.SessionID, now)
+	session, err := s.internal.auth.getLiveSession(ctx, userID, sessionID, now)
 	if err != nil {
 		return err
 	}
@@ -262,7 +262,7 @@ func (s *Service) Logout(ctx context.Context, in input.Logout) error {
 	err = s.transactor.Run(ctx, func(ctx context.Context) error {
 
 		// revoke the session
-		ok, err := s.repo.User.Session.Revoke(ctx, in.UserID, session.ID, now)
+		ok, err := s.repo.User.Session.Revoke(ctx, userID, session.ID, now)
 		if err != nil {
 			return err
 		}
@@ -273,7 +273,7 @@ func (s *Service) Logout(ctx context.Context, in input.Logout) error {
 		}
 
 		// write the revoke log
-		return s.internal.auth.writeRevokeLog(ctx, in.UserID, session.ID, constant.SessionLogReasonKeyLogout, domain.LocationMetadata{}, nil, now)
+		return s.internal.auth.writeRevokeLog(ctx, userID, session.ID, constant.SessionLogReasonKeyLogout, domain.LocationMetadata{}, nil, now)
 	})
 
 	// Check if the transaction failed
@@ -282,7 +282,7 @@ func (s *Service) Logout(ctx context.Context, in input.Logout) error {
 	}
 
 	// revoke and kick the session
-	s.internal.auth.revokeAndKick(in.UserID, session.ID, now)
+	s.internal.auth.revokeAndKick(userID, session.ID, now)
 
 	return nil
 }
@@ -293,7 +293,7 @@ func (s *Service) Logout(ctx context.Context, in input.Logout) error {
 
 // ✅ CHECKED
 // LogoutAll revokes every session and disconnects sockets.
-func (s *Service) LogoutAll(ctx context.Context, in input.LogoutAll) error {
+func (s *Service) LogoutAll(ctx context.Context, userID id.User) error {
 
 	now := s.clock.Now()
 	var ids []id.Session
@@ -302,7 +302,7 @@ func (s *Service) LogoutAll(ctx context.Context, in input.LogoutAll) error {
 	err := s.transactor.Run(ctx, func(ctx context.Context) error {
 
 		// revoke all sessions
-		revoked, err := s.repo.User.Session.RevokeAllByUser(ctx, in.UserID, now)
+		revoked, err := s.repo.User.Session.RevokeAllByUser(ctx, userID, now)
 		if err != nil {
 			return err
 		}
@@ -310,7 +310,7 @@ func (s *Service) LogoutAll(ctx context.Context, in input.LogoutAll) error {
 		ids = revoked
 
 		// write the revoke logs
-		return s.internal.auth.writeRevokeLogs(ctx, in.UserID, ids, constant.SessionLogReasonKeyLogout, domain.LocationMetadata{}, nil, now)
+		return s.internal.auth.writeRevokeLogs(ctx, userID, ids, constant.SessionLogReasonKeyLogout, domain.LocationMetadata{}, nil, now)
 	})
 
 	// Check if the transaction failed
@@ -319,7 +319,7 @@ func (s *Service) LogoutAll(ctx context.Context, in input.LogoutAll) error {
 	}
 
 	// revoke and kick all sessions
-	s.internal.auth.revokeAndKickMany(in.UserID, ids, now)
+	s.internal.auth.revokeAndKickMany(userID, ids, now)
 
 	return nil
 }
@@ -379,15 +379,15 @@ func (s *Service) ChangePassword(ctx context.Context, in input.ChangePassword) e
 // ================================
 
 // ListSessions returns active sessions for the user.
-func (s *Service) ListSessions(ctx context.Context, in input.ListSessions) ([]output.Session, error) {
-	rows, err := s.repo.User.Session.ListActiveByUser(ctx, in.UserID, s.clock.Now())
+func (s *Service) ListSessions(ctx context.Context, userID id.User, sessionID id.Session) ([]output.Session, error) {
+	rows, err := s.repo.User.Session.ListActiveByUser(ctx, userID, s.clock.Now())
 	if err != nil {
 		return nil, err
 	}
 
 	out := make([]output.Session, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, output.Session{Session: row, Current: row.ID == in.SessionID})
+		out = append(out, output.Session{Session: row, Current: row.ID == sessionID})
 	}
 	return out, nil
 }
@@ -431,28 +431,28 @@ func (s *Service) LogoutSession(ctx context.Context, in input.LogoutSession) err
 // ================================
 
 // LogoutOtherSessions revokes every session except the current one.
-func (s *Service) LogoutOtherSessions(ctx context.Context, in input.LogoutOtherSessions) error {
+func (s *Service) LogoutOtherSessions(ctx context.Context, userID id.User, sessionID id.Session) error {
 	now := s.clock.Now()
 
-	session, err := s.internal.auth.getLiveSession(ctx, in.UserID, in.SessionID, now)
+	session, err := s.internal.auth.getLiveSession(ctx, userID, sessionID, now)
 	if err != nil {
 		return err
 	}
 
 	var ids []id.Session
 	err = s.transactor.Run(ctx, func(ctx context.Context) error {
-		revoked, err := s.repo.User.Session.RevokeOthersByUser(ctx, in.UserID, session.ID, now)
+		revoked, err := s.repo.User.Session.RevokeOthersByUser(ctx, userID, session.ID, now)
 		if err != nil {
 			return err
 		}
 		ids = revoked
-		return s.internal.auth.writeRevokeLogs(ctx, in.UserID, ids, constant.SessionLogReasonKeyLogout, domain.LocationMetadata{}, nil, now)
+		return s.internal.auth.writeRevokeLogs(ctx, userID, ids, constant.SessionLogReasonKeyLogout, domain.LocationMetadata{}, nil, now)
 	})
 	if err != nil {
 		return err
 	}
 
-	s.internal.auth.revokeAndKickMany(in.UserID, ids, now)
+	s.internal.auth.revokeAndKickMany(userID, ids, now)
 	return nil
 }
 
@@ -466,7 +466,7 @@ func (s *Service) ListLoginSessions(ctx context.Context, in input.ListLoginSessi
 	if err != nil {
 		return nil, err
 	}
-	return s.ListSessions(ctx, input.ListSessions{UserID: user.ID})
+	return s.ListSessions(ctx, user.ID, 0)
 }
 
 // ================================

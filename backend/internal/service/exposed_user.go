@@ -23,15 +23,15 @@ func IsDND(settings model.UserSettings) bool {
 // ================================
 
 // Account returns the authenticated user with own presence fields.
-func (s *Service) Account(ctx context.Context, in input.Me) (output.Account, error) {
+func (s *Service) Account(ctx context.Context, userID id.User) (output.Account, error) {
 
 	// Check the caller is a live account
-	user, err := s.shared.user.me(ctx, in.UserID)
+	user, err := s.shared.user.me(ctx, userID)
 	if err != nil {
 		return output.Account{}, err
 	}
 
-	status, lastSeen, err := s.shared.presence.selfPresence(ctx, in.UserID)
+	status, lastSeen, err := s.shared.presence.selfPresence(ctx, userID)
 	if err != nil {
 		return output.Account{}, err
 	}
@@ -43,14 +43,14 @@ func (s *Service) Account(ctx context.Context, in input.Me) (output.Account, err
 // ================================
 
 // GetSettings returns the authenticated user's settings.
-func (s *Service) GetSettings(ctx context.Context, in input.GetSettings) (model.UserSettings, error) {
+func (s *Service) GetSettings(ctx context.Context, userID id.User) (model.UserSettings, error) {
 
 	// Check the caller is a live account
-	if _, err := s.shared.user.me(ctx, in.UserID); err != nil {
+	if _, err := s.shared.user.me(ctx, userID); err != nil {
 		return model.UserSettings{}, err
 	}
 
-	return s.repo.User.Settings.Get(ctx, in.UserID)
+	return s.repo.User.Settings.Get(ctx, userID)
 }
 
 // ================================

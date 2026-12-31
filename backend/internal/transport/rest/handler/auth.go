@@ -3,7 +3,6 @@ package handler
 import (
 	"net/http"
 
-	"github.com/a-bazrkar/fanoos-messenger/backend/internal/domain/input"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/transport/rest/middleware"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/transport/rest/request"
 	"github.com/gin-gonic/gin"
@@ -69,10 +68,7 @@ func (h *Handler) Refresh(c *gin.Context) {
 
 // Logout revokes the current session.
 func (h *Handler) Logout(c *gin.Context) {
-	err := h.service.Logout(c.Request.Context(), input.Logout{
-		UserID:    middleware.UserID(c),
-		SessionID: middleware.SessionID(c),
-	})
+	err := h.service.Logout(c.Request.Context(), middleware.UserID(c), middleware.SessionID(c))
 	if err != nil {
 		_ = c.Error(err)
 		return
@@ -82,7 +78,7 @@ func (h *Handler) Logout(c *gin.Context) {
 
 // LogoutAll revokes every session for the user.
 func (h *Handler) LogoutAll(c *gin.Context) {
-	err := h.service.LogoutAll(c.Request.Context(), input.LogoutAll{UserID: middleware.UserID(c)})
+	err := h.service.LogoutAll(c.Request.Context(), middleware.UserID(c))
 	if err != nil {
 		_ = c.Error(err)
 		return
@@ -92,7 +88,7 @@ func (h *Handler) LogoutAll(c *gin.Context) {
 
 // Me returns the authenticated account.
 func (h *Handler) Me(c *gin.Context) {
-	account, err := h.service.Account(c.Request.Context(), input.Me{UserID: middleware.UserID(c)})
+	account, err := h.service.Account(c.Request.Context(), middleware.UserID(c))
 	if err != nil {
 		_ = c.Error(err)
 		return
@@ -102,7 +98,7 @@ func (h *Handler) Me(c *gin.Context) {
 
 // GetSettings returns the authenticated user's settings.
 func (h *Handler) GetSettings(c *gin.Context) {
-	settings, err := h.service.GetSettings(c.Request.Context(), input.GetSettings{UserID: middleware.UserID(c)})
+	settings, err := h.service.GetSettings(c.Request.Context(), middleware.UserID(c))
 	if err != nil {
 		_ = c.Error(err)
 		return
@@ -150,10 +146,7 @@ func (h *Handler) ChangePassword(c *gin.Context) {
 
 // ListSessions lists active sessions.
 func (h *Handler) ListSessions(c *gin.Context) {
-	sessions, err := h.service.ListSessions(c.Request.Context(), input.ListSessions{
-		UserID:    middleware.UserID(c),
-		SessionID: middleware.SessionID(c),
-	})
+	sessions, err := h.service.ListSessions(c.Request.Context(), middleware.UserID(c), middleware.SessionID(c))
 	if err != nil {
 		_ = c.Error(err)
 		return
@@ -182,10 +175,7 @@ func (h *Handler) LogoutSession(c *gin.Context) {
 
 // LogoutOtherSessions revokes every session except the current one.
 func (h *Handler) LogoutOtherSessions(c *gin.Context) {
-	err := h.service.LogoutOtherSessions(c.Request.Context(), input.LogoutOtherSessions{
-		UserID:    middleware.UserID(c),
-		SessionID: middleware.SessionID(c),
-	})
+	err := h.service.LogoutOtherSessions(c.Request.Context(), middleware.UserID(c), middleware.SessionID(c))
 	if err != nil {
 		_ = c.Error(err)
 		return

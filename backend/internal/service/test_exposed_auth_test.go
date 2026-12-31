@@ -195,7 +195,7 @@ func TestAuthRegisterLoginRefreshLogout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sessions, err := env.svc.ListSessions(ctx, input.ListSessions{UserID: again.User.ID, SessionID: identity.SessionID})
+	sessions, err := env.svc.ListSessions(ctx, again.User.ID, identity.SessionID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,7 +215,7 @@ func TestAuthRegisterLoginRefreshLogout(t *testing.T) {
 		t.Fatalf("old password = %v", err)
 	}
 
-	if err := env.svc.Logout(ctx, input.Logout{UserID: again.User.ID, SessionID: again.SessionID}); err != nil {
+	if err := env.svc.Logout(ctx, again.User.ID, again.SessionID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := env.svc.Authenticate(ctx, input.Authenticate{AccessToken: again.AccessToken}); !errors.Is(err, errcore.New(ctx, errs.AuthInvalidTokenKey)) {
@@ -674,9 +674,7 @@ func TestSessionRevokePublishesAndKicksThatSession(t *testing.T) {
 
 	env.pub.sessions = nil
 	env.sessions.sessionKicks = nil
-	if err := env.svc.LogoutOtherSessions(ctx, input.LogoutOtherSessions{
-		UserID: phone.User.ID, SessionID: phone.SessionID,
-	}); err != nil {
+	if err := env.svc.LogoutOtherSessions(ctx, phone.User.ID, phone.SessionID); err != nil {
 		t.Fatal(err)
 	}
 	assertSessionRevoked(t, env, phone.User.ID, tablet.SessionID)
@@ -715,7 +713,7 @@ func TestSessionRevokePublishesAndKicksThatSession(t *testing.T) {
 
 	env.pub.sessions = nil
 	env.sessions.sessionKicks = nil
-	if err := env.svc.Logout(ctx, input.Logout{UserID: phone.User.ID, SessionID: phone.SessionID}); err != nil {
+	if err := env.svc.Logout(ctx, phone.User.ID, phone.SessionID); err != nil {
 		t.Fatal(err)
 	}
 	assertSessionRevoked(t, env, phone.User.ID, phone.SessionID)
@@ -798,9 +796,7 @@ func TestRevokePathsDenyAndPublish(t *testing.T) {
 
 	env.pub.sessions = nil
 	env.sessions.sessionKicks = nil
-	if err := env.svc.LogoutOtherSessions(ctx, input.LogoutOtherSessions{
-		UserID: relogin.User.ID, SessionID: relogin.SessionID,
-	}); err != nil {
+	if err := env.svc.LogoutOtherSessions(ctx, relogin.User.ID, relogin.SessionID); err != nil {
 		t.Fatal(err)
 	}
 	assertRevokedPath(t, env, phone.User.ID, tablet.SessionID, tablet.AccessToken)
@@ -828,7 +824,7 @@ func TestRevokePathsDenyAndPublish(t *testing.T) {
 
 	env.pub.sessions = nil
 	env.sessions.sessionKicks = nil
-	if err := env.svc.Logout(ctx, input.Logout{UserID: relogin.User.ID, SessionID: relogin.SessionID}); err != nil {
+	if err := env.svc.Logout(ctx, relogin.User.ID, relogin.SessionID); err != nil {
 		t.Fatal(err)
 	}
 	assertRevokedPath(t, env, phone.User.ID, relogin.SessionID, relogin.AccessToken)
@@ -841,7 +837,7 @@ func TestRevokePathsDenyAndPublish(t *testing.T) {
 	}
 	env.pub.sessions = nil
 	env.sessions.sessionKicks = nil
-	if err := env.svc.LogoutAll(ctx, input.LogoutAll{UserID: again.User.ID}); err != nil {
+	if err := env.svc.LogoutAll(ctx, again.User.ID); err != nil {
 		t.Fatal(err)
 	}
 	assertRevokedPath(t, env, again.User.ID, again.SessionID, again.AccessToken)
