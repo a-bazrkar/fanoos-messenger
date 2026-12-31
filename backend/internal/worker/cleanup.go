@@ -7,6 +7,7 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/domain"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/constant"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/helper"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/logger"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
 )
@@ -109,6 +110,7 @@ func (c *Cleanup) writeExpireLogs(ctx context.Context, now timer.Millis) (int64,
 			SessionID: item.Session.ID,
 			UserID:    item.Session.UserID,
 			Event:     constant.SessionLogEventExpire,
+			TokenHash: helper.OptionalString(item.TokenHash),
 			IP:        item.Session.IP,
 			Country:   item.Session.Country,
 			City:      item.Session.City,

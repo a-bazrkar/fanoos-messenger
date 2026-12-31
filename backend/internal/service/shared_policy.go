@@ -2,10 +2,8 @@ package service
 
 import (
 	"context"
-	"strings"
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/domain"
-	"github.com/a-bazrkar/fanoos-messenger/backend/internal/domain/input"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/domain/output"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/errs"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/constant"
@@ -18,103 +16,145 @@ import (
 
 type sharedPolicy struct{ svc *Service }
 
-type replayAction int
-
-const (
-	replayGrace replayAction = iota
-	replayReject
-	replayRevoke
-)
-
+// ✅ CHECKED
+// shouldLog checks if the session log event should be logged based on the policy defined.
 func (h sharedPolicy) shouldLog(event constant.SessionLogEvent) bool {
+
 	if !h.svc.policy.SessionLogging {
 		return false
 	}
+
 	_, ok := h.svc.policy.SessionLogEvents[event]
 	return ok
 }
 
+// ✅ CHECKED
+// sessionExpiry calculates the session expiration time based on the policy defined.
+// this is effective when you set an absolute capacity on how long a session can live.
 func (h sharedPolicy) sessionExpiry(createdAt, now timer.Millis) timer.Millis {
-	expires := now.Add(h.svc.token.RefreshTTL())
+
+	tokenExpiresAt := now.Add(h.svc.token.RefreshTTL())
+
 	if h.svc.policy.MaxLifetime <= 0 {
-		return expires
+		return tokenExpiresAt
 	}
-	capAt := createdAt.Add(h.svc.policy.MaxLifetime)
-	if capAt < expires {
-		return capAt
+
+	capacityReachesAt := createdAt.Add(h.svc.policy.MaxLifetime)
+
+	if capacityReachesAt < tokenExpiresAt {
+		return capacityReachesAt
 	}
-	return expires
+
+	return tokenExpiresAt
 }
 
-func (h sharedPolicy) checkSessionLimit(ctx context.Context, userID id.User, now timer.Millis) error {
+// ✅ CHECKED
+// checkSessionCountLimit checks if the user has reached the maximum active session capacity limit.
+func (h sharedPolicy) checkSessionCountLimit(ctx context.Context, userID id.User, now timer.Millis) error {
+
 	if h.svc.policy.MaxActive <= 0 {
 		return nil
 	}
+
 	sessionCount, err := h.svc.repo.User.Session.CountActiveByUser(ctx, userID, now)
 	if err != nil {
 		return err
 	}
+
 	if sessionCount < int64(h.svc.policy.MaxActive) {
 		return nil
 	}
+
 	sessionList, err := h.svc.repo.User.Session.ListActiveByUser(ctx, userID, now)
 	if err != nil {
 		return err
 	}
-	sessionItems := make([]output.SessionLimitItem, 0, len(sessionList))
+
+	sessionItems := make([]output.SessionCountLimitItem, 0, len(sessionList))
 	for _, session := range sessionList {
+
 		name := session.Name
 		if name == nil {
 			name = session.UserAgent
 		}
-		sessionItems = append(sessionItems, output.SessionLimitItem{
-			ID: session.ID, Name: name, LastSeenAt: session.LastSeenAt, CreatedAt: session.CreatedAt,
+
+		sessionItems = append(sessionItems, output.SessionCountLimitItem{
+			ID:         session.ID,
+			Name:       name,
+			LastSeenAt: session.LastSeenAt,
+			CreatedAt:  session.CreatedAt,
 		})
 	}
+
 	return errcore.New(ctx, errs.AuthSessionLimitKey).WithClientMetadata(map[string]any{
 		"sessions": sessionItems,
 	})
 }
 
-func (h sharedPolicy) locationToStore(ip string, loc geoip.Location) (ipOut, countryOut, cityOut *string) {
+// ✅ CHECKED
+// prepareLocationMetadata prepares the location fields to store in the database.
+func (h sharedPolicy) prepareLocationMetadata(ip string, loc geoip.Location) (ipOut, countryOut, cityOut *string) {
+
 	if h.svc.policy.StoreIP {
 		ipOut = helper.OptionalString(ip)
 	}
+
 	if h.svc.policy.StoreCountry {
 		countryOut = helper.OptionalString(loc.Country)
 	}
+
 	if h.svc.policy.StoreCity {
 		cityOut = helper.OptionalString(loc.City)
 	}
+
 	return ipOut, countryOut, cityOut
 }
 
-func (h sharedPolicy) refreshReplay(rotatedAt, now timer.Millis) replayAction {
-	grace := h.svc.token.RefreshReuseGrace()
-	if grace > 0 && now.Sub(rotatedAt) <= grace {
-		return replayGrace
+// ✅ CHECKED
+// refreshReuse determines the action to take when a refresh token is reused.
+func (h sharedPolicy) refreshReuse(rotatedAt, now timer.Millis) constant.RefreshReuseAction {
+
+	reuseGrace := h.svc.token.RefreshReuseGrace()
+
+	if reuseGrace > 0 && now.Sub(rotatedAt) <= reuseGrace {
+		return constant.RefreshReuseGrace
 	}
 	if h.svc.policy.ReuseDetection {
-		return replayRevoke
+		return constant.RefreshReuseRevoke
 	}
-	return replayReject
+
+	return constant.RefreshReuseReject
 }
 
+// ✅ CHECKED
+// skipRefreshReuseHistory reports that grace is off and reuse detection is off.
+func (h sharedPolicy) skipRefreshReuseHistory() bool {
+	return h.svc.token.RefreshReuseGrace() <= 0 && !h.svc.policy.ReuseDetection
+}
+
+// ✅ CHECKED
 // rotationFlags says which stored location fields a refresh may overwrite.
-func (h sharedPolicy) rotationFlags(loc domain.StoredClient) (setIP, setCountry, setCity bool) {
+func (h sharedPolicy) rotationFlags(loc domain.LocationMetadata) (setIP, setCountry, setCity bool) {
 	return h.svc.policy.StoreIP,
 		h.svc.policy.StoreCountry && loc.Country != nil,
 		h.svc.policy.StoreCity && loc.City != nil
 }
 
-func (h sharedPolicy) storeClientLocation(client input.Client) domain.StoredClient {
+// ✅ CHECKED
+// resolveLocationMetadata returns the location fields to store based on the policy defined.
+func (h sharedPolicy) resolveLocationMetadata(ip string) domain.LocationMetadata {
+
 	var loc geoip.Location
+
 	if h.svc.policy.StoreCountry || h.svc.policy.StoreCity {
-		loc, _ = h.svc.geoip.Lookup(client.IP)
+		loc, _ = h.svc.geoip.Lookup(ip)
 	}
-	ip, country, city := h.locationToStore(client.IP, loc)
-	return domain.StoredClient{
-		IP: ip, Country: country, City: city,
-		UserAgent: helper.OptionalString(helper.TruncateRunes(strings.TrimSpace(client.UserAgent), constant.SessionUserAgentMaxRunes)),
+
+	ipOut, country, city := h.prepareLocationMetadata(ip, loc)
+
+	return domain.LocationMetadata{
+		IP:      ipOut,
+		Country: country,
+		City:    city,
 	}
 }

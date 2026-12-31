@@ -76,8 +76,8 @@ type UserSessionRepository interface {
 	ListActiveByUser(ctx context.Context, userID id.User, now timer.Millis) ([]model.UserSession, error)
 	CountActiveByUser(ctx context.Context, userID id.User, now timer.Millis) (int64, error)
 	ListRevokedSince(ctx context.Context, since timer.Millis) ([]model.UserSession, error)
-	Touch(ctx context.Context, touch domain.SessionActivity) error
-	Revoke(ctx context.Context, userID id.User, sessionID id.Session, at timer.Millis) ([]id.Session, error)
+	UpdateActivity(ctx context.Context, activity domain.SessionActivity) error
+	Revoke(ctx context.Context, userID id.User, sessionID id.Session, at timer.Millis) (bool, error)
 	RevokeOthersByUser(ctx context.Context, userID id.User, keepID id.Session, at timer.Millis) ([]id.Session, error)
 	RevokeAllByUser(ctx context.Context, userID id.User, at timer.Millis) ([]id.Session, error)
 	ListExpiredUnlogged(ctx context.Context, now timer.Millis, limit int) ([]domain.ExpiredSession, error)
@@ -87,6 +87,7 @@ type UserSessionRepository interface {
 type UserSessionTokenRepository interface {
 	Create(ctx context.Context, row *model.UserSessionToken) (model.UserSessionToken, error)
 	Get(ctx context.Context, sessionID id.Session) (model.UserSessionToken, error)
+	GetBySessionIDs(ctx context.Context, sessionIDs []id.Session) ([]model.UserSessionToken, error)
 	GetByRefreshTokenHash(ctx context.Context, hash string) (model.UserSessionToken, error)
 	Rotate(ctx context.Context, rotation domain.SessionTokenRotation) error
 }

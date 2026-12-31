@@ -40,6 +40,10 @@ func TestRefreshRotationWritesLogAndHash(t *testing.T) {
 		t.Fatal(err)
 	}
 	oldHash := token.HashRefresh(registered.RefreshToken)
+	loginLogs := listLogs(t, env, registered.SessionID, constant.SessionLogEventLogin)
+	if len(loginLogs) != 1 || loginLogs[0].TokenHash == nil || *loginLogs[0].TokenHash != oldHash {
+		t.Fatalf("login logs = %+v", loginLogs)
+	}
 	refreshed, err := env.svc.Refresh(ctx, input.Refresh{RefreshToken: registered.RefreshToken})
 	if err != nil {
 		t.Fatal(err)
@@ -55,6 +59,10 @@ func TestRefreshRotationWritesLogAndHash(t *testing.T) {
 	if len(logs) != 1 || logs[0].TokenHash == nil || *logs[0].TokenHash != oldHash {
 		t.Fatalf("rotate logs = %+v", logs)
 	}
+	rotate, err := repository.NewUserSessionLog(env.db).GetRotateByHash(ctx, oldHash)
+	if err != nil || rotate.Event != constant.SessionLogEventRotate || rotate.SessionID != registered.SessionID {
+		t.Fatalf("rotate by hash = %+v, %v", rotate, err)
+	}
 }
 
 func TestRefreshReplayDetectionOnAndOff(t *testing.T) {
@@ -67,7 +75,8 @@ func TestRefreshReplayDetectionOnAndOff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := env.svc.Refresh(ctx, input.Refresh{RefreshToken: registered.RefreshToken}); err != nil {
+	refreshed, err := env.svc.Refresh(ctx, input.Refresh{RefreshToken: registered.RefreshToken})
+	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := env.svc.Refresh(ctx, input.Refresh{RefreshToken: registered.RefreshToken}); !errors.Is(err, errcore.New(ctx, errs.AuthInvalidTokenKey)) {
@@ -82,6 +91,9 @@ func TestRefreshReplayDetectionOnAndOff(t *testing.T) {
 	}
 	if logs := listLogs(t, env, registered.SessionID, constant.SessionLogEventRevoke); logs[0].ReasonKey == nil || *logs[0].ReasonKey != constant.SessionLogReasonKeyRefreshTokenReuse {
 		t.Fatalf("reuse reason = %+v", logs)
+	}
+	if logs := listLogs(t, env, registered.SessionID, constant.SessionLogEventRevoke); logs[0].TokenHash == nil || *logs[0].TokenHash != token.HashRefresh(refreshed.RefreshToken) {
+		t.Fatalf("reuse revoke hash = %+v", logs)
 	}
 
 	off := openAuthEnvGrace(t, 0)
@@ -362,13 +374,15 @@ func TestSessionLogsForLoginRotateRevoke(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if logs := listLogs(t, env, registered.SessionID, constant.SessionLogEventLogin); len(logs) != 1 {
+	issuedHash := token.HashRefresh(registered.RefreshToken)
+	if logs := listLogs(t, env, registered.SessionID, constant.SessionLogEventLogin); len(logs) != 1 || logs[0].TokenHash == nil || *logs[0].TokenHash != issuedHash {
 		t.Fatalf("login logs = %+v", logs)
 	}
-	if _, err := env.svc.Refresh(ctx, input.Refresh{RefreshToken: registered.RefreshToken}); err != nil {
+	refreshed, err := env.svc.Refresh(ctx, input.Refresh{RefreshToken: registered.RefreshToken})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if logs := listLogs(t, env, registered.SessionID, constant.SessionLogEventRotate); len(logs) != 1 {
+	if logs := listLogs(t, env, registered.SessionID, constant.SessionLogEventRotate); len(logs) != 1 || logs[0].TokenHash == nil || *logs[0].TokenHash != issuedHash {
 		t.Fatalf("rotate logs = %+v", logs)
 	}
 	if err := env.svc.Logout(ctx, input.Logout{UserID: registered.User.ID, SessionID: registered.SessionID}); err != nil {
@@ -379,6 +393,9 @@ func TestSessionLogsForLoginRotateRevoke(t *testing.T) {
 	}
 	if logs := listLogs(t, env, registered.SessionID, constant.SessionLogEventRevoke); logs[0].ReasonKey == nil || *logs[0].ReasonKey != constant.SessionLogReasonKeyLogout {
 		t.Fatalf("logout reason = %+v", logs)
+	}
+	if logs := listLogs(t, env, registered.SessionID, constant.SessionLogEventRevoke); logs[0].TokenHash == nil || *logs[0].TokenHash != token.HashRefresh(refreshed.RefreshToken) {
+		t.Fatalf("revoke hash = %+v", logs)
 	}
 }
 

@@ -42,7 +42,7 @@ func (r *UserSessionLog) GetRotateByHash(ctx context.Context, hash string) (mode
 		First(&row).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return model.UserSessionLog{}, errcore.New(ctx, errs.SessionNotFoundKey)
+			return model.UserSessionLog{}, errcore.New(ctx, errs.SessionLogNotFoundKey)
 		}
 		return model.UserSessionLog{}, dbutil.ClassifyError(ctx, err)
 	}

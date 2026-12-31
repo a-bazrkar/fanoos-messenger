@@ -26,7 +26,7 @@ func IsDND(settings model.UserSettings) bool {
 func (s *Service) Account(ctx context.Context, in input.Me) (output.Account, error) {
 
 	// Check the caller is a live account
-	user, err := s.Me(ctx, in)
+	user, err := s.shared.user.me(ctx, in.UserID)
 	if err != nil {
 		return output.Account{}, err
 	}
@@ -46,7 +46,7 @@ func (s *Service) Account(ctx context.Context, in input.Me) (output.Account, err
 func (s *Service) GetSettings(ctx context.Context, in input.GetSettings) (model.UserSettings, error) {
 
 	// Check the caller is a live account
-	if _, err := s.Me(ctx, input.Me{UserID: in.UserID}); err != nil {
+	if _, err := s.shared.user.me(ctx, in.UserID); err != nil {
 		return model.UserSettings{}, err
 	}
 
@@ -61,7 +61,7 @@ func (s *Service) GetSettings(ctx context.Context, in input.GetSettings) (model.
 func (s *Service) UpdateSettings(ctx context.Context, in input.UpdateSettings) (model.UserSettings, error) {
 
 	// Check the caller is a live account
-	if _, err := s.Me(ctx, input.Me{UserID: in.UserID}); err != nil {
+	if _, err := s.shared.user.me(ctx, in.UserID); err != nil {
 		return model.UserSettings{}, err
 	}
 

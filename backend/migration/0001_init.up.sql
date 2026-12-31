@@ -46,6 +46,7 @@ CREATE TABLE user_settings (
         CHECK (who_can_add_to_groups IN ('everyone', 'friends', 'nobody')),
 
     updated_at             INTEGER NOT NULL
+
 ) STRICT;
 
 
@@ -54,6 +55,7 @@ CREATE TABLE user_settings (
 CREATE TABLE user_presence (
     user_id      INTEGER PRIMARY KEY REFERENCES users(id),
     last_seen_at INTEGER
+
 ) STRICT;
 
 
@@ -73,7 +75,9 @@ CREATE TABLE user_sessions (
     created_at   INTEGER NOT NULL,
     last_seen_at INTEGER NOT NULL,
     revoked_at   INTEGER
+
 ) STRICT;
+
 CREATE UNIQUE INDEX user_sessions_active_session_key_uq ON user_sessions (user_id, session_key) WHERE revoked_at IS NULL;
 CREATE INDEX user_sessions_user_idx ON user_sessions (user_id);
 CREATE INDEX user_sessions_revoked_idx ON user_sessions (revoked_at) WHERE revoked_at IS NOT NULL;
@@ -87,7 +91,9 @@ CREATE TABLE user_session_tokens (
     created_at         INTEGER NOT NULL,
     expires_at         INTEGER NOT NULL,   -- refresh expiry, slides on rotation, clamped by SESSION_MAX_LIFETIME
     rotated_at         INTEGER
+
 ) STRICT;
+
 CREATE INDEX user_session_tokens_expiry_idx ON user_session_tokens (expires_at);
 
 
@@ -101,14 +107,16 @@ CREATE TABLE user_session_logs (
     reason_key TEXT CHECK (reason_key IS NULL OR reason_key IN (
         'logout', 'replaced', 'password_changed', 'refresh_token_reuse', 'admin_action'
     )),
-    token_hash TEXT,                      -- event=rotate: hash of the retired refresh token
+    token_hash TEXT,                      -- refresh token hash at this event
     ip         TEXT,
     country    TEXT,
     city       TEXT,
     user_agent TEXT,
     created_at INTEGER NOT NULL
+
 ) STRICT;
-CREATE UNIQUE INDEX user_session_logs_token_hash_uq ON user_session_logs (token_hash) WHERE token_hash IS NOT NULL;
+
+CREATE UNIQUE INDEX user_session_logs_token_hash_uq ON user_session_logs (token_hash) WHERE event = 'rotate' AND token_hash IS NOT NULL;
 CREATE UNIQUE INDEX user_session_logs_expire_uq ON user_session_logs (session_id) WHERE event = 'expire';
 CREATE INDEX user_session_logs_user_idx ON user_session_logs (user_id, created_at);
 CREATE INDEX user_session_logs_created_idx ON user_session_logs (created_at);
@@ -173,6 +181,7 @@ CREATE TABLE files (
     status       TEXT NOT NULL CHECK (status IN ('pending', 'verified')),
     created_at   INTEGER NOT NULL,
     updated_at   INTEGER NOT NULL
+
 ) STRICT;
 
 CREATE INDEX files_pending_idx ON files (created_at) WHERE status = 'pending';

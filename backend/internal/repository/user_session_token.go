@@ -35,11 +35,21 @@ func (r *UserSessionToken) Get(ctx context.Context, sessionID id.Session) (model
 	err := r.db.GORM(ctx).Where("session_id = ?", sessionID).First(&token).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return model.UserSessionToken{}, errcore.New(ctx, errs.SessionNotFoundKey)
+			return model.UserSessionToken{}, errcore.New(ctx, errs.SessionTokenNotFoundKey)
 		}
 		return model.UserSessionToken{}, dbutil.ClassifyError(ctx, err)
 	}
 	return token, nil
+}
+
+// GetBySessionIDs loads tokens for the given session ids.
+func (r *UserSessionToken) GetBySessionIDs(ctx context.Context, sessionIDs []id.Session) ([]model.UserSessionToken, error) {
+	var tokens []model.UserSessionToken
+	err := r.db.GORM(ctx).Where("session_id IN ?", sessionIDs).Find(&tokens).Error
+	if err != nil {
+		return nil, dbutil.ClassifyError(ctx, err)
+	}
+	return tokens, nil
 }
 
 // GetByRefreshTokenHash loads a token by its current refresh hash.
@@ -48,7 +58,7 @@ func (r *UserSessionToken) GetByRefreshTokenHash(ctx context.Context, hash strin
 	err := r.db.GORM(ctx).Where("refresh_token_hash = ?", hash).First(&token).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return model.UserSessionToken{}, errcore.New(ctx, errs.SessionNotFoundKey)
+			return model.UserSessionToken{}, errcore.New(ctx, errs.SessionTokenNotFoundKey)
 		}
 		return model.UserSessionToken{}, dbutil.ClassifyError(ctx, err)
 	}

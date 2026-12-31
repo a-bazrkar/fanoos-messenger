@@ -116,32 +116,37 @@ func (r *UserSession) ListRevokedSince(ctx context.Context, since timer.Millis) 
 	return sessions, nil
 }
 
-// Touch updates last-seen and optional location fields on a live session.
-func (r *UserSession) Touch(ctx context.Context, touch domain.SessionActivity) error {
+// UpdateActivity updates last-seen and optional location fields on a live session.
+func (r *UserSession) UpdateActivity(ctx context.Context, activity domain.SessionActivity) error {
+
 	values := map[string]any{
-		"last_seen_at": touch.LastSeenAt,
+		"last_seen_at": activity.LastSeenAt,
 	}
-	if touch.UserAgent != nil {
-		values["user_agent"] = touch.UserAgent
+	if activity.UserAgent != nil {
+		values["user_agent"] = activity.UserAgent
 	}
-	if touch.SetIP {
-		values["ip"] = touch.IP
+	if activity.SetIP {
+		values["ip"] = activity.IP
 	}
-	if touch.SetCountry {
-		values["country"] = touch.Country
+	if activity.SetCountry {
+		values["country"] = activity.Country
 	}
-	if touch.SetCity {
-		values["city"] = touch.City
+	if activity.SetCity {
+		values["city"] = activity.City
 	}
+
 	res := r.db.GORM(ctx).Model(&model.UserSession{}).
-		Where("id = ? AND revoked_at IS NULL", touch.SessionID).
+		Where("id = ? AND revoked_at IS NULL", activity.SessionID).
 		Updates(values)
+
 	if res.Error != nil {
 		return dbutil.ClassifyError(ctx, res.Error)
 	}
+
 	if res.RowsAffected == 0 {
 		return errcore.New(ctx, errs.AuthInvalidTokenKey)
 	}
+
 	return nil
 }
 
@@ -154,10 +159,11 @@ func (r *UserSession) ListExpiredUnlogged(ctx context.Context, now timer.Millis,
 		Country   *string      `gorm:"column:country"`
 		City      *string      `gorm:"column:city"`
 		UserAgent *string      `gorm:"column:user_agent"`
+		TokenHash string       `gorm:"column:refresh_token_hash"`
 		ExpiresAt timer.Millis `gorm:"column:expires_at"`
 	}
 	err := r.db.GORM(ctx).Table("user_sessions AS s").
-		Select("s.id, s.user_id, s.ip, s.country, s.city, s.user_agent, t.expires_at").
+		Select("s.id, s.user_id, s.ip, s.country, s.city, s.user_agent, t.refresh_token_hash, t.expires_at").
 		Joins("INNER JOIN user_session_tokens t ON t.session_id = s.id").
 		Where("s.revoked_at IS NULL AND t.expires_at <= ? AND NOT EXISTS (SELECT 1 FROM user_session_logs l WHERE l.session_id = s.id AND l.event = ?)", now, constant.SessionLogEventExpire).
 		Limit(limit).
@@ -171,6 +177,7 @@ func (r *UserSession) ListExpiredUnlogged(ctx context.Context, now timer.Millis,
 			Session: model.UserSession{
 				ID: row.ID, UserID: row.UserID, IP: row.IP, Country: row.Country, City: row.City, UserAgent: row.UserAgent,
 			},
+			TokenHash: row.TokenHash,
 			ExpiresAt: row.ExpiresAt,
 		}
 	}
@@ -206,20 +213,15 @@ func (r *UserSession) DeleteExpired(ctx context.Context, cutoff, now timer.Milli
 	return res.RowsAffected, nil
 }
 
-// Revoke revokes a user's active session and returns the revoked ids.
-func (r *UserSession) Revoke(ctx context.Context, userID id.User, sessionID id.Session, at timer.Millis) ([]id.Session, error) {
-	var row model.UserSession
-	res := r.db.GORM(ctx).Model(&row).
-		Clauses(clause.Returning{Columns: []clause.Column{{Name: "id"}}}).
+// Revoke revokes one active session. ok is false when the session was already revoked or missing.
+func (r *UserSession) Revoke(ctx context.Context, userID id.User, sessionID id.Session, at timer.Millis) (bool, error) {
+	res := r.db.GORM(ctx).Model(&model.UserSession{}).
 		Where("id = ? AND user_id = ? AND revoked_at IS NULL", sessionID, userID).
 		Update("revoked_at", at)
 	if res.Error != nil {
-		return nil, dbutil.ClassifyError(ctx, res.Error)
+		return false, dbutil.ClassifyError(ctx, res.Error)
 	}
-	if res.RowsAffected == 0 {
-		return nil, nil
-	}
-	return []id.Session{row.ID}, nil
+	return res.RowsAffected > 0, nil
 }
 
 // RevokeOthersByUser revokes every active session for a user except keepID and returns the revoked ids.

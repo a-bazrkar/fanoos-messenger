@@ -163,8 +163,10 @@ func (s *Service) Login(ctx context.Context, in input.Login) (output.Auth, error
 		return output.Auth{}, err
 	}
 
-	// Revoke and kick the other sessions
-	s.internal.auth.revokeAndKick(user.ID, issued.Revoked, now)
+	// Revoke and kick the replaced session
+	if issued.Revoked != nil {
+		s.internal.auth.revokeAndKick(user.ID, *issued.Revoked, now)
+	}
 
 	// Validate and make the authentication output
 	return s.internal.auth.makeAuthOutput(ctx, user, issued)
@@ -174,46 +176,69 @@ func (s *Service) Login(ctx context.Context, in input.Login) (output.Auth, error
 // 			Refresh
 // ================================
 
+// ✅ CHECKED
 // Refresh rotates a refresh token and issues a new access token.
 func (s *Service) Refresh(ctx context.Context, in input.Refresh) (output.Auth, error) {
 
 	now := s.clock.Now()
-	tokenHash := token.HashRefresh(in.RefreshToken)
-	client := input.Client{UserAgent: in.UserAgent, IP: in.IP}
 
-	var result domain.RefreshResult
+	// Hash the refresh token
+	tokenHash := token.HashRefresh(in.RefreshToken)
+
+	var refreshResult domain.RefreshResult
+
+	// Run the transaction to refresh the session
 	err := s.transactor.Run(ctx, func(ctx context.Context) error {
+
+		// Get the token by the hash
 		foundToken, err := s.repo.User.Session.Token.GetByRefreshTokenHash(ctx, tokenHash)
 		if err != nil {
-			if errcore.IsKey(err, errs.SessionNotFoundKey) {
-				result, err = s.internal.auth.refreshReplayPath(ctx, tokenHash, client, now)
+
+			// Check if the token is not found
+			if errcore.IsKey(err, errs.SessionTokenNotFoundKey) {
+
+				refreshResult, err = s.internal.auth.handleRefreshReuse(ctx, tokenHash, in.IP, in.UserAgent, now)
 				return err
 			}
+
 			return err
 		}
-		found, err := s.repo.User.Session.GetByID(ctx, foundToken.SessionID)
+
+		// get the active session
+		foundSession, err := s.repo.User.Session.GetByID(ctx, foundToken.SessionID)
 		if err != nil {
+
 			if errcore.IsKey(err, errs.SessionNotFoundKey) {
 				return errcore.New(ctx, errs.AuthInvalidTokenKey)
 			}
+
 			return err
 		}
-		result, err = s.internal.auth.rotateLiveSession(ctx, found, foundToken, client, now)
+
+		// rotate the live session
+		refreshResult, err = s.internal.auth.rotateLiveSession(ctx, foundSession, foundToken, in.IP, in.UserAgent, now)
+
 		return err
 	})
 
+	// Check if the transaction failed
 	if err != nil {
 		return output.Auth{}, err
 	}
 
-	if result.Reused {
-		s.internal.auth.revokeAndKick(result.Session.UserID, result.Revoked, now)
+	// revoke and kick the session with reused refresh token
+	if refreshResult.Reused {
+
+		if refreshResult.Revoked != nil {
+			s.internal.auth.revokeAndKick(refreshResult.Session.UserID, *refreshResult.Revoked, now)
+		}
+
 		return output.Auth{}, errcore.New(ctx, errs.AuthInvalidTokenKey)
 	}
 
-	return s.internal.auth.makeAuthOutput(ctx, result.User, domain.IssuedSession{
-		SessionID: result.Session.ID,
-		Plain:     result.Plain,
+	return s.internal.auth.makeAuthOutput(ctx, refreshResult.User, domain.IssuedSession{
+		SessionID: refreshResult.Session.ID,
+		Plain:     refreshResult.Plain,
 	})
 }
 
@@ -221,32 +246,44 @@ func (s *Service) Refresh(ctx context.Context, in input.Refresh) (output.Auth, e
 // 			Logout
 // ================================
 
+// ✅ CHECKED
 // Logout revokes the current session.
 func (s *Service) Logout(ctx context.Context, in input.Logout) error {
+
 	now := s.clock.Now()
 
+	// get the active session
 	session, err := s.internal.auth.getLiveSession(ctx, in.UserID, in.SessionID, now)
 	if err != nil {
 		return err
 	}
 
-	var ids []id.Session
+	// Run the transaction to revoke the session
 	err = s.transactor.Run(ctx, func(ctx context.Context) error {
-		revoked, err := s.repo.User.Session.Revoke(ctx, in.UserID, session.ID, now)
+
+		// revoke the session
+		ok, err := s.repo.User.Session.Revoke(ctx, in.UserID, session.ID, now)
 		if err != nil {
 			return err
 		}
-		if len(revoked) == 0 {
+
+		// check if the session is not found
+		if !ok {
 			return errcore.New(ctx, errs.AuthInvalidTokenKey)
 		}
-		ids = revoked
-		return s.internal.auth.writeRevokeLogs(ctx, in.UserID, ids, constant.SessionLogReasonKeyLogout, domain.StoredClient{}, now)
+
+		// write the revoke log
+		return s.internal.auth.writeRevokeLog(ctx, in.UserID, session.ID, constant.SessionLogReasonKeyLogout, domain.LocationMetadata{}, nil, now)
 	})
+
+	// Check if the transaction failed
 	if err != nil {
 		return err
 	}
 
-	s.internal.auth.revokeAndKick(in.UserID, ids, now)
+	// revoke and kick the session
+	s.internal.auth.revokeAndKick(in.UserID, session.ID, now)
+
 	return nil
 }
 
@@ -254,34 +291,37 @@ func (s *Service) Logout(ctx context.Context, in input.Logout) error {
 // 			LogoutAll
 // ================================
 
+// ✅ CHECKED
 // LogoutAll revokes every session and disconnects sockets.
 func (s *Service) LogoutAll(ctx context.Context, in input.LogoutAll) error {
 
 	now := s.clock.Now()
 	var ids []id.Session
+
+	// Run the transaction to revoke all sessions
 	err := s.transactor.Run(ctx, func(ctx context.Context) error {
+
+		// revoke all sessions
 		revoked, err := s.repo.User.Session.RevokeAllByUser(ctx, in.UserID, now)
 		if err != nil {
 			return err
 		}
+
 		ids = revoked
-		return s.internal.auth.writeRevokeLogs(ctx, in.UserID, ids, constant.SessionLogReasonKeyLogout, domain.StoredClient{}, now)
+
+		// write the revoke logs
+		return s.internal.auth.writeRevokeLogs(ctx, in.UserID, ids, constant.SessionLogReasonKeyLogout, domain.LocationMetadata{}, nil, now)
 	})
+
+	// Check if the transaction failed
 	if err != nil {
 		return err
 	}
 
-	s.internal.auth.revokeAndKick(in.UserID, ids, now)
+	// revoke and kick all sessions
+	s.internal.auth.revokeAndKickMany(in.UserID, ids, now)
+
 	return nil
-}
-
-// ================================
-// 				Me
-// ================================
-
-// Me returns the authenticated user.
-func (s *Service) Me(ctx context.Context, in input.Me) (model.User, error) {
-	return s.repo.User.GetByID(ctx, in.UserID)
 }
 
 // ================================
@@ -292,7 +332,7 @@ func (s *Service) Me(ctx context.Context, in input.Me) (model.User, error) {
 func (s *Service) ChangePassword(ctx context.Context, in input.ChangePassword) error {
 
 	// Check the caller is a live account
-	user, err := s.Me(ctx, input.Me{UserID: in.UserID})
+	user, err := s.shared.user.me(ctx, in.UserID)
 	if err != nil {
 		return err
 	}
@@ -324,13 +364,13 @@ func (s *Service) ChangePassword(ctx context.Context, in input.ChangePassword) e
 			return err
 		}
 		revoked = ids
-		return s.internal.auth.writeRevokeLogs(ctx, in.UserID, ids, constant.SessionLogReasonKeyPasswordChanged, domain.StoredClient{}, now)
+		return s.internal.auth.writeRevokeLogs(ctx, in.UserID, ids, constant.SessionLogReasonKeyPasswordChanged, domain.LocationMetadata{}, nil, now)
 	})
 	if err != nil {
 		return err
 	}
 
-	s.internal.auth.revokeAndKick(in.UserID, revoked, now)
+	s.internal.auth.revokeAndKickMany(in.UserID, revoked, now)
 	return nil
 }
 
@@ -368,23 +408,21 @@ func (s *Service) LogoutSession(ctx context.Context, in input.LogoutSession) err
 		return err
 	}
 
-	var ids []id.Session
 	err = s.transactor.Run(ctx, func(ctx context.Context) error {
-		revoked, err := s.repo.User.Session.Revoke(ctx, in.UserID, target.ID, now)
+		ok, err := s.repo.User.Session.Revoke(ctx, in.UserID, target.ID, now)
 		if err != nil {
 			return err
 		}
-		if len(revoked) == 0 {
+		if !ok {
 			return errcore.New(ctx, errs.SessionNotFoundKey)
 		}
-		ids = revoked
-		return s.internal.auth.writeRevokeLogs(ctx, in.UserID, ids, constant.SessionLogReasonKeyLogout, domain.StoredClient{}, now)
+		return s.internal.auth.writeRevokeLog(ctx, in.UserID, target.ID, constant.SessionLogReasonKeyLogout, domain.LocationMetadata{}, nil, now)
 	})
 	if err != nil {
 		return err
 	}
 
-	s.internal.auth.revokeAndKick(in.UserID, ids, now)
+	s.internal.auth.revokeAndKick(in.UserID, target.ID, now)
 	return nil
 }
 
@@ -408,13 +446,13 @@ func (s *Service) LogoutOtherSessions(ctx context.Context, in input.LogoutOtherS
 			return err
 		}
 		ids = revoked
-		return s.internal.auth.writeRevokeLogs(ctx, in.UserID, ids, constant.SessionLogReasonKeyLogout, domain.StoredClient{}, now)
+		return s.internal.auth.writeRevokeLogs(ctx, in.UserID, ids, constant.SessionLogReasonKeyLogout, domain.LocationMetadata{}, nil, now)
 	})
 	if err != nil {
 		return err
 	}
 
-	s.internal.auth.revokeAndKick(in.UserID, ids, now)
+	s.internal.auth.revokeAndKickMany(in.UserID, ids, now)
 	return nil
 }
 

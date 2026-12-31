@@ -21,19 +21,19 @@ func TestSessionRevokeReturnsIDs(t *testing.T) {
 	sessions := NewUserSession(db)
 
 	phone := createScopeSession(t, ctx, sessions, user.ID, "phone-1", now)
-	ids, err := sessions.Revoke(ctx, user.ID, phone.ID, now+1)
+	ok, err := sessions.Revoke(ctx, user.ID, phone.ID, now+1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(ids) != 1 || ids[0] != phone.ID {
-		t.Fatalf("revoke ids = %v", ids)
+	if !ok {
+		t.Fatal("revoke missed live session")
 	}
-	ids, err = sessions.Revoke(ctx, user.ID, phone.ID, now+2)
+	ok, err = sessions.Revoke(ctx, user.ID, phone.ID, now+2)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(ids) != 0 {
-		t.Fatalf("second revoke ids = %v", ids)
+	if ok {
+		t.Fatal("second revoke succeeded")
 	}
 }
 
@@ -140,7 +140,7 @@ func TestSessionUpdateKeepsEmptyNameAndUserAgent(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := sessions.Touch(ctx, domain.SessionActivity{
+	if err := sessions.UpdateActivity(ctx, domain.SessionActivity{
 		SessionID: created.ID, LastSeenAt: now + 5,
 	}); err != nil {
 		t.Fatal(err)

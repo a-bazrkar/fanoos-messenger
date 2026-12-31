@@ -18,7 +18,7 @@ import (
 
 // ListFriendships returns the caller's pending and accepted friendships.
 func (s *Service) ListFriendships(ctx context.Context, in input.ListFriendships) ([]model.UserFriendship, error) {
-	if _, err := s.Me(ctx, input.Me{UserID: in.UserID}); err != nil {
+	if _, err := s.shared.user.me(ctx, in.UserID); err != nil {
 		return nil, err
 	}
 
@@ -31,7 +31,7 @@ func (s *Service) ListFriendships(ctx context.Context, in input.ListFriendships)
 
 // GetFriendship returns the friendship between the caller and another user.
 func (s *Service) GetFriendship(ctx context.Context, in input.GetFriendship) (model.UserFriendship, error) {
-	if _, err := s.Me(ctx, input.Me{UserID: in.UserID}); err != nil {
+	if _, err := s.shared.user.me(ctx, in.UserID); err != nil {
 		return model.UserFriendship{}, err
 	}
 
@@ -50,7 +50,7 @@ func (s *Service) GetFriendship(ctx context.Context, in input.GetFriendship) (mo
 func (s *Service) SendFriendRequest(ctx context.Context, in input.SendFriendRequest) (model.UserFriendship, error) {
 
 	// Check the caller is a live account
-	if _, err := s.Me(ctx, input.Me{UserID: in.UserID}); err != nil {
+	if _, err := s.shared.user.me(ctx, in.UserID); err != nil {
 		return model.UserFriendship{}, err
 	}
 
@@ -139,7 +139,7 @@ func (s *Service) SendFriendRequest(ctx context.Context, in input.SendFriendRequ
 // AcceptFriendRequest accepts a pending request addressed to the caller.
 func (s *Service) AcceptFriendRequest(ctx context.Context, in input.AcceptFriendRequest) (model.UserFriendship, error) {
 
-	if _, err := s.Me(ctx, input.Me{UserID: in.UserID}); err != nil {
+	if _, err := s.shared.user.me(ctx, in.UserID); err != nil {
 		return model.UserFriendship{}, err
 	}
 
@@ -193,7 +193,7 @@ func (s *Service) AcceptFriendRequest(ctx context.Context, in input.AcceptFriend
 // RemoveFriendship cancels an outgoing request, declines an incoming one, or unfriends.
 func (s *Service) RemoveFriendship(ctx context.Context, in input.RemoveFriendship) error {
 
-	if _, err := s.Me(ctx, input.Me{UserID: in.UserID}); err != nil {
+	if _, err := s.shared.user.me(ctx, in.UserID); err != nil {
 		return err
 	}
 
@@ -220,7 +220,7 @@ func (s *Service) RemoveFriendship(ctx context.Context, in input.RemoveFriendshi
 // ListMutualFriends returns accepted friends shared with another user.
 func (s *Service) ListMutualFriends(ctx context.Context, in input.ListMutualFriends) ([]model.User, error) {
 
-	if _, err := s.Me(ctx, input.Me{UserID: in.UserID}); err != nil {
+	if _, err := s.shared.user.me(ctx, in.UserID); err != nil {
 		return nil, err
 	}
 

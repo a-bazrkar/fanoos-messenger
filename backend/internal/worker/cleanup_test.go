@@ -100,6 +100,9 @@ func TestCleanupWritesExpireLogs(t *testing.T) {
 	if len(expireLogs) != 1 || expireLogs[0].SessionID != expired.ID || expireLogs[0].CreatedAt != expiredAt {
 		t.Fatalf("expire logs = %+v", expireLogs)
 	}
+	if expireLogs[0].TokenHash == nil || *expireLogs[0].TokenHash != "just-expired-hash" {
+		t.Fatalf("expire hash = %+v", expireLogs)
+	}
 
 	if err := cleanup.RunOnce(ctx); err != nil {
 		t.Fatal(err)

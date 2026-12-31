@@ -566,4 +566,26 @@ func TestSchemaRoundTrip(t *testing.T) {
 	if _, err := NewUserSession(db).GetActiveBySessionKey(ctx, user.ID, "phone-1", now); err != nil {
 		t.Fatal(err)
 	}
+
+	logs := NewUserSessionLog(db)
+	hashA := "hash"
+	if _, err := logs.Create(ctx, &model.UserSessionLog{
+		SessionID: session.ID, UserID: user.ID, Event: constant.SessionLogEventLogin, TokenHash: &hashA, CreatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := logs.Create(ctx, &model.UserSessionLog{
+		SessionID: session.ID, UserID: user.ID, Event: constant.SessionLogEventRotate, TokenHash: &hashA, CreatedAt: now + 1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := logs.Create(ctx, &model.UserSessionLog{
+		SessionID: session.ID, UserID: user.ID, Event: constant.SessionLogEventRotate, TokenHash: &hashA, CreatedAt: now + 2,
+	}); err == nil {
+		t.Fatal("duplicate rotate token hash was accepted")
+	}
+	rotate, err := logs.GetRotateByHash(ctx, hashA)
+	if err != nil || rotate.Event != constant.SessionLogEventRotate || rotate.TokenHash == nil || *rotate.TokenHash != hashA {
+		t.Fatalf("rotate by hash = %+v, %v", rotate, err)
+	}
 }

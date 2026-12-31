@@ -159,6 +159,12 @@ const (
 const (
 	SessionNotFoundCode errcore.Code = 10173
 	SessionNotFoundKey  errcore.Key  = "session.not_found"
+
+	SessionTokenNotFoundCode errcore.Code = 10174
+	SessionTokenNotFoundKey  errcore.Key  = "session_token.not_found"
+
+	SessionLogNotFoundCode errcore.Code = 10175
+	SessionLogNotFoundKey  errcore.Key  = "session_log.not_found"
 )
 
 // Validation codes

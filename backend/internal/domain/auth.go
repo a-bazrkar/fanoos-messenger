@@ -10,7 +10,7 @@ import (
 type IssuedSession struct {
 	SessionID id.Session
 	Plain     string
-	Revoked   []id.Session
+	Revoked   *id.Session
 }
 
 // SessionTokenRotation is the conditional refresh-hash write for one session token.
@@ -35,17 +35,17 @@ type SessionActivity struct {
 	SetCity    bool
 }
 
-// StoredClient is the location and user-agent snapshot written on session rows and logs.
-type StoredClient struct {
-	IP        *string
-	Country   *string
-	City      *string
-	UserAgent *string
+// LocationMetadata is the policy-filtered IP, country, and city snapshot written on session rows and logs.
+type LocationMetadata struct {
+	IP      *string
+	Country *string
+	City    *string
 }
 
 // ExpiredSession is an unrevoked session whose refresh token has expired.
 type ExpiredSession struct {
 	Session   model.UserSession
+	TokenHash string
 	ExpiresAt timer.Millis
 }
 
@@ -55,5 +55,5 @@ type RefreshResult struct {
 	Session model.UserSession
 	Plain   string
 	Reused  bool
-	Revoked []id.Session
+	Revoked *id.Session
 }

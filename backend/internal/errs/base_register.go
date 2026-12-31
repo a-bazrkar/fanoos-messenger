@@ -19,6 +19,8 @@ func Catalogs() []any {
 		Invite{},
 		JoinRequest{},
 		Session{},
+		SessionToken{},
+		SessionLog{},
 		Validation{},
 		Database{},
 		Platform{},
