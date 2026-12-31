@@ -17,7 +17,7 @@ import (
 
 // ListBlocks returns the users the caller has blocked.
 func (s *Service) ListBlocks(ctx context.Context, in input.ListBlocks) ([]model.UserBlock, error) {
-	if _, err := s.shared.user.me(ctx, in.UserID); err != nil {
+	if _, err := s.repo.User.GetByID(ctx, in.UserID); err != nil {
 		return nil, err
 	}
 
@@ -31,7 +31,7 @@ func (s *Service) ListBlocks(ctx context.Context, in input.ListBlocks) ([]model.
 // BlockUser blocks another user and drops any friendship between them.
 func (s *Service) BlockUser(ctx context.Context, in input.BlockUser) (model.UserBlock, error) {
 
-	if _, err := s.shared.user.me(ctx, in.UserID); err != nil {
+	if _, err := s.repo.User.GetByID(ctx, in.UserID); err != nil {
 		return model.UserBlock{}, err
 	}
 
@@ -101,7 +101,7 @@ func (s *Service) BlockUser(ctx context.Context, in input.BlockUser) (model.User
 // UnblockUser removes the caller's block on another user.
 func (s *Service) UnblockUser(ctx context.Context, in input.UnblockUser) error {
 
-	if _, err := s.shared.user.me(ctx, in.UserID); err != nil {
+	if _, err := s.repo.User.GetByID(ctx, in.UserID); err != nil {
 		return err
 	}
 

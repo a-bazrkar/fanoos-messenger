@@ -328,49 +328,65 @@ func (s *Service) LogoutAll(ctx context.Context, userID id.User) error {
 // 		  ChangePassword
 // ================================
 
+// ✅ CHECKED
 // ChangePassword updates the password and revokes other sessions.
 func (s *Service) ChangePassword(ctx context.Context, in input.ChangePassword) error {
 
-	// Check the caller is a live account
-	user, err := s.shared.user.me(ctx, in.UserID)
+	// Check the user exists
+	user, err := s.repo.User.GetByID(ctx, in.UserID)
 	if err != nil {
 		return err
 	}
 
-	// Check the current password
+	// Check the current password is correct
 	if !password.Compare(user.PasswordHash, in.CurrentPassword) {
 		return errcore.New(ctx, errs.UserInvalidCredentialsKey)
 	}
 
-	hash, err := password.Hash(in.NewPassword)
+	// Hash the new password
+	newPasswordHash, err := password.Hash(in.NewPassword)
 	if err != nil {
 		return errcore.Wrap(ctx, errs.InternalUnexpectedErrorKey, err)
 	}
 
 	now := s.clock.Now()
 
+	// get the current session
 	session, err := s.internal.auth.getLiveSession(ctx, in.UserID, in.SessionID, now)
 	if err != nil {
 		return err
 	}
 
 	var revoked []id.Session
+
+	// Run the transaction to update the password and revoke other sessions
 	err = s.transactor.Run(ctx, func(ctx context.Context) error {
-		if _, err := s.repo.User.UpdatePassword(ctx, in.UserID, hash, now); err != nil {
+
+		// update the password
+		if _, err := s.repo.User.UpdatePassword(ctx, in.UserID, newPasswordHash, now); err != nil {
 			return err
 		}
+
+		// revoke other sessions
 		ids, err := s.repo.User.Session.RevokeOthersByUser(ctx, in.UserID, session.ID, now)
 		if err != nil {
 			return err
 		}
+
 		revoked = ids
+
+		// write the revoke logs
 		return s.internal.auth.writeRevokeLogs(ctx, in.UserID, ids, constant.SessionLogReasonKeyPasswordChanged, domain.LocationMetadata{}, nil, now)
 	})
+
+	// Check if the transaction failed
 	if err != nil {
 		return err
 	}
 
+	// revoke and kick the other sessions
 	s.internal.auth.revokeAndKickMany(in.UserID, revoked, now)
+
 	return nil
 }
 
@@ -378,51 +394,77 @@ func (s *Service) ChangePassword(ctx context.Context, in input.ChangePassword) e
 // 			ListSessions
 // ================================
 
+// ✅ CHECKED
 // ListSessions returns active sessions for the user.
-func (s *Service) ListSessions(ctx context.Context, userID id.User, sessionID id.Session) ([]output.Session, error) {
-	rows, err := s.repo.User.Session.ListActiveByUser(ctx, userID, s.clock.Now())
+func (s *Service) ListSessions(
+	ctx context.Context, userID id.User, sessionID id.Session,
+) ([]output.Session, error) {
+
+	// get the user's active sessions
+	activeSessions, err := s.repo.User.Session.ListActiveByUser(ctx, userID, s.clock.Now())
 	if err != nil {
 		return nil, err
 	}
 
-	out := make([]output.Session, 0, len(rows))
-	for _, row := range rows {
-		out = append(out, output.Session{Session: row, Current: row.ID == sessionID})
+	response := make([]output.Session, 0, len(activeSessions))
+
+	for _, activeSession := range activeSessions {
+		response = append(response, output.Session{
+			Session: activeSession,
+			Current: activeSession.ID == sessionID,
+		})
 	}
-	return out, nil
+
+	return response, nil
 }
 
 // ================================
 // 			LogoutSession
 // ================================
 
+// ✅ CHECKED
 // LogoutSession revokes one session.
 func (s *Service) LogoutSession(ctx context.Context, in input.LogoutSession) error {
+
 	now := s.clock.Now()
 
+	// get the target session
 	target, err := s.internal.auth.getLiveSession(ctx, in.UserID, in.TargetID, now)
 	if err != nil {
+
 		if errcore.IsKey(err, errs.AuthInvalidTokenKey) {
 			return errcore.New(ctx, errs.SessionNotFoundKey)
 		}
+
 		return err
 	}
 
+	// Run the transaction to revoke the session
 	err = s.transactor.Run(ctx, func(ctx context.Context) error {
+
+		// revoke the session
 		ok, err := s.repo.User.Session.Revoke(ctx, in.UserID, target.ID, now)
 		if err != nil {
 			return err
 		}
+
+		// check if the session is not found
 		if !ok {
 			return errcore.New(ctx, errs.SessionNotFoundKey)
 		}
+
+		// write the revoke log
 		return s.internal.auth.writeRevokeLog(ctx, in.UserID, target.ID, constant.SessionLogReasonKeyLogout, domain.LocationMetadata{}, nil, now)
 	})
+
+	// Check if the transaction failed
 	if err != nil {
 		return err
 	}
 
+	// revoke and kick the session
 	s.internal.auth.revokeAndKick(in.UserID, target.ID, now)
+
 	return nil
 }
 
@@ -430,29 +472,43 @@ func (s *Service) LogoutSession(ctx context.Context, in input.LogoutSession) err
 // 		LogoutOtherSessions
 // ================================
 
+// ✅ CHECKED
 // LogoutOtherSessions revokes every session except the current one.
 func (s *Service) LogoutOtherSessions(ctx context.Context, userID id.User, sessionID id.Session) error {
+
 	now := s.clock.Now()
 
+	// get the current session
 	session, err := s.internal.auth.getLiveSession(ctx, userID, sessionID, now)
 	if err != nil {
 		return err
 	}
 
-	var ids []id.Session
+	var revokedSessionIDs []id.Session
+
+	// Run the transaction to revoke other sessions
 	err = s.transactor.Run(ctx, func(ctx context.Context) error {
-		revoked, err := s.repo.User.Session.RevokeOthersByUser(ctx, userID, session.ID, now)
+
+		// revoke other sessions
+		ids, err := s.repo.User.Session.RevokeOthersByUser(ctx, userID, session.ID, now)
 		if err != nil {
 			return err
 		}
-		ids = revoked
-		return s.internal.auth.writeRevokeLogs(ctx, userID, ids, constant.SessionLogReasonKeyLogout, domain.LocationMetadata{}, nil, now)
+
+		revokedSessionIDs = ids
+
+		// write the revoke logs
+		return s.internal.auth.writeRevokeLogs(ctx, userID, revokedSessionIDs, constant.SessionLogReasonKeyLogout, domain.LocationMetadata{}, nil, now)
 	})
+
+	// Check if the transaction failed
 	if err != nil {
 		return err
 	}
 
-	s.internal.auth.revokeAndKickMany(userID, ids, now)
+	// revoke and kick the other sessions
+	s.internal.auth.revokeAndKickMany(userID, revokedSessionIDs, now)
+
 	return nil
 }
 
@@ -460,12 +516,17 @@ func (s *Service) LogoutOtherSessions(ctx context.Context, userID id.User, sessi
 // 		ListLoginSessions
 // ================================
 
+// ✅ CHECKED
 // ListLoginSessions lists active sessions after verifying credentials.
 func (s *Service) ListLoginSessions(ctx context.Context, in input.ListLoginSessions) ([]output.Session, error) {
+
+	// Verify the credentials
 	user, err := s.internal.auth.verifyCredentials(ctx, in.Login, in.Password)
 	if err != nil {
 		return nil, err
 	}
+
+	// List the sessions
 	return s.ListSessions(ctx, user.ID, 0)
 }
 
@@ -473,12 +534,17 @@ func (s *Service) ListLoginSessions(ctx context.Context, in input.ListLoginSessi
 // 		LogoutLoginSession
 // ================================
 
+// ✅ CHECKED
 // LogoutLoginSession revokes one session after verifying credentials.
 func (s *Service) LogoutLoginSession(ctx context.Context, in input.LogoutLoginSession) error {
+
+	// Verify the credentials
 	user, err := s.internal.auth.verifyCredentials(ctx, in.Login, in.Password)
 	if err != nil {
 		return err
 	}
+
+	// Logout the session
 	return s.LogoutSession(ctx, input.LogoutSession{UserID: user.ID, TargetID: in.TargetID})
 }
 
@@ -486,22 +552,33 @@ func (s *Service) LogoutLoginSession(ctx context.Context, in input.LogoutLoginSe
 // 			Authenticate
 // ================================
 
+// ✅ CHECKED
 // Authenticate parses an access token and rejects a session id in the revoked deny set.
 func (s *Service) Authenticate(ctx context.Context, in input.Authenticate) (output.Identity, error) {
+
+	// parse the access token
 	access, err := s.token.Parse(in.AccessToken)
 	if err != nil {
+
+		// check if the token is expired
 		if errors.Is(err, token.ErrExpired) {
 			return output.Identity{}, errcore.Wrap(ctx, errs.AuthTokenExpiredKey, err)
 		}
+
 		return output.Identity{}, errcore.Wrap(ctx, errs.AuthInvalidTokenKey, err)
 	}
 
 	userID := id.User(access.UserID)
 	sessionID := id.Session(access.SessionID)
 
+	// check if the session is revoked
 	if s.cache.Revoked.Has(sessionID) {
 		return output.Identity{}, errcore.New(ctx, errs.AuthInvalidTokenKey)
 	}
 
-	return output.Identity{UserID: userID, SessionID: sessionID, ExpiresAt: access.ExpiresAt}, nil
+	return output.Identity{
+		UserID:    userID,
+		SessionID: sessionID,
+		ExpiresAt: access.ExpiresAt,
+	}, nil
 }

@@ -128,10 +128,9 @@ type internalOps struct {
 	reaction internalReaction
 }
 
-// sharedOps holds feature-independent core utilities: policy, presence, access and user.
+// sharedOps holds feature-independent core utilities: policy, presence and access.
 type sharedOps struct {
 	policy   sharedPolicy
 	presence sharedPresence
 	access   sharedAccess
-	user     sharedUser
 }

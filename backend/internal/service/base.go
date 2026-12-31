@@ -39,6 +39,5 @@ func newSharedOps(s *Service) sharedOps {
 		policy:   sharedPolicy{svc: s},
 		presence: sharedPresence{svc: s},
 		access:   sharedAccess{svc: s},
-		user:     sharedUser{svc: s},
 	}
 }
