@@ -85,6 +85,11 @@ type SessionList struct {
 	Items []Session `json:"items"`
 }
 
+// PresenceSubscription is the reply for presence.subscribe and presence.unsubscribe.
+type PresenceSubscription struct {
+	Count int `json:"count"`
+}
+
 // User builds a public profile from fields already loaded on u.
 func (b *Builder) User(u model.User) User {
 	out := User{

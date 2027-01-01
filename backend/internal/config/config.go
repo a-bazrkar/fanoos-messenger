@@ -19,6 +19,7 @@ type Config struct {
 	Debug           bool
 	Metrics         bool
 	Policy          PolicyConfig
+	Presence        PresenceConfig
 	MembersCache    cache.Config
 	GeoIPPath       string
 	CleanupInterval time.Duration
@@ -29,6 +30,11 @@ type Config struct {
 	Token           token.Config
 	HashID          hashid.Config
 	WebSocket       websocket.Config
+}
+
+// PresenceConfig controls live presence subscription limits.
+type PresenceConfig struct {
+	MaxSubscriptionsPerConn int
 }
 
 // PolicyConfig is session lifetime, location storage, and reuse policy.

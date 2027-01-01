@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/domain/input"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/domain/output"
@@ -11,6 +12,7 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/service/cache"
 )
 
 // IsDND reports whether settings suppress push notifications.
@@ -181,8 +183,12 @@ func (s *Service) HandleConnect(ctx context.Context, userID id.User) error {
 // 		 HandleDisconnect
 // ================================
 
-// HandleDisconnect writes last_seen_at and publishes when the last socket closes.
-func (s *Service) HandleDisconnect(ctx context.Context, userID id.User) error {
+// HandleDisconnect cleans up the closing connection's presence subscriptions,
+// and writes last_seen_at and publishes when the last socket closes.
+func (s *Service) HandleDisconnect(ctx context.Context, userID id.User, connID string) error {
+	if s.cache.Presence != nil && connID != "" {
+		s.cache.Presence.UnsubscribeConn(connID)
+	}
 	if s.internal.user.connCount(userID) != 0 {
 		return nil
 	}
@@ -202,6 +208,54 @@ func (s *Service) HandleDisconnect(ctx context.Context, userID id.User) error {
 	}
 	s.internal.user.publishPresence(ctx, userID, constant.PresenceModeOffline)
 	return nil
+}
+
+// ================================
+// 		 SubscribePresence
+// ================================
+
+// SubscribePresence adds target users to connID's live presence watch list.
+// It returns the connection's current watched count.
+func (s *Service) SubscribePresence(ctx context.Context, in input.PresenceSubscription) (int, error) {
+	if in.UserID == 0 || in.ConnID == "" {
+		return 0, errcore.New(ctx, errs.ValidationInvalidInputKey)
+	}
+	if s.cache.Presence == nil {
+		return 0, nil
+	}
+	count, err := s.cache.Presence.Subscribe(in.ConnID, in.UserID, in.TargetIDs, func() bool {
+		return s.sessions.HasConn(in.UserID, in.ConnID)
+	})
+	if err != nil {
+		if errors.Is(err, cache.ErrPresenceSubLimit) {
+			return 0, errcore.New(ctx, errs.ValidationInvalidInputKey)
+		}
+		return 0, err
+	}
+	return count, nil
+}
+
+// ================================
+// 		UnsubscribePresence
+// ================================
+
+// UnsubscribePresence removes target users from connID's live presence watch list.
+// It returns the connection's remaining watched count.
+func (s *Service) UnsubscribePresence(ctx context.Context, in input.PresenceSubscription) (int, error) {
+	if in.UserID == 0 || in.ConnID == "" {
+		return 0, errcore.New(ctx, errs.ValidationInvalidInputKey)
+	}
+	if s.cache.Presence == nil {
+		return 0, nil
+	}
+	count, err := s.cache.Presence.Unsubscribe(in.ConnID, in.TargetIDs)
+	if err != nil {
+		if errors.Is(err, cache.ErrPresenceSubLimit) {
+			return 0, errcore.New(ctx, errs.ValidationInvalidInputKey)
+		}
+		return 0, err
+	}
+	return count, nil
 }
 
 // ================================

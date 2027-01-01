@@ -16,4 +16,10 @@ func SetupRoutes(socket *websocket.Server, h *handler.Handler, log logger.Logger
 		middleware.Access(log),
 		middleware.Recovery(log),
 	)
+	if h == nil {
+		return
+	}
+	presenceLimit := middleware.RateLimit(websocket.Limit{Rate: 10, Burst: 20})
+	socket.Router().Handle("presence.subscribe", h.SubscribePresence, presenceLimit)
+	socket.Router().Handle("presence.unsubscribe", h.UnsubscribePresence, presenceLimit)
 }

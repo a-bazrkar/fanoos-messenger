@@ -82,6 +82,21 @@ func (r *UserBlock) ListBetween(ctx context.Context, userID, otherID id.User) ([
 	return blocks, nil
 }
 
+// ListBlockedUserIDs lists every user id blocked in either direction with userID.
+func (r *UserBlock) ListBlockedUserIDs(ctx context.Context, userID id.User) ([]id.User, error) {
+	var userIDs []id.User
+	err := r.db.GORM(ctx).Raw(`
+		SELECT blocked_id AS id FROM user_blocks WHERE blocker_id = ?
+		UNION
+		SELECT blocker_id AS id FROM user_blocks WHERE blocked_id = ?
+	`, userID, userID).Pluck("id", &userIDs).Error
+	if err != nil {
+		return nil, dbutil.ClassifyError(ctx, err)
+	}
+
+	return userIDs, nil
+}
+
 // Delete hard-deletes a block for a blocker/blocked pair.
 func (r *UserBlock) Delete(ctx context.Context, blockerID, blockedID id.User) error {
 	err := r.db.GORM(ctx).

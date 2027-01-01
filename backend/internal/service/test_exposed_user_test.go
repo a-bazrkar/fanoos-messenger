@@ -18,12 +18,20 @@ import (
 
 type stubSessions struct {
 	counts map[id.User]int
+	conns  map[id.User]map[string]struct{}
 }
 
 func (s stubSessions) Disconnect(id.User)                    {}
 func (s stubSessions) DisconnectSession(id.User, id.Session) {}
 func (s stubSessions) IsOnline(user id.User) bool            { return s.counts[user] > 0 }
 func (s stubSessions) ConnCount(user id.User) int            { return s.counts[user] }
+func (s stubSessions) HasConn(user id.User, connID string) bool {
+	if s.conns == nil {
+		return s.counts[user] > 0
+	}
+	_, ok := s.conns[user][connID]
+	return ok
+}
 func (s stubSessions) CheckOnlineStatus(users []id.User) map[id.User]bool {
 	out := make(map[id.User]bool, len(users))
 	for _, user := range users {
@@ -73,7 +81,7 @@ func TestLastDisconnectWritesLastSeenWhenOnline(t *testing.T) {
 
 	sessions := stubSessions{counts: map[id.User]int{user.ID: 0}}
 	env.svc.sessions = sessions
-	if err := env.svc.HandleDisconnect(ctx, user.ID); err != nil {
+	if err := env.svc.HandleDisconnect(ctx, user.ID, "conn-1"); err != nil {
 		t.Fatal(err)
 	}
 	presence, err := repository.NewUserPresence(env.db).Get(ctx, user.ID)
@@ -95,7 +103,7 @@ func TestLastDisconnectWritesLastSeenWhenDND(t *testing.T) {
 		t.Fatal(err)
 	}
 	env.svc.sessions = stubSessions{counts: map[id.User]int{user.ID: 0}}
-	if err := env.svc.HandleDisconnect(ctx, user.ID); err != nil {
+	if err := env.svc.HandleDisconnect(ctx, user.ID, "conn-1"); err != nil {
 		t.Fatal(err)
 	}
 	presence, err := repository.NewUserPresence(env.db).Get(ctx, user.ID)
@@ -117,7 +125,7 @@ func TestLastDisconnectSkipsLastSeenWhenOfflineStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	env.svc.sessions = stubSessions{counts: map[id.User]int{user.ID: 0}}
-	if err := env.svc.HandleDisconnect(ctx, user.ID); err != nil {
+	if err := env.svc.HandleDisconnect(ctx, user.ID, "conn-1"); err != nil {
 		t.Fatal(err)
 	}
 	presence, err := repository.NewUserPresence(env.db).Get(ctx, user.ID)

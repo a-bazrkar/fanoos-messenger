@@ -29,6 +29,7 @@ type Sessions interface {
 	DisconnectSession(user id.User, session id.Session)
 	IsOnline(user id.User) bool
 	ConnCount(user id.User) int
+	HasConn(user id.User, connID string) bool
 	CheckOnlineStatus(users []id.User) map[id.User]bool
 }
 
@@ -115,6 +116,7 @@ type UserBlockRepository interface {
 	ListByBlocker(ctx context.Context, blockerID id.User) ([]model.UserBlock, error)
 	ListByBlocked(ctx context.Context, blockedID id.User) ([]model.UserBlock, error)
 	ListBetween(ctx context.Context, userID, otherID id.User) ([]model.UserBlock, error)
+	ListBlockedUserIDs(ctx context.Context, userID id.User) ([]id.User, error)
 	Delete(ctx context.Context, blockerID, blockedID id.User) error
 	DeleteAllByUser(ctx context.Context, userID id.User) error
 }

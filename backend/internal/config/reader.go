@@ -78,6 +78,9 @@ func Load() (*Config, error) {
 			MaxSize: loadIntWithDefault("CACHE_MEMBERS_MAX_SIZE", 10000),
 			TTL:     loadDurationWithDefault("CACHE_MEMBERS_TTL", 30*time.Minute),
 		},
+		Presence: PresenceConfig{
+			MaxSubscriptionsPerConn: loadIntWithDefault("PRESENCE_MAX_SUBSCRIPTIONS_PER_CONN", 200),
+		},
 		GeoIPPath:       loadStringOptional("GEOIP_DATABASE_PATH"),
 		CleanupInterval: loadDurationWithDefault("CLEANUP_INTERVAL", time.Hour),
 		HashID: hashid.Config{

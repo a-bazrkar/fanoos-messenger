@@ -35,6 +35,11 @@ func (m *Manager) ConnCount(user id.User) int {
 	return m.hub.UserConnCount(websocket.UserID(user))
 }
 
+// HasConn reports whether connID is currently open for user on this process.
+func (m *Manager) HasConn(user id.User, connID string) bool {
+	return m.hub.HasConn(websocket.UserID(user), connID)
+}
+
 // CheckOnlineStatus reports whether each user is online.
 func (m *Manager) CheckOnlineStatus(users []id.User) map[id.User]bool {
 	statuses := make(map[id.User]bool)

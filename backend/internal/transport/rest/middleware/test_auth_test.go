@@ -37,6 +37,7 @@ func (stubSessions) Disconnect(id.User)                    {}
 func (stubSessions) DisconnectSession(id.User, id.Session) {}
 func (stubSessions) IsOnline(id.User) bool                 { return false }
 func (stubSessions) ConnCount(id.User) int                 { return 0 }
+func (stubSessions) HasConn(id.User, string) bool          { return false }
 func (stubSessions) CheckOnlineStatus(users []id.User) map[id.User]bool {
 	out := make(map[id.User]bool, len(users))
 	for _, user := range users {

@@ -182,8 +182,9 @@ func (cmd *Server) main(ctx context.Context, cfg *config.Config) error {
 
 	// create caches
 	caches := service.Caches{
-		Member:  cache.NewMembers(repo.Member, cfg.MembersCache),
-		Revoked: revoked,
+		Member:   cache.NewMembers(repo.Member, cfg.MembersCache),
+		Revoked:  revoked,
+		Presence: cache.NewPresence(cfg.Presence.MaxSubscriptionsPerConn),
 	}
 
 	locator := geoip.Nop()
@@ -257,7 +258,7 @@ func (cmd *Server) main(ctx context.Context, cfg *config.Config) error {
 			return svc.HandleConnect(ctx, id.User(conn.UserID().Int64()))
 		}),
 		websocket.WithOnDisconnect(func(ctx context.Context, conn *websocket.Conn) {
-			_ = svc.HandleDisconnect(ctx, id.User(conn.UserID().Int64()))
+			_ = svc.HandleDisconnect(ctx, id.User(conn.UserID().Int64()), conn.ID())
 		}),
 	)
 	if err != nil {

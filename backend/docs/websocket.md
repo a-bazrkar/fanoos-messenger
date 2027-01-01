@@ -193,11 +193,19 @@ Server pushes use `{"type","data"}` and no `id`. That key is the client's reques
 | `block.added` | you only | block |
 | `block.removed` | you only | `{blocked_id}` |
 | `user.updated` | friends and direct peers | user |
-| `user.presence_changed` | presence audience filtered by `presence_visibility` | `{user_id, status}` |
-| `user.last_seen_updated` | presence audience filtered by `last_seen_visibility` | `{user_id, last_seen_at}` |
+| `user.presence_changed` | presence audience filtered by `presence_visibility` (plus live subscribers when `everyone`) | `{user_id, status}` |
+| `user.last_seen_updated` | presence audience filtered by `last_seen_visibility` (plus live subscribers when `everyone`) | `{user_id, last_seen_at}` |
 | `user.settings_updated` | you only | settings |
 | `session.revoked` | that device, then close it | `{device_id}` |
 | `typing` | members except the sender | `{conversation_id, user_id}` |
+
+### Presence subscriptions
+
+Connections can subscribe to live `user.presence_changed` and `user.last_seen_updated` updates for users who are not accepted friends or direct-chat peers (e.g. search results or a group's member list):
+
+- `presence.subscribe` with `{"user_ids": ["<user_hashid>", ...]}` adds targets to this connection's watch list and replies with `{"count": <active_count>}` when `"id"` is set. Capped per connection by `PRESENCE_MAX_SUBSCRIPTIONS_PER_CONN`.
+- `presence.unsubscribe` with `{"user_ids": ["<user_hashid>", ...]}` removes targets from this connection's watch list and replies with `{"count": <remaining_count>}` when `"id"` is set.
+- Subscriptions are cleaned up automatically when the connection closes. Visibility rules (`everyone`, `friends`, `nobody`) and bidirectional blocks are still enforced on every publish.
 
 `scope` on pin events is `conversation` or `personal`. Skip `user.updated`, `user.presence_changed`, and `user.last_seen_updated` recipients who have a block in either direction. `friends` means accepted friends only. A direct-chat peer who is not a friend is omitted when visibility is `friends`. Hidden presence or last seen is omitted; it is never replaced with a fake value.
 

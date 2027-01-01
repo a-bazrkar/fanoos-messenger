@@ -153,6 +153,12 @@ func TestPresenceAudienceIDs(t *testing.T) {
 			t.Fatalf("unexpected audience id %d in %v", userID, got)
 		}
 	}
+
+	blockedIDs, err := blocks.ListBlockedUserIDs(ctx, ali.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertUserIDs(t, blockedIDs, blocked.ID, blocker.ID)
 }
 
 func openRecipientDB(t *testing.T) *database.DB {

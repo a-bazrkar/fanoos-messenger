@@ -237,6 +237,11 @@ func (h *Hub) UserConnIDs(userID UserID) []string {
 	return ids
 }
 
+// HasConn reports whether connID is currently held for userID on this hub.
+func (h *Hub) HasConn(userID UserID, connID string) bool {
+	return h.lookup(userID, connID) != nil
+}
+
 func (h *Hub) lookup(userID UserID, connID string) *Conn {
 	h.mu.RLock()
 	defer h.mu.RUnlock()

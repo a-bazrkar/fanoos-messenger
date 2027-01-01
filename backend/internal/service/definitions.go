@@ -98,8 +98,9 @@ type Dependencies struct {
 }
 
 type Caches struct {
-	Member  *cache.Members
-	Revoked *cache.Revoked
+	Member   *cache.Members
+	Revoked  *cache.Revoked
+	Presence *cache.Presence
 }
 
 type Service struct {
