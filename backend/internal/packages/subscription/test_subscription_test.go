@@ -118,6 +118,72 @@ func TestPerConnIsolationAndUpdates(t *testing.T) {
 	}
 }
 
+func TestReplaceKeepsDropsAddsAndClears(t *testing.T) {
+	r := New[int64, testAccess](3)
+	all := testAccess{presence: true, lastSeen: true}
+	hidden := testAccess{presence: false, lastSeen: false}
+
+	if _, err := r.Subscribe("conn-1", 1, []Item[int64, testAccess]{
+		{Target: 2, Meta: all},
+		{Target: 3, Meta: all},
+	}, r.Version(), alwaysAlive); err != nil {
+		t.Fatal(err)
+	}
+
+	count, err := r.Replace("conn-1", 1, []Item[int64, testAccess]{
+		{Target: 3, Meta: hidden},
+		{Target: 4, Meta: all},
+		{Target: 3, Meta: hidden},
+		{Target: 1, Meta: all},
+	}, r.Version(), alwaysAlive)
+	if err != nil || count != 2 {
+		t.Fatalf("replace count=%d err=%v", count, err)
+	}
+	list := r.ListConn("conn-1")
+	slices.Sort(list)
+	if !slices.Equal(list, []int64{3, 4}) {
+		t.Fatalf("list = %v, want [3 4]", list)
+	}
+	if got := r.MatchingConns(2, nil); len(got) != 0 {
+		t.Fatalf("dropped target still watched: %v", got)
+	}
+	if got := r.MatchingConns(3, func(a testAccess) bool { return a.presence }); len(got) != 0 {
+		t.Fatalf("kept target metadata was not refreshed: %v", got)
+	}
+
+	if _, err := r.Replace("conn-1", 1, []Item[int64, testAccess]{
+		{Target: 5, Meta: all},
+		{Target: 6, Meta: all},
+		{Target: 7, Meta: all},
+		{Target: 8, Meta: all},
+	}, r.Version(), alwaysAlive); !errors.Is(err, ErrLimit) {
+		t.Fatalf("over-cap replace err = %v, want ErrLimit", err)
+	}
+	list = r.ListConn("conn-1")
+	slices.Sort(list)
+	if !slices.Equal(list, []int64{3, 4}) {
+		t.Fatalf("over-cap replace mutated state: %v", list)
+	}
+
+	staleVer := r.Version()
+	_ = r.BumpAndTargetViewers(3)
+	if _, err := r.Replace("conn-1", 1, []Item[int64, testAccess]{{Target: 9, Meta: all}}, staleVer, alwaysAlive); !errors.Is(err, ErrStale) {
+		t.Fatalf("stale replace err = %v, want ErrStale", err)
+	}
+
+	if count, err := r.Replace("dead", 1, []Item[int64, testAccess]{{Target: 9, Meta: all}}, r.Version(), func() bool { return false }); err != nil || count != 0 {
+		t.Fatalf("dead replace count=%d err=%v", count, err)
+	}
+
+	count, err = r.Replace("conn-1", 1, nil, r.Version(), alwaysAlive)
+	if err != nil || count != 0 {
+		t.Fatalf("empty replace count=%d err=%v", count, err)
+	}
+	if len(r.ListConn("conn-1")) != 0 || len(r.byConn) != 0 || len(r.byTarget) != 0 {
+		t.Fatalf("empty replace leaked state byConn=%d byTarget=%d", len(r.byConn), len(r.byTarget))
+	}
+}
+
 func TestVersionStaleLimitAndDeadConn(t *testing.T) {
 	r := New[int64, testAccess](2)
 	all := testAccess{presence: true}

@@ -125,7 +125,7 @@ func TestUserWatchPerConnectionDeliveryAndSnapshot(t *testing.T) {
 	sessions.add(viewer.ID, "tab-b")
 	sessions.add(target.ID, "target-1")
 
-	res, err := env.svc.WatchUsers(ctx, input.UserSubscription{
+	res, err := env.svc.AddWatchedUsers(ctx, input.UserSubscription{
 		UserID: viewer.ID, ConnID: "tab-a", TargetIDs: []id.User{target.ID},
 	})
 	if err != nil {
@@ -148,12 +148,15 @@ func TestUserWatchPerConnectionDeliveryAndSnapshot(t *testing.T) {
 	assertConnEvent(t, events, constant.EventUserPresenceChanged, "tab-a")
 	assertNoConnEvent(t, events, constant.EventUserPresenceChanged, "tab-b")
 
-	// Clear tab-a -> list is empty and future disconnect goes to nobody.
-	cleared := env.svc.ClearWatchedUsers("tab-a")
-	if cleared.Count != 0 || cleared.Limit != 10 {
+	// Empty set on tab-a -> list is empty and future disconnect goes to nobody.
+	cleared, err := env.svc.SetWatchedUsers(ctx, input.UserSubscription{UserID: viewer.ID, ConnID: "tab-a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cleared.Count != 0 || cleared.Limit != 10 || len(cleared.Items) != 0 {
 		t.Fatalf("cleared = %+v", cleared)
 	}
-	if list := env.svc.ListWatchedUsers("tab-a"); list.Count != 0 || len(list.UserIDs) != 0 {
+	if list := env.svc.GetWatchedUsers("tab-a"); list.Count != 0 || len(list.UserIDs) != 0 {
 		t.Fatalf("list after clear = %+v", list)
 	}
 
@@ -190,10 +193,10 @@ func TestUserWatchLiveVisibilityTransitions(t *testing.T) {
 	sessions.add(friend.ID, "f-1")
 	sessions.add(stranger.ID, "s-1")
 
-	if _, err := env.svc.WatchUsers(ctx, input.UserSubscription{UserID: friend.ID, ConnID: "f-1", TargetIDs: []id.User{target.ID}}); err != nil {
+	if _, err := env.svc.AddWatchedUsers(ctx, input.UserSubscription{UserID: friend.ID, ConnID: "f-1", TargetIDs: []id.User{target.ID}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := env.svc.WatchUsers(ctx, input.UserSubscription{UserID: stranger.ID, ConnID: "s-1", TargetIDs: []id.User{target.ID}}); err != nil {
+	if _, err := env.svc.AddWatchedUsers(ctx, input.UserSubscription{UserID: stranger.ID, ConnID: "s-1", TargetIDs: []id.User{target.ID}}); err != nil {
 		t.Fatal(err)
 	}
 	pub.take()
@@ -266,7 +269,7 @@ func TestUserWatchBlockUnblockAndFriendshipTransitions(t *testing.T) {
 	sessions.add(sam.ID, "sam-1")
 
 	// Sam (not a friend) watches Ali (friends-only): snapshot has nil fields, but Sam is in watch list.
-	res, err := env.svc.WatchUsers(ctx, input.UserSubscription{UserID: sam.ID, ConnID: "sam-1", TargetIDs: []id.User{ali.ID}})
+	res, err := env.svc.AddWatchedUsers(ctx, input.UserSubscription{UserID: sam.ID, ConnID: "sam-1", TargetIDs: []id.User{ali.ID}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -336,11 +339,76 @@ func TestUserWatchLimitReturnsDedicatedErrorKey(t *testing.T) {
 	u2 := registerUser(t, env, "u2", "u2@example.com")
 	sessions.add(viewer.ID, "c-1")
 
-	_, err := env.svc.WatchUsers(ctx, input.UserSubscription{
+	_, err := env.svc.AddWatchedUsers(ctx, input.UserSubscription{
 		UserID: viewer.ID, ConnID: "c-1", TargetIDs: []id.User{u1.ID, u2.ID},
 	})
 	if !errors.Is(err, errcore.New(ctx, errs.UserWatchLimitExceededKey)) {
 		t.Fatalf("err = %v, want user.watch_limit_exceeded", err)
+	}
+}
+
+func TestUserWatchSetReplaceAndAddNewcomersOnly(t *testing.T) {
+	ctx := context.Background()
+	env, _, sessions, _ := openWatchEnv(t, 2)
+
+	viewer := registerUser(t, env, "sam", "sam@example.com")
+	u1 := registerUser(t, env, "u1", "u1@example.com")
+	u2 := registerUser(t, env, "u2", "u2@example.com")
+	u3 := registerUser(t, env, "u3", "u3@example.com")
+	sessions.add(viewer.ID, "c-1")
+
+	set, err := env.svc.SetWatchedUsers(ctx, input.UserSubscription{
+		UserID: viewer.ID, ConnID: "c-1", TargetIDs: []id.User{u1.ID, u1.ID, u2.ID},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if set.Count != 2 || len(set.Items) != 2 {
+		t.Fatalf("set result = %+v", set)
+	}
+
+	added, err := env.svc.AddWatchedUsers(ctx, input.UserSubscription{
+		UserID: viewer.ID, ConnID: "c-1", TargetIDs: []id.User{u1.ID},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if added.Count != 2 || len(added.Items) != 0 {
+		t.Fatalf("re-add already watched = %+v", added)
+	}
+
+	replaced, err := env.svc.SetWatchedUsers(ctx, input.UserSubscription{
+		UserID: viewer.ID, ConnID: "c-1", TargetIDs: []id.User{u2.ID, u3.ID},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if replaced.Count != 2 || len(replaced.Items) != 2 {
+		t.Fatalf("replace at cap = %+v", replaced)
+	}
+	got := env.svc.GetWatchedUsers("c-1")
+	if got.Count != 2 {
+		t.Fatalf("get after replace = %+v", got)
+	}
+	ids := map[id.User]struct{}{}
+	for _, uid := range got.UserIDs {
+		ids[uid] = struct{}{}
+	}
+	if _, ok := ids[u1.ID]; ok {
+		t.Fatalf("u1 should have been dropped: %+v", got.UserIDs)
+	}
+	if _, ok := ids[u2.ID]; !ok {
+		t.Fatalf("u2 should remain: %+v", got.UserIDs)
+	}
+	if _, ok := ids[u3.ID]; !ok {
+		t.Fatalf("u3 should be added: %+v", got.UserIDs)
+	}
+
+	removed := env.svc.RemoveWatchedUsers(input.UserSubscription{
+		UserID: viewer.ID, ConnID: "c-1", TargetIDs: []id.User{u2.ID},
+	})
+	if removed.Count != 1 {
+		t.Fatalf("remove = %+v", removed)
 	}
 }
 

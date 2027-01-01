@@ -216,98 +216,49 @@ func (s *Service) HandleDisconnect(ctx context.Context, userID id.User, connID s
 }
 
 // ================================
-// 			 WatchUsers
+// 		  SetWatchedUsers
 // ================================
 
 const watchSubscribeMaxRetries = 4
 
-// WatchUsers resolves WatchAccess for each target, registers them on connID, and returns
-// the connection's updated watch count, cap, and current visible presence/last-seen snapshot.
-func (s *Service) WatchUsers(ctx context.Context, in input.UserSubscription) (output.WatchResult, error) {
-	seen := make(map[id.User]struct{}, len(in.TargetIDs))
-	targets := make([]id.User, 0, len(in.TargetIDs))
-	for _, target := range in.TargetIDs {
-		if target == in.UserID {
-			continue
-		}
-		if _, dup := seen[target]; dup {
-			continue
-		}
-		seen[target] = struct{}{}
-		targets = append(targets, target)
-	}
-
+// SetWatchedUsers replaces connID's watch list with the requested targets and returns
+// snapshots for every accepted user in the resulting set. An empty target list clears
+// the connection's watches without closing the socket.
+func (s *Service) SetWatchedUsers(ctx context.Context, in input.UserSubscription) (output.WatchResult, error) {
+	targets := normalizeWatchTargets(in.UserID, in.TargetIDs)
 	limit := s.watchers.MaxPerConn()
 	if len(targets) == 0 {
-		return output.WatchResult{
-			Count: len(s.watchers.ListConn(in.ConnID)),
-			Limit: limit,
-			Items: []domain.WatchSnapshot{},
-		}, nil
+		return s.replaceWatchedUsers(ctx, in, nil, limit)
+	}
+	if len(targets) > limit {
+		return output.WatchResult{}, errcore.New(ctx, errs.UserWatchLimitExceededKey)
+	}
+	return s.replaceWatchedUsers(ctx, in, targets, limit)
+}
+
+func (s *Service) replaceWatchedUsers(ctx context.Context, in input.UserSubscription, targets []id.User, limit int) (output.WatchResult, error) {
+	alive := func() bool { return s.sessions.HasConn(in.UserID, in.ConnID) }
+	if len(targets) == 0 {
+		for range watchSubscribeMaxRetries {
+			count, err := s.watchers.Replace(in.ConnID, in.UserID, nil, s.watchers.Version(), alive)
+			if err != nil {
+				if errors.Is(err, subscription.ErrStale) {
+					continue
+				}
+				return output.WatchResult{}, err
+			}
+			return output.WatchResult{Count: count, Limit: limit, Items: []domain.WatchSnapshot{}}, nil
+		}
+		return output.WatchResult{}, errcore.New(ctx, errs.ExternalServiceUnavailableKey)
 	}
 
 	for range watchSubscribeMaxRetries {
 		ver := s.watchers.Version()
-
-		settingsRows, err := s.repo.User.Settings.GetByUserIDs(ctx, targets)
+		items, snapshots, err := s.resolveWatchTargets(ctx, in.UserID, targets)
 		if err != nil {
 			return output.WatchResult{}, err
 		}
-		presenceRows, err := s.repo.User.Presence.GetByUserIDs(ctx, targets)
-		if err != nil {
-			return output.WatchResult{}, err
-		}
-		friendIDs, err := s.repo.User.Friendship.ListAcceptedFriendIDs(ctx, in.UserID)
-		if err != nil {
-			return output.WatchResult{}, err
-		}
-		blockedIDs, err := s.repo.User.Block.ListBlockedUserIDs(ctx, in.UserID)
-		if err != nil {
-			return output.WatchResult{}, err
-		}
-
-		settingsByID := make(map[id.User]model.UserSettings, len(settingsRows))
-		for _, row := range settingsRows {
-			settingsByID[row.UserID] = row
-		}
-		presenceByID := make(map[id.User]model.UserPresence, len(presenceRows))
-		for _, row := range presenceRows {
-			presenceByID[row.UserID] = row
-		}
-		friends := userIDSet(friendIDs)
-		blocks := userIDSet(blockedIDs)
-
-		items := make([]subscription.Item[id.User, domain.WatchAccess], 0, len(settingsByID))
-		snapshots := make([]domain.WatchSnapshot, 0, len(settingsByID))
-		for _, target := range targets {
-			settings, ok := settingsByID[target]
-			if !ok {
-				continue
-			}
-			_, isFriend := friends[target]
-			_, isBlocked := blocks[target]
-			access := resolveWatchAccess(settings, isFriend, isBlocked)
-			items = append(items, subscription.Item[id.User, domain.WatchAccess]{
-				Target: target,
-				Meta:   access,
-			})
-
-			snap := domain.WatchSnapshot{UserID: target}
-			if access.Presence {
-				status := s.shared.presence.effectiveStatus(target, settings.PresenceMode)
-				snap.Status = &status
-			}
-			if access.LastSeen {
-				if p, ok := presenceByID[target]; ok {
-					snap.LastSeenAt = p.LastSeenAt
-				}
-			}
-			snapshots = append(snapshots, snap)
-		}
-
-		count, err := s.watchers.Subscribe(in.ConnID, in.UserID, items, ver, func() bool {
-			return s.sessions.HasConn(in.UserID, in.ConnID)
-		})
+		count, err := s.watchers.Replace(in.ConnID, in.UserID, items, ver, alive)
 		if err != nil {
 			if errors.Is(err, subscription.ErrStale) {
 				continue
@@ -317,22 +268,64 @@ func (s *Service) WatchUsers(ctx context.Context, in input.UserSubscription) (ou
 			}
 			return output.WatchResult{}, err
 		}
-		return output.WatchResult{
-			Count: count,
-			Limit: limit,
-			Items: snapshots,
-		}, nil
+		return output.WatchResult{Count: count, Limit: limit, Items: snapshots}, nil
 	}
-
 	return output.WatchResult{}, errcore.New(ctx, errs.ExternalServiceUnavailableKey)
 }
 
 // ================================
-// 			UnwatchUsers
+// 		  AddWatchedUsers
 // ================================
 
-// UnwatchUsers removes target users from connID's live watch list.
-func (s *Service) UnwatchUsers(in input.UserSubscription) output.WatchCount {
+// AddWatchedUsers adds targets that connID is not already watching and returns snapshots
+// only for those newly added users. Already-watched IDs are left unchanged.
+func (s *Service) AddWatchedUsers(ctx context.Context, in input.UserSubscription) (output.WatchResult, error) {
+	targets := normalizeWatchTargets(in.UserID, in.TargetIDs)
+	limit := s.watchers.MaxPerConn()
+	watched := userIDSet(s.watchers.ListConn(in.ConnID))
+	newcomers := make([]id.User, 0, len(targets))
+	for _, target := range targets {
+		if _, exists := watched[target]; exists {
+			continue
+		}
+		newcomers = append(newcomers, target)
+	}
+	if len(newcomers) == 0 {
+		return output.WatchResult{
+			Count: len(s.watchers.ListConn(in.ConnID)),
+			Limit: limit,
+			Items: []domain.WatchSnapshot{},
+		}, nil
+	}
+
+	alive := func() bool { return s.sessions.HasConn(in.UserID, in.ConnID) }
+	for range watchSubscribeMaxRetries {
+		ver := s.watchers.Version()
+		items, snapshots, err := s.resolveWatchTargets(ctx, in.UserID, newcomers)
+		if err != nil {
+			return output.WatchResult{}, err
+		}
+		count, err := s.watchers.Subscribe(in.ConnID, in.UserID, items, ver, alive)
+		if err != nil {
+			if errors.Is(err, subscription.ErrStale) {
+				continue
+			}
+			if errors.Is(err, subscription.ErrLimit) {
+				return output.WatchResult{}, errcore.New(ctx, errs.UserWatchLimitExceededKey)
+			}
+			return output.WatchResult{}, err
+		}
+		return output.WatchResult{Count: count, Limit: limit, Items: snapshots}, nil
+	}
+	return output.WatchResult{}, errcore.New(ctx, errs.ExternalServiceUnavailableKey)
+}
+
+// ================================
+// 		RemoveWatchedUsers
+// ================================
+
+// RemoveWatchedUsers removes target users from connID's live watch list.
+func (s *Service) RemoveWatchedUsers(in input.UserSubscription) output.WatchCount {
 	return output.WatchCount{
 		Count: s.watchers.Unsubscribe(in.ConnID, in.TargetIDs),
 		Limit: s.watchers.MaxPerConn(),
@@ -340,30 +333,92 @@ func (s *Service) UnwatchUsers(in input.UserSubscription) output.WatchCount {
 }
 
 // ================================
-// 		  ClearWatchedUsers
+// 		  GetWatchedUsers
 // ================================
 
-// ClearWatchedUsers removes every user from connID's live watch list.
-func (s *Service) ClearWatchedUsers(connID string) output.WatchCount {
-	s.watchers.UnsubscribeConn(connID)
-	return output.WatchCount{
-		Count: 0,
-		Limit: s.watchers.MaxPerConn(),
-	}
-}
-
-// ================================
-// 		  ListWatchedUsers
-// ================================
-
-// ListWatchedUsers returns every user id currently watched by connID.
-func (s *Service) ListWatchedUsers(connID string) output.WatchList {
+// GetWatchedUsers returns every user id currently watched by connID.
+func (s *Service) GetWatchedUsers(connID string) output.WatchList {
 	ids := s.watchers.ListConn(connID)
 	return output.WatchList{
 		Count:   len(ids),
 		Limit:   s.watchers.MaxPerConn(),
 		UserIDs: ids,
 	}
+}
+
+func normalizeWatchTargets(viewer id.User, targetIDs []id.User) []id.User {
+	seen := make(map[id.User]struct{}, len(targetIDs))
+	targets := make([]id.User, 0, len(targetIDs))
+	for _, target := range targetIDs {
+		if target == viewer {
+			continue
+		}
+		if _, dup := seen[target]; dup {
+			continue
+		}
+		seen[target] = struct{}{}
+		targets = append(targets, target)
+	}
+	return targets
+}
+
+func (s *Service) resolveWatchTargets(ctx context.Context, viewer id.User, targets []id.User) ([]subscription.Item[id.User, domain.WatchAccess], []domain.WatchSnapshot, error) {
+	settingsRows, err := s.repo.User.Settings.GetByUserIDs(ctx, targets)
+	if err != nil {
+		return nil, nil, err
+	}
+	presenceRows, err := s.repo.User.Presence.GetByUserIDs(ctx, targets)
+	if err != nil {
+		return nil, nil, err
+	}
+	friendIDs, err := s.repo.User.Friendship.ListAcceptedFriendIDs(ctx, viewer)
+	if err != nil {
+		return nil, nil, err
+	}
+	blockedIDs, err := s.repo.User.Block.ListBlockedUserIDs(ctx, viewer)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	settingsByID := make(map[id.User]model.UserSettings, len(settingsRows))
+	for _, row := range settingsRows {
+		settingsByID[row.UserID] = row
+	}
+	presenceByID := make(map[id.User]model.UserPresence, len(presenceRows))
+	for _, row := range presenceRows {
+		presenceByID[row.UserID] = row
+	}
+	friends := userIDSet(friendIDs)
+	blocks := userIDSet(blockedIDs)
+
+	items := make([]subscription.Item[id.User, domain.WatchAccess], 0, len(settingsByID))
+	snapshots := make([]domain.WatchSnapshot, 0, len(settingsByID))
+	for _, target := range targets {
+		settings, ok := settingsByID[target]
+		if !ok {
+			continue
+		}
+		_, isFriend := friends[target]
+		_, isBlocked := blocks[target]
+		access := resolveWatchAccess(settings, isFriend, isBlocked)
+		items = append(items, subscription.Item[id.User, domain.WatchAccess]{
+			Target: target,
+			Meta:   access,
+		})
+
+		snap := domain.WatchSnapshot{UserID: target}
+		if access.Presence {
+			status := s.shared.presence.effectiveStatus(target, settings.PresenceMode)
+			snap.Status = &status
+		}
+		if access.LastSeen {
+			if p, ok := presenceByID[target]; ok {
+				snap.LastSeenAt = p.LastSeenAt
+			}
+		}
+		snapshots = append(snapshots, snap)
+	}
+	return items, snapshots, nil
 }
 
 // ================================

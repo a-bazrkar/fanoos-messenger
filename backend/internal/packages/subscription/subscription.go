@@ -144,6 +144,77 @@ func (r *Registry[K, M]) Subscribe(conn string, viewer K, items []Item[K, M], ve
 	return current + len(toAdd), nil
 }
 
+// Replace sets conn's watch list to items, dropping targets that are not in the new set
+// and adding or refreshing the rest. Duplicate targets and target == viewer are skipped.
+// alive runs while holding the mutex; if it returns false, Replace is a no-op.
+// If metadata changed since version was read, Replace returns ErrStale without mutating state.
+// If the resulting set would exceed maxPerConn, Replace returns ErrLimit without mutating state.
+// An empty item list clears conn's watch list.
+func (r *Registry[K, M]) Replace(conn string, viewer K, items []Item[K, M], version uint64, alive func() bool) (int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if !alive() {
+		return 0, nil
+	}
+	if r.version != version {
+		return 0, ErrStale
+	}
+
+	normalized := make([]Item[K, M], 0, len(items))
+	wanted := make(map[K]struct{}, len(items))
+	for _, item := range items {
+		if item.Target == viewer {
+			continue
+		}
+		if _, dup := wanted[item.Target]; dup {
+			continue
+		}
+		wanted[item.Target] = struct{}{}
+		normalized = append(normalized, item)
+	}
+	if len(normalized) > r.maxPerConn {
+		return 0, ErrLimit
+	}
+	if len(normalized) == 0 {
+		if ce := r.byConn[conn]; ce != nil {
+			delete(r.byConn, conn)
+			for target := range ce.targets {
+				r.removeTargetConnLocked(target, conn)
+			}
+		}
+		return 0, nil
+	}
+
+	ce := r.byConn[conn]
+	if ce != nil {
+		for target := range ce.targets {
+			if _, keep := wanted[target]; keep {
+				continue
+			}
+			delete(ce.targets, target)
+			r.removeTargetConnLocked(target, conn)
+		}
+	} else {
+		ce = &connEntry[K]{
+			viewer:  viewer,
+			targets: make(map[K]struct{}, len(normalized)),
+		}
+		r.byConn[conn] = ce
+	}
+
+	for _, item := range normalized {
+		ce.targets[item.Target] = struct{}{}
+		conns := r.byTarget[item.Target]
+		if conns == nil {
+			conns = make(map[string]edge[K, M], 1)
+			r.byTarget[item.Target] = conns
+		}
+		conns[conn] = edge[K, M]{viewer: viewer, meta: item.Meta}
+	}
+	return len(ce.targets), nil
+}
+
 // Unsubscribe removes targets from conn's watch list and returns the remaining watched count.
 func (r *Registry[K, M]) Unsubscribe(conn string, targets []K) int {
 	r.mu.Lock()

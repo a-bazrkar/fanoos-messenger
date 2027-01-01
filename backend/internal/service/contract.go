@@ -40,6 +40,7 @@ type Watchers interface {
 	MaxPerConn() int
 	Version() uint64
 	Subscribe(conn string, viewer id.User, items []subscription.Item[id.User, domain.WatchAccess], version uint64, alive func() bool) (int, error)
+	Replace(conn string, viewer id.User, items []subscription.Item[id.User, domain.WatchAccess], version uint64, alive func() bool) (int, error)
 	Unsubscribe(conn string, targets []id.User) int
 	UnsubscribeConn(conn string)
 	ListConn(conn string) []id.User

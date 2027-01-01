@@ -20,8 +20,8 @@ func SetupRoutes(socket *websocket.Server, h *handler.Handler, log logger.Logger
 		return
 	}
 	watchLimit := middleware.RateLimit(websocket.Limit{Rate: 10, Burst: 20})
-	socket.Router().Handle("user.subscribe", h.WatchUsers, watchLimit)
-	socket.Router().Handle("user.unsubscribe", h.UnwatchUsers, watchLimit)
-	socket.Router().Handle("user.clear", h.ClearWatchedUsers, watchLimit)
-	socket.Router().Handle("user.list", h.ListWatchedUsers, watchLimit)
+	socket.Router().Handle("user.watch.set", h.SetWatchedUsers, watchLimit)
+	socket.Router().Handle("user.watch.add", h.AddWatchedUsers, watchLimit)
+	socket.Router().Handle("user.watch.remove", h.RemoveWatchedUsers, watchLimit)
+	socket.Router().Handle("user.watch.get", h.GetWatchedUsers, watchLimit)
 }

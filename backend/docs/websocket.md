@@ -203,10 +203,10 @@ Server pushes use `{"type","data"}` and no `id`. That key is the client's reques
 
 Delivery of `user.presence_changed` and `user.last_seen_updated` is per connection and subscription-driven. Each connection declares the users visible on its screen; the server resolves and keeps per-edge access policies in sync across settings, block, and friendship changes (see [watchers.md](watchers.md) and [watchers-contract.md](watchers-contract.md)):
 
-- `user.subscribe` with `{"user_ids": ["<user_hashid>", ...]}` adds targets to this connection and replies with `{"count": N, "limit": M, "items": [{"user_id": "...", "status": ..., "last_seen_at": ...}]}`. Exceeding `USER_WATCH_MAX_PER_CONN` returns `user.watch_limit_exceeded` and mutates nothing.
-- `user.unsubscribe` with `{"user_ids": ["<user_hashid>", ...]}` removes targets and replies with `{"count": N, "limit": M}`.
-- `user.clear` clears all subscriptions on this connection and replies with `{"count": 0, "limit": M}`.
-- `user.list` returns `{"count": N, "limit": M, "user_ids": [...]}` for this connection.
+- `user.watch.set` with `{"user_ids": ["<user_hashid>", ...]}` replaces this connection's watch set and replies with `{"count": N, "limit": M, "items": [{"user_id": "...", "status": ..., "last_seen_at": ...}]}`. `{"user_ids":[]}` clears the set. Exceeding `USER_WATCH_MAX_PER_CONN` returns `user.watch_limit_exceeded` and mutates nothing.
+- `user.watch.add` with `{"user_ids": ["<user_hashid>", ...]}` adds newcomers and replies with snapshots only for those newly added users.
+- `user.watch.remove` with `{"user_ids": ["<user_hashid>", ...]}` removes targets and replies with `{"count": N, "limit": M}`.
+- `user.watch.get` returns `{"count": N, "limit": M, "user_ids": [...]}` for this connection.
 - On live visibility downgrades, blocks, or unfriends, the server pushes `status: null` / `last_seen_at: null` immediately; on upgrades/unblocks/accepts, it pushes the current value. Subscriptions are cleaned up automatically on disconnect.
 
 `scope` on pin events is `conversation` or `personal`. Skip `user.updated`, `user.presence_changed`, and `user.last_seen_updated` recipients who have a block in either direction. `friends` means accepted friends only. A direct-chat peer who is not a friend is omitted when visibility is `friends`. Hidden presence or last seen is omitted; it is never replaced with a fake value.

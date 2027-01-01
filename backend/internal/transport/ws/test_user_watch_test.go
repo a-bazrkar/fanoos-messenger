@@ -293,43 +293,67 @@ func TestWSUserWatchEndpointsPerConnDeliveryAndPrivacyDowngrade(t *testing.T) {
 	waitUntil(t, func() bool { return env.hub.UserConnCount(websocket.UserID(viewer.ID)) == 2 })
 
 	// Invalid hashid -> validation.invalid_input.
-	writeJSON(t, tab1, `{"type":"user.subscribe","id":"bad-1","data":{"user_ids":["not-a-hash"]}}`)
+	writeJSON(t, tab1, `{"type":"user.watch.add","id":"bad-1","data":{"user_ids":["not-a-hash"]}}`)
 	got := readJSON(t, tab1)
 	errObj, _ := got["error"].(map[string]any)
 	if got["type"] != "error" || errObj["key"] != "validation.invalid_input" {
 		t.Fatalf("bad hashid reply = %#v", got)
 	}
 
-	// Subscribe tab1 to target -> receives count, limit, and initial offline snapshot.
-	writeJSON(t, tab1, fmt.Sprintf(`{"type":"user.subscribe","id":"sub-1","data":{"user_ids":[%q]}}`, targetHash))
+	// Add tab1 to target -> receives count, limit, and initial offline snapshot.
+	writeJSON(t, tab1, fmt.Sprintf(`{"type":"user.watch.add","id":"sub-1","data":{"user_ids":[%q]}}`, targetHash))
 	got = readJSON(t, tab1)
 	dataObj, _ := got["data"].(map[string]any)
 	items, _ := dataObj["items"].([]any)
-	if got["type"] != "user.subscribe" || dataObj["count"] != float64(1) || dataObj["limit"] != float64(1) || len(items) != 1 {
-		t.Fatalf("subscribe reply = %#v", got)
+	if got["type"] != "user.watch.add" || dataObj["count"] != float64(1) || dataObj["limit"] != float64(1) || len(items) != 1 {
+		t.Fatalf("add reply = %#v", got)
 	}
 	firstItem, _ := items[0].(map[string]any)
 	if firstItem["user_id"] != targetHash || firstItem["status"] != "offline" {
 		t.Fatalf("snapshot item = %#v", firstItem)
 	}
 
+	// Re-adding an already watched user returns no new items.
+	writeJSON(t, tab1, fmt.Sprintf(`{"type":"user.watch.add","id":"readd-1","data":{"user_ids":[%q]}}`, targetHash))
+	got = readJSON(t, tab1)
+	dataObj, _ = got["data"].(map[string]any)
+	items, _ = dataObj["items"].([]any)
+	if got["type"] != "user.watch.add" || dataObj["count"] != float64(1) || len(items) != 0 {
+		t.Fatalf("re-add reply = %#v", got)
+	}
+
 	// Exceeding cap -> user.watch_limit_exceeded.
-	writeJSON(t, tab1, fmt.Sprintf(`{"type":"user.subscribe","id":"lim-1","data":{"user_ids":[%q]}}`, extraHash))
+	writeJSON(t, tab1, fmt.Sprintf(`{"type":"user.watch.add","id":"lim-1","data":{"user_ids":[%q]}}`, extraHash))
 	got = readJSON(t, tab1)
 	errObj, _ = got["error"].(map[string]any)
 	if got["type"] != "error" || errObj["key"] != "user.watch_limit_exceeded" {
 		t.Fatalf("limit reply = %#v", got)
 	}
 
-	// user.list returns exact watched user_ids for tab1 and empty for tab2.
-	writeJSON(t, tab1, `{"type":"user.list","id":"list-1"}`)
+	// Set at cap can swap the watched user.
+	writeJSON(t, tab1, fmt.Sprintf(`{"type":"user.watch.set","id":"set-1","data":{"user_ids":[%q]}}`, extraHash))
+	got = readJSON(t, tab1)
+	dataObj, _ = got["data"].(map[string]any)
+	items, _ = dataObj["items"].([]any)
+	if got["type"] != "user.watch.set" || dataObj["count"] != float64(1) || len(items) != 1 {
+		t.Fatalf("set swap reply = %#v", got)
+	}
+	writeJSON(t, tab1, fmt.Sprintf(`{"type":"user.watch.set","id":"set-2","data":{"user_ids":[%q]}}`, targetHash))
+	got = readJSON(t, tab1)
+	dataObj, _ = got["data"].(map[string]any)
+	if got["type"] != "user.watch.set" || dataObj["count"] != float64(1) {
+		t.Fatalf("set restore reply = %#v", got)
+	}
+
+	// user.watch.get returns exact watched user_ids for tab1 and empty for tab2.
+	writeJSON(t, tab1, `{"type":"user.watch.get","id":"list-1"}`)
 	got = readJSON(t, tab1)
 	dataObj, _ = got["data"].(map[string]any)
 	userIDs, _ := dataObj["user_ids"].([]any)
 	if dataObj["count"] != float64(1) || len(userIDs) != 1 || userIDs[0] != targetHash {
 		t.Fatalf("tab1 list = %#v", got)
 	}
-	writeJSON(t, tab2, `{"type":"user.list","id":"list-2"}`)
+	writeJSON(t, tab2, `{"type":"user.watch.get","id":"list-2"}`)
 	got = readJSON(t, tab2)
 	dataObj, _ = got["data"].(map[string]any)
 	userIDs, _ = dataObj["user_ids"].([]any)
@@ -359,11 +383,12 @@ func TestWSUserWatchEndpointsPerConnDeliveryAndPrivacyDowngrade(t *testing.T) {
 		t.Fatalf("tab1 downgrade event = %#v", got)
 	}
 
-	// user.clear clears tab1's subscriptions.
-	writeJSON(t, tab1, `{"type":"user.clear","id":"clr-1"}`)
+	// Empty user.watch.set clears tab1's subscriptions.
+	writeJSON(t, tab1, `{"type":"user.watch.set","id":"clr-1","data":{"user_ids":[]}}`)
 	got = readJSON(t, tab1)
 	dataObj, _ = got["data"].(map[string]any)
-	if got["type"] != "user.clear" || dataObj["count"] != float64(0) || dataObj["limit"] != float64(1) {
+	items, _ = dataObj["items"].([]any)
+	if got["type"] != "user.watch.set" || dataObj["count"] != float64(0) || dataObj["limit"] != float64(1) || len(items) != 0 {
 		t.Fatalf("clear reply = %#v", got)
 	}
 	if len(env.watchers.MatchingConns(target.ID, nil)) != 0 {
@@ -387,14 +412,14 @@ func TestWSUserSubscribeLateHandlerRacingClosingConnection(t *testing.T) {
 	target := env.register(t, "target")
 	targetHash := encodeUserID(t, target.ID)
 
-	env.socket.Router().Handle("user.subscribe", func(c *websocket.Context) (any, error) {
+	env.socket.Router().Handle("user.watch.add", func(c *websocket.Context) (any, error) {
 		close(entered)
 		<-release
-		return env.handler.WatchUsers(c)
+		return env.handler.AddWatchedUsers(c)
 	})
 
 	viewerConn := env.dial(t, viewer.ID)
-	writeJSON(t, viewerConn, fmt.Sprintf(`{"type":"user.subscribe","id":"late-1","data":{"user_ids":[%q]}}`, targetHash))
+	writeJSON(t, viewerConn, fmt.Sprintf(`{"type":"user.watch.add","id":"late-1","data":{"user_ids":[%q]}}`, targetHash))
 
 	select {
 	case <-entered:
@@ -446,7 +471,7 @@ func TestWSUserSubscribeCloseRaceStress(t *testing.T) {
 			done := make(chan struct{})
 			go func() {
 				defer close(done)
-				payload := []byte(fmt.Sprintf(`{"type":"user.subscribe","data":{"user_ids":[%q]}}`, targetHash))
+				payload := []byte(fmt.Sprintf(`{"type":"user.watch.add","data":{"user_ids":[%q]}}`, targetHash))
 				for range 5 {
 					if err := conn.WriteMessage(gorillaws.TextMessage, payload); err != nil {
 						return
