@@ -221,11 +221,11 @@ func (r *User) UpdateAvatar(ctx context.Context, userID id.User, avatarFileID *i
 	return user, nil
 }
 
-// PresenceAudienceIDs lists users who may receive a presence or last-seen event,
+// AudienceIDs lists users who may receive a user event (presence, last seen, or profile update),
 // ordered by user id, excluding anyone blocked in either direction.
 // visibility everyone keeps accepted friends and direct-chat peers.
 // visibility friends keeps accepted friends only. nobody returns no ids.
-func (r *User) PresenceAudienceIDs(ctx context.Context, userID id.User, visibility constant.Visibility) ([]id.User, error) {
+func (r *User) AudienceIDs(ctx context.Context, userID id.User, visibility constant.Visibility) ([]id.User, error) {
 	if visibility == constant.VisibilityNobody {
 		return []id.User{}, nil
 	}

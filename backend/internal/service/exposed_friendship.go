@@ -126,6 +126,7 @@ func (s *Service) SendFriendRequest(ctx context.Context, in input.SendFriendRequ
 		}
 
 		s.pub.PublishEvent([]id.User{in.UserID, in.OtherID}, s.events.FriendshipUpdated(accepted))
+		s.shared.watch.syncPair(ctx, in.UserID, in.OtherID)
 		return accepted, nil
 	}
 
@@ -183,6 +184,7 @@ func (s *Service) AcceptFriendRequest(ctx context.Context, in input.AcceptFriend
 	}
 
 	s.pub.PublishEvent([]id.User{in.UserID, in.OtherID}, s.events.FriendshipUpdated(accepted))
+	s.shared.watch.syncPair(ctx, in.UserID, in.OtherID)
 	return accepted, nil
 }
 
@@ -210,6 +212,7 @@ func (s *Service) RemoveFriendship(ctx context.Context, in input.RemoveFriendshi
 	}
 
 	s.pub.PublishEvent([]id.User{pair.RequesterID, pair.AddresseeID}, s.events.FriendshipDeleted(pair))
+	s.shared.watch.syncPair(ctx, pair.RequesterID, pair.AddresseeID)
 	return nil
 }
 

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/domain"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/domain/input"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/errs"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/event"
@@ -18,6 +19,7 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/logger"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/subscription"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/repository"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/service/cache"
@@ -38,6 +40,7 @@ func (p *reactionPub) PublishEvent(to []id.User, e event.Event) {
 }
 
 func (p *reactionPub) PublishEventToSession(id.User, id.Session, event.Event) {}
+func (p *reactionPub) PublishEventToConns([]string, event.Event)              {}
 
 func TestSetReactionCreatesUnreadAndPublishes(t *testing.T) {
 	ctx := context.Background()
@@ -387,6 +390,7 @@ func openReactionEnv(t *testing.T) reactionEnv {
 		Clock:      timer.New(),
 		Pub:        pub,
 		Events:     event.NewFactory(response.NewBuilder()),
+		Watchers:   subscription.New[id.User, domain.WatchAccess](200),
 		Cache: Caches{
 			Member: cache.NewMembers(repo.Member, pkgcache.Config{MaxSize: 100, TTL: time.Hour}),
 		},

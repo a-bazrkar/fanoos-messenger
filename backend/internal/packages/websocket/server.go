@@ -145,10 +145,21 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.onConnect != nil {
-		connectCtx, cancel := context.WithTimeout(conn.context(), s.hub.cfg.HandshakeTimeout)
-		defer cancel()
-		if err := s.onConnect(connectCtx, conn); err != nil {
-			s.failConn(conn, err)
+		conn.beginConnect()
+		connectOK := false
+		func() {
+			defer func() {
+				conn.finishConnect(connectOK)
+			}()
+			connectCtx, cancel := context.WithTimeout(conn.context(), s.hub.cfg.HandshakeTimeout)
+			defer cancel()
+			if err := s.onConnect(connectCtx, conn); err != nil {
+				s.failConn(conn, err)
+				return
+			}
+			connectOK = true
+		}()
+		if !connectOK {
 			return
 		}
 	}

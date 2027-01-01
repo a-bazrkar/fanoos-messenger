@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/domain"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/domain/input"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/domain/output"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/errs"
@@ -11,8 +12,8 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/subscription"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
-	"github.com/a-bazrkar/fanoos-messenger/backend/internal/service/cache"
 )
 
 // IsDND reports whether settings suppress push notifications.
@@ -98,16 +99,22 @@ func (s *Service) UpdateSettings(ctx context.Context, in input.UpdateSettings) (
 	// Publish the event
 	s.pub.PublishEvent([]id.User{in.UserID}, s.events.UserSettingsUpdated(updated))
 
+	visChanged := (in.PresenceVisibility != nil && *in.PresenceVisibility != current.PresenceVisibility) ||
+		(in.LastSeenVisibility != nil && *in.LastSeenVisibility != current.LastSeenVisibility)
+
+	var nextStatus constant.PresenceMode
+	modeChanged := false
 	if in.PresenceMode != nil && *in.PresenceMode != current.PresenceMode {
-
-		// Get the effective presence status
 		previousStatus := s.shared.presence.effectiveStatus(in.UserID, current.PresenceMode)
-		nextStatus := s.shared.presence.effectiveStatus(in.UserID, updated.PresenceMode)
+		nextStatus = s.shared.presence.effectiveStatus(in.UserID, updated.PresenceMode)
+		modeChanged = previousStatus != nextStatus
+	}
 
-		// Publish the presence if the status has changed
-		if previousStatus != nextStatus {
-			s.internal.user.publishPresence(ctx, in.UserID, nextStatus)
-		}
+	if visChanged {
+		s.shared.watch.syncSettings(ctx, in.UserID, updated, modeChanged)
+	}
+	if modeChanged {
+		s.internal.user.publishPresence(in.UserID, nextStatus)
 	}
 	return updated, nil
 }
@@ -175,7 +182,7 @@ func (s *Service) HandleConnect(ctx context.Context, userID id.User) error {
 	if status == constant.PresenceModeOffline {
 		return nil
 	}
-	s.internal.user.publishPresence(ctx, userID, status)
+	s.internal.user.publishPresence(userID, status)
 	return nil
 }
 
@@ -183,12 +190,10 @@ func (s *Service) HandleConnect(ctx context.Context, userID id.User) error {
 // 		 HandleDisconnect
 // ================================
 
-// HandleDisconnect cleans up the closing connection's presence subscriptions,
+// HandleDisconnect cleans up the closing connection's user subscriptions,
 // and writes last_seen_at and publishes when the last socket closes.
 func (s *Service) HandleDisconnect(ctx context.Context, userID id.User, connID string) error {
-	if s.cache.Presence != nil && connID != "" {
-		s.cache.Presence.UnsubscribeConn(connID)
-	}
+	s.watchers.UnsubscribeConn(connID)
 	if s.internal.user.connCount(userID) != 0 {
 		return nil
 	}
@@ -201,61 +206,164 @@ func (s *Service) HandleDisconnect(ctx context.Context, userID id.User, connID s
 		if _, err := s.repo.User.Presence.UpdateLastSeen(ctx, userID, now); err != nil {
 			return err
 		}
-		s.internal.user.publishLastSeen(ctx, userID, now)
+		s.internal.user.publishLastSeen(userID, now)
 	}
 	if settings.PresenceMode == constant.PresenceModeOffline {
 		return nil
 	}
-	s.internal.user.publishPresence(ctx, userID, constant.PresenceModeOffline)
+	s.internal.user.publishPresence(userID, constant.PresenceModeOffline)
 	return nil
 }
 
 // ================================
-// 		 SubscribePresence
+// 			 WatchUsers
 // ================================
 
-// SubscribePresence adds target users to connID's live presence watch list.
-// It returns the connection's current watched count.
-func (s *Service) SubscribePresence(ctx context.Context, in input.PresenceSubscription) (int, error) {
-	if in.UserID == 0 || in.ConnID == "" {
-		return 0, errcore.New(ctx, errs.ValidationInvalidInputKey)
-	}
-	if s.cache.Presence == nil {
-		return 0, nil
-	}
-	count, err := s.cache.Presence.Subscribe(in.ConnID, in.UserID, in.TargetIDs, func() bool {
-		return s.sessions.HasConn(in.UserID, in.ConnID)
-	})
-	if err != nil {
-		if errors.Is(err, cache.ErrPresenceSubLimit) {
-			return 0, errcore.New(ctx, errs.ValidationInvalidInputKey)
+const watchSubscribeMaxRetries = 4
+
+// WatchUsers resolves WatchAccess for each target, registers them on connID, and returns
+// the connection's updated watch count, cap, and current visible presence/last-seen snapshot.
+func (s *Service) WatchUsers(ctx context.Context, in input.UserSubscription) (output.WatchResult, error) {
+	seen := make(map[id.User]struct{}, len(in.TargetIDs))
+	targets := make([]id.User, 0, len(in.TargetIDs))
+	for _, target := range in.TargetIDs {
+		if target == in.UserID {
+			continue
 		}
-		return 0, err
+		if _, dup := seen[target]; dup {
+			continue
+		}
+		seen[target] = struct{}{}
+		targets = append(targets, target)
 	}
-	return count, nil
+
+	limit := s.watchers.MaxPerConn()
+	if len(targets) == 0 {
+		return output.WatchResult{
+			Count: len(s.watchers.ListConn(in.ConnID)),
+			Limit: limit,
+			Items: []domain.WatchSnapshot{},
+		}, nil
+	}
+
+	for range watchSubscribeMaxRetries {
+		ver := s.watchers.Version()
+
+		settingsRows, err := s.repo.User.Settings.GetByUserIDs(ctx, targets)
+		if err != nil {
+			return output.WatchResult{}, err
+		}
+		presenceRows, err := s.repo.User.Presence.GetByUserIDs(ctx, targets)
+		if err != nil {
+			return output.WatchResult{}, err
+		}
+		friendIDs, err := s.repo.User.Friendship.ListAcceptedFriendIDs(ctx, in.UserID)
+		if err != nil {
+			return output.WatchResult{}, err
+		}
+		blockedIDs, err := s.repo.User.Block.ListBlockedUserIDs(ctx, in.UserID)
+		if err != nil {
+			return output.WatchResult{}, err
+		}
+
+		settingsByID := make(map[id.User]model.UserSettings, len(settingsRows))
+		for _, row := range settingsRows {
+			settingsByID[row.UserID] = row
+		}
+		presenceByID := make(map[id.User]model.UserPresence, len(presenceRows))
+		for _, row := range presenceRows {
+			presenceByID[row.UserID] = row
+		}
+		friends := userIDSet(friendIDs)
+		blocks := userIDSet(blockedIDs)
+
+		items := make([]subscription.Item[id.User, domain.WatchAccess], 0, len(settingsByID))
+		snapshots := make([]domain.WatchSnapshot, 0, len(settingsByID))
+		for _, target := range targets {
+			settings, ok := settingsByID[target]
+			if !ok {
+				continue
+			}
+			_, isFriend := friends[target]
+			_, isBlocked := blocks[target]
+			access := resolveWatchAccess(settings, isFriend, isBlocked)
+			items = append(items, subscription.Item[id.User, domain.WatchAccess]{
+				Target: target,
+				Meta:   access,
+			})
+
+			snap := domain.WatchSnapshot{UserID: target}
+			if access.Presence {
+				status := s.shared.presence.effectiveStatus(target, settings.PresenceMode)
+				snap.Status = &status
+			}
+			if access.LastSeen {
+				if p, ok := presenceByID[target]; ok {
+					snap.LastSeenAt = p.LastSeenAt
+				}
+			}
+			snapshots = append(snapshots, snap)
+		}
+
+		count, err := s.watchers.Subscribe(in.ConnID, in.UserID, items, ver, func() bool {
+			return s.sessions.HasConn(in.UserID, in.ConnID)
+		})
+		if err != nil {
+			if errors.Is(err, subscription.ErrStale) {
+				continue
+			}
+			if errors.Is(err, subscription.ErrLimit) {
+				return output.WatchResult{}, errcore.New(ctx, errs.UserWatchLimitExceededKey)
+			}
+			return output.WatchResult{}, err
+		}
+		return output.WatchResult{
+			Count: count,
+			Limit: limit,
+			Items: snapshots,
+		}, nil
+	}
+
+	return output.WatchResult{}, errcore.New(ctx, errs.ExternalServiceUnavailableKey)
 }
 
 // ================================
-// 		UnsubscribePresence
+// 			UnwatchUsers
 // ================================
 
-// UnsubscribePresence removes target users from connID's live presence watch list.
-// It returns the connection's remaining watched count.
-func (s *Service) UnsubscribePresence(ctx context.Context, in input.PresenceSubscription) (int, error) {
-	if in.UserID == 0 || in.ConnID == "" {
-		return 0, errcore.New(ctx, errs.ValidationInvalidInputKey)
+// UnwatchUsers removes target users from connID's live watch list.
+func (s *Service) UnwatchUsers(in input.UserSubscription) output.WatchCount {
+	return output.WatchCount{
+		Count: s.watchers.Unsubscribe(in.ConnID, in.TargetIDs),
+		Limit: s.watchers.MaxPerConn(),
 	}
-	if s.cache.Presence == nil {
-		return 0, nil
+}
+
+// ================================
+// 		  ClearWatchedUsers
+// ================================
+
+// ClearWatchedUsers removes every user from connID's live watch list.
+func (s *Service) ClearWatchedUsers(connID string) output.WatchCount {
+	s.watchers.UnsubscribeConn(connID)
+	return output.WatchCount{
+		Count: 0,
+		Limit: s.watchers.MaxPerConn(),
 	}
-	count, err := s.cache.Presence.Unsubscribe(in.ConnID, in.TargetIDs)
-	if err != nil {
-		if errors.Is(err, cache.ErrPresenceSubLimit) {
-			return 0, errcore.New(ctx, errs.ValidationInvalidInputKey)
-		}
-		return 0, err
+}
+
+// ================================
+// 		  ListWatchedUsers
+// ================================
+
+// ListWatchedUsers returns every user id currently watched by connID.
+func (s *Service) ListWatchedUsers(connID string) output.WatchList {
+	ids := s.watchers.ListConn(connID)
+	return output.WatchList{
+		Count:   len(ids),
+		Limit:   s.watchers.MaxPerConn(),
+		UserIDs: ids,
 	}
-	return count, nil
 }
 
 // ================================

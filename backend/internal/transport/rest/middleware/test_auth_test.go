@@ -11,12 +11,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/domain"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/domain/input"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/event"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/constant"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/logger"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/subscription"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/token"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/repository"
@@ -30,6 +32,7 @@ type nopPublisher struct{}
 
 func (nopPublisher) PublishEvent([]id.User, event.Event)                    {}
 func (nopPublisher) PublishEventToSession(id.User, id.Session, event.Event) {}
+func (nopPublisher) PublishEventToConns([]string, event.Event)              {}
 
 type stubSessions struct{}
 
@@ -136,6 +139,7 @@ func authFixture(t *testing.T) (*service.Service, string) {
 		Pub:      nopPublisher{},
 		Events:   event.NewFactory(response.NewBuilder()),
 		Sessions: stubSessions{},
+		Watchers: subscription.New[id.User, domain.WatchAccess](200),
 		Cache:    service.Caches{Revoked: cache.NewRevoked(time.Minute, timer.New().Now)},
 		Log:      logger.Nop(),
 	})

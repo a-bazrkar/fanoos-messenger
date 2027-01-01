@@ -44,6 +44,19 @@ func (r *UserSettings) Get(ctx context.Context, userID id.User) (model.UserSetti
 	return settings, nil
 }
 
+// GetByUserIDs loads settings for the given user ids.
+func (r *UserSettings) GetByUserIDs(ctx context.Context, userIDs []id.User) ([]model.UserSettings, error) {
+	if len(userIDs) == 0 {
+		return nil, nil
+	}
+	var rows []model.UserSettings
+	err := r.db.GORM(ctx).Where("user_id IN ?", userIDs).Find(&rows).Error
+	if err != nil {
+		return nil, dbutil.ClassifyError(ctx, err)
+	}
+	return rows, nil
+}
+
 // Update writes the given settings fields and returns the stored row.
 func (r *UserSettings) Update(ctx context.Context, userID id.User, values map[string]any, updatedAt timer.Millis) (model.UserSettings, error) {
 	if values == nil {

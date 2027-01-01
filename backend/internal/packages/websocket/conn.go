@@ -32,30 +32,42 @@ type outbound struct {
 	normalClose bool
 }
 
+type connectState uint8
+
+const (
+	connectNone connectState = iota
+	connectPending
+	connectReady
+	connectFailed
+)
+
 // Conn is one accepted socket. UserID, SessionID, and Platform do not change after creation.
 type Conn struct {
-	id        string
-	userID    UserID
-	sessionID SessionID
-	platform  string
-	expiresAt time.Time
-	raw       *gorillaws.Conn
-	hub       *Hub
-	router    *Router
-	log       logger.Logger
-	cfg       Config
-	base      context.Context
-	cancel    context.CancelFunc
-	send      chan outbound
-	inbound   chan inbound
-	done      chan struct{}
-	mu        sync.Mutex
-	closed    bool
-	kicked    bool
-	limiters  map[string]*rate.Limiter
-	startOnce sync.Once
-	exitOnce  sync.Once
-	rawOnce   sync.Once
+	id             string
+	userID         UserID
+	sessionID      SessionID
+	platform       string
+	expiresAt      time.Time
+	raw            *gorillaws.Conn
+	hub            *Hub
+	router         *Router
+	log            logger.Logger
+	cfg            Config
+	base           context.Context
+	cancel         context.CancelFunc
+	send           chan outbound
+	inbound        chan inbound
+	done           chan struct{}
+	mu             sync.Mutex
+	closed         bool
+	kicked         bool
+	connState      connectState
+	exited         bool
+	limiters       map[string]*rate.Limiter
+	startOnce      sync.Once
+	exitOnce       sync.Once
+	disconnectOnce sync.Once
+	rawOnce        sync.Once
 }
 
 func newConn(raw *gorillaws.Conn, hub *Hub, id string, identity Identity, parent context.Context, router *Router) *Conn {
@@ -204,11 +216,42 @@ func (c *Conn) stop() {
 	c.cancel()
 }
 
+func (c *Conn) beginConnect() {
+	c.mu.Lock()
+	c.connState = connectPending
+	c.mu.Unlock()
+}
+
+func (c *Conn) finishConnect(ok bool) {
+	c.mu.Lock()
+	if ok {
+		c.connState = connectReady
+	} else {
+		c.connState = connectFailed
+	}
+	fire := ok && c.exited
+	c.mu.Unlock()
+	if fire && c.hub.onDisconnect != nil {
+		c.disconnectOnce.Do(func() {
+			c.hub.onDisconnect(context.WithoutCancel(c.context()), c)
+		})
+	}
+}
+
 func (c *Conn) exit() {
 	c.exitOnce.Do(func() {
-		c.hub.remove(c)
-		if c.hub.onDisconnect != nil {
-			c.hub.onDisconnect(c.context(), c)
+		removed := c.hub.remove(c)
+		fire := false
+		if removed {
+			c.mu.Lock()
+			c.exited = true
+			fire = c.connState == connectNone || c.connState == connectReady
+			c.mu.Unlock()
+		}
+		if fire && c.hub.onDisconnect != nil {
+			c.disconnectOnce.Do(func() {
+				c.hub.onDisconnect(c.context(), c)
+			})
 		}
 		c.stop()
 	})

@@ -93,14 +93,14 @@ type Dependencies struct {
 	Pub        Publisher
 	Events     *event.Factory
 	Sessions   Sessions
+	Watchers   Watchers
 	Cache      Caches
 	Log        logger.Logger
 }
 
 type Caches struct {
-	Member   *cache.Members
-	Revoked  *cache.Revoked
-	Presence *cache.Presence
+	Member  *cache.Members
+	Revoked *cache.Revoked
 }
 
 type Service struct {
@@ -114,6 +114,7 @@ type Service struct {
 	pub        Publisher
 	events     *event.Factory
 	sessions   Sessions
+	watchers   Watchers
 	log        logger.Logger
 	internal   internalOps
 	shared     sharedOps
@@ -129,9 +130,10 @@ type internalOps struct {
 	reaction internalReaction
 }
 
-// sharedOps holds feature-independent core utilities: policy, presence and access.
+// sharedOps holds feature-independent core utilities: policy, presence, watch and access.
 type sharedOps struct {
 	policy   sharedPolicy
 	presence sharedPresence
+	watch    sharedWatch
 	access   sharedAccess
 }

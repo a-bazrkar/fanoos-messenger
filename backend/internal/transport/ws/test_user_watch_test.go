@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/domain"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/domain/input"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/errs"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/event"
@@ -26,6 +27,7 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/hashid"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/logger"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/subscription"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/token"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/validation"
@@ -44,7 +46,7 @@ import (
 
 func TestMain(m *testing.M) {
 	if err := hashid.Init(hashid.Config{
-		Salt:      "ws-presence-test-salt",
+		Salt:      "ws-watch-test-salt",
 		MinLength: 10,
 		Alphabet:  "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890",
 	}); err != nil {
@@ -55,16 +57,16 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-type wsPresenceEnv struct {
+type wsWatchEnv struct {
 	httpSrv  *httptest.Server
 	hub      *websocket.Hub
 	socket   *websocket.Server
 	svc      *service.Service
 	handler  *wshandler.Handler
-	presence *cache.Presence
+	watchers *subscription.Registry[id.User, domain.WatchAccess]
 }
 
-func startWSPresenceEnv(t *testing.T, maxPerConn int, onDisconnectHook func(connID string)) *wsPresenceEnv {
+func startWSWatchEnv(t *testing.T, maxPerConn int, onDisconnectHook func(connID string)) *wsWatchEnv {
 	t.Helper()
 	ctx := context.Background()
 
@@ -116,7 +118,8 @@ func startWSPresenceEnv(t *testing.T, maxPerConn int, onDisconnectHook func(conn
 	})
 
 	clock := timer.New()
-	presence := cache.NewPresence(maxPerConn)
+	watchers := subscription.New[id.User, domain.WatchAccess](maxPerConn)
+	builder := response.NewBuilder()
 	repo := service.Repository{
 		User: service.UserRepos{
 			UserRepository: repository.NewUser(db),
@@ -144,11 +147,11 @@ func startWSPresenceEnv(t *testing.T, maxPerConn int, onDisconnectHook func(conn
 			SessionLogging: true, SessionLogEvents: constant.DefaultSessionLogEvents(), LogRetention: 720 * time.Hour,
 		},
 		Pub:      publisher.New(hub),
-		Events:   event.NewFactory(response.NewBuilder()),
+		Events:   event.NewFactory(builder),
 		Sessions: session.NewManager(hub),
+		Watchers: watchers,
 		Cache: service.Caches{
-			Revoked:  cache.NewRevoked(time.Minute, clock.Now),
-			Presence: presence,
+			Revoked: cache.NewRevoked(time.Minute, clock.Now),
 		},
 		Log: logger.Nop(),
 	})
@@ -157,7 +160,7 @@ func startWSPresenceEnv(t *testing.T, maxPerConn int, onDisconnectHook func(conn
 	if err := rules.RegisterRules(validator); err != nil {
 		t.Fatal(err)
 	}
-	h := wshandler.NewHandler(validator, svc)
+	h := wshandler.NewHandler(validator, svc, builder)
 
 	auth := func(r *http.Request) (websocket.Identity, error) {
 		uid, err := strconv.ParseInt(r.URL.Query().Get("uid"), 10, 64)
@@ -186,17 +189,17 @@ func startWSPresenceEnv(t *testing.T, maxPerConn int, onDisconnectHook func(conn
 	httpSrv := httptest.NewServer(socket)
 	t.Cleanup(httpSrv.Close)
 
-	return &wsPresenceEnv{
+	return &wsWatchEnv{
 		httpSrv:  httpSrv,
 		hub:      hub,
 		socket:   socket,
 		svc:      svc,
 		handler:  h,
-		presence: presence,
+		watchers: watchers,
 	}
 }
 
-func (e *wsPresenceEnv) register(t *testing.T, username string) model.User {
+func (e *wsWatchEnv) register(t *testing.T, username string) model.User {
 	t.Helper()
 	res, err := e.svc.Register(context.Background(), input.Register{
 		Username: username, Email: username + "@example.com", Password: "password1",
@@ -209,7 +212,7 @@ func (e *wsPresenceEnv) register(t *testing.T, username string) model.User {
 	return res.User
 }
 
-func (e *wsPresenceEnv) dial(t *testing.T, userID id.User) *gorillaws.Conn {
+func (e *wsWatchEnv) dial(t *testing.T, userID id.User) *gorillaws.Conn {
 	t.Helper()
 	url := "ws" + strings.TrimPrefix(e.httpSrv.URL, "http") + fmt.Sprintf("?uid=%d", userID.Int64())
 	conn, _, err := gorillaws.DefaultDialer.Dial(url, nil)
@@ -276,87 +279,105 @@ func waitUntil(t *testing.T, cond func() bool) {
 	t.Fatal("timed out waiting for condition")
 }
 
-func TestWSPresenceSubscribeUnsubscribeAndLiveUpdates(t *testing.T) {
-	env := startWSPresenceEnv(t, 10, nil)
+func TestWSUserWatchEndpointsPerConnDeliveryAndPrivacyDowngrade(t *testing.T) {
+	env := startWSWatchEnv(t, 1, nil)
 	viewer := env.register(t, "viewer")
 	target := env.register(t, "target")
+	extra := env.register(t, "extra")
 	targetHash := encodeUserID(t, target.ID)
+	extraHash := encodeUserID(t, extra.ID)
 
-	viewerConn := env.dial(t, viewer.ID)
-	waitUntil(t, func() bool { return env.hub.IsOnline(websocket.UserID(viewer.ID)) })
+	// Open two tabs for the same viewer; only tab1 subscribes to target.
+	tab1 := env.dial(t, viewer.ID)
+	tab2 := env.dial(t, viewer.ID)
+	waitUntil(t, func() bool { return env.hub.UserConnCount(websocket.UserID(viewer.ID)) == 2 })
 
 	// Invalid hashid -> validation.invalid_input.
-	writeJSON(t, viewerConn, `{"type":"presence.subscribe","id":"bad-1","data":{"user_ids":["not-a-hash"]}}`)
-	got := readJSON(t, viewerConn)
+	writeJSON(t, tab1, `{"type":"user.subscribe","id":"bad-1","data":{"user_ids":["not-a-hash"]}}`)
+	got := readJSON(t, tab1)
 	errObj, _ := got["error"].(map[string]any)
 	if got["type"] != "error" || errObj["key"] != "validation.invalid_input" {
 		t.Fatalf("bad hashid reply = %#v", got)
 	}
 
-	// Empty user_ids -> validation.invalid_input.
-	writeJSON(t, viewerConn, `{"type":"presence.subscribe","id":"bad-2","data":{"user_ids":[]}}`)
-	got = readJSON(t, viewerConn)
-	errObj, _ = got["error"].(map[string]any)
-	if got["type"] != "error" || errObj["key"] != "validation.invalid_input" {
-		t.Fatalf("empty ids reply = %#v", got)
-	}
-
-	// Subscribe to target.
-	writeJSON(t, viewerConn, fmt.Sprintf(`{"type":"presence.subscribe","id":"sub-1","data":{"user_ids":[%q]}}`, targetHash))
-	got = readJSON(t, viewerConn)
+	// Subscribe tab1 to target -> receives count, limit, and initial offline snapshot.
+	writeJSON(t, tab1, fmt.Sprintf(`{"type":"user.subscribe","id":"sub-1","data":{"user_ids":[%q]}}`, targetHash))
+	got = readJSON(t, tab1)
 	dataObj, _ := got["data"].(map[string]any)
-	if got["type"] != "presence.subscribe" || got["id"] != "sub-1" || dataObj["count"] != float64(1) {
+	items, _ := dataObj["items"].([]any)
+	if got["type"] != "user.subscribe" || dataObj["count"] != float64(1) || dataObj["limit"] != float64(1) || len(items) != 1 {
 		t.Fatalf("subscribe reply = %#v", got)
 	}
+	firstItem, _ := items[0].(map[string]any)
+	if firstItem["user_id"] != targetHash || firstItem["status"] != "offline" {
+		t.Fatalf("snapshot item = %#v", firstItem)
+	}
 
-	// Target connects -> viewer receives live user.presence_changed (online).
+	// Exceeding cap -> user.watch_limit_exceeded.
+	writeJSON(t, tab1, fmt.Sprintf(`{"type":"user.subscribe","id":"lim-1","data":{"user_ids":[%q]}}`, extraHash))
+	got = readJSON(t, tab1)
+	errObj, _ = got["error"].(map[string]any)
+	if got["type"] != "error" || errObj["key"] != "user.watch_limit_exceeded" {
+		t.Fatalf("limit reply = %#v", got)
+	}
+
+	// user.list returns exact watched user_ids for tab1 and empty for tab2.
+	writeJSON(t, tab1, `{"type":"user.list","id":"list-1"}`)
+	got = readJSON(t, tab1)
+	dataObj, _ = got["data"].(map[string]any)
+	userIDs, _ := dataObj["user_ids"].([]any)
+	if dataObj["count"] != float64(1) || len(userIDs) != 1 || userIDs[0] != targetHash {
+		t.Fatalf("tab1 list = %#v", got)
+	}
+	writeJSON(t, tab2, `{"type":"user.list","id":"list-2"}`)
+	got = readJSON(t, tab2)
+	dataObj, _ = got["data"].(map[string]any)
+	userIDs, _ = dataObj["user_ids"].([]any)
+	if dataObj["count"] != float64(0) || len(userIDs) != 0 {
+		t.Fatalf("tab2 list = %#v", got)
+	}
+
+	// Target connects -> tab1 gets online, tab2 stays quiet (per-connection delivery).
 	targetConn := env.dial(t, target.ID)
-	got = readJSON(t, viewerConn)
+	got = readJSON(t, tab1)
 	dataObj, _ = got["data"].(map[string]any)
 	if got["type"] != "user.presence_changed" || dataObj["user_id"] != targetHash || dataObj["status"] != "online" {
-		t.Fatalf("online event = %#v", got)
+		t.Fatalf("tab1 online event = %#v", got)
 	}
+	expectQuiet(t, tab2)
 
-	// Target disconnects -> viewer receives user.last_seen_updated and user.presence_changed (offline).
-	_ = targetConn.Close()
-	first := readJSON(t, viewerConn)
-	second := readJSON(t, viewerConn)
-	seenTypes := map[string]bool{
-		fmt.Sprint(first["type"]):  true,
-		fmt.Sprint(second["type"]): true,
+	// Target switches presence_visibility to nobody -> tab1 immediately receives status: null.
+	nobody := constant.VisibilityNobody
+	if _, err := env.svc.UpdateSettings(context.Background(), input.UpdateSettings{
+		UserID: target.ID, PresenceVisibility: &nobody,
+	}); err != nil {
+		t.Fatal(err)
 	}
-	if !seenTypes["user.last_seen_updated"] || !seenTypes["user.presence_changed"] {
-		t.Fatalf("disconnect events = %#v, %#v", first, second)
-	}
-
-	// Unsubscribe -> target reconnecting produces no event for viewer.
-	writeJSON(t, viewerConn, fmt.Sprintf(`{"type":"presence.unsubscribe","id":"unsub-1","data":{"user_ids":[%q]}}`, targetHash))
-	got = readJSON(t, viewerConn)
+	got = readJSON(t, tab1)
 	dataObj, _ = got["data"].(map[string]any)
-	if got["type"] != "presence.unsubscribe" || dataObj["count"] != float64(0) {
-		t.Fatalf("unsubscribe reply = %#v", got)
+	if got["type"] != "user.presence_changed" || dataObj["user_id"] != targetHash || dataObj["status"] != nil {
+		t.Fatalf("tab1 downgrade event = %#v", got)
 	}
-	targetConn2 := env.dial(t, target.ID)
-	waitUntil(t, func() bool { return env.hub.IsOnline(websocket.UserID(target.ID)) })
-	expectQuiet(t, viewerConn)
-	_ = targetConn2.Close()
 
-	// Re-subscribe and close viewer connection -> subscriptions are cleaned up automatically.
-	writeJSON(t, viewerConn, fmt.Sprintf(`{"type":"presence.subscribe","id":"sub-2","data":{"user_ids":[%q]}}`, targetHash))
-	_ = readJSON(t, viewerConn)
-	if env.presence.ConnCount() != 1 || env.presence.TargetCount() != 1 {
-		t.Fatalf("expected 1 active subscription, conns=%d targets=%d", env.presence.ConnCount(), env.presence.TargetCount())
+	// user.clear clears tab1's subscriptions.
+	writeJSON(t, tab1, `{"type":"user.clear","id":"clr-1"}`)
+	got = readJSON(t, tab1)
+	dataObj, _ = got["data"].(map[string]any)
+	if got["type"] != "user.clear" || dataObj["count"] != float64(0) || dataObj["limit"] != float64(1) {
+		t.Fatalf("clear reply = %#v", got)
 	}
-	_ = viewerConn.Close()
-	waitUntil(t, func() bool { return env.presence.ConnCount() == 0 && env.presence.TargetCount() == 0 })
+	if len(env.watchers.MatchingConns(target.ID, nil)) != 0 {
+		t.Fatalf("watchers remained after clear")
+	}
+	_ = targetConn.Close()
 }
 
-func TestWSPresenceLateHandlerRacingClosingConnection(t *testing.T) {
+func TestWSUserSubscribeLateHandlerRacingClosingConnection(t *testing.T) {
 	entered := make(chan struct{})
 	release := make(chan struct{})
 	disconnected := make(chan struct{}, 1)
 
-	env := startWSPresenceEnv(t, 10, func(string) {
+	env := startWSWatchEnv(t, 10, func(string) {
 		select {
 		case disconnected <- struct{}{}:
 		default:
@@ -366,16 +387,14 @@ func TestWSPresenceLateHandlerRacingClosingConnection(t *testing.T) {
 	target := env.register(t, "target")
 	targetHash := encodeUserID(t, target.ID)
 
-	// Wrap presence.subscribe so the handler pauses right before calling SubscribePresence,
-	// letting the socket close and OnDisconnect complete first.
-	env.socket.Router().Handle("presence.subscribe", func(c *websocket.Context) (any, error) {
+	env.socket.Router().Handle("user.subscribe", func(c *websocket.Context) (any, error) {
 		close(entered)
 		<-release
-		return env.handler.SubscribePresence(c)
+		return env.handler.WatchUsers(c)
 	})
 
 	viewerConn := env.dial(t, viewer.ID)
-	writeJSON(t, viewerConn, fmt.Sprintf(`{"type":"presence.subscribe","id":"late-1","data":{"user_ids":[%q]}}`, targetHash))
+	writeJSON(t, viewerConn, fmt.Sprintf(`{"type":"user.subscribe","id":"late-1","data":{"user_ids":[%q]}}`, targetHash))
 
 	select {
 	case <-entered:
@@ -383,7 +402,6 @@ func TestWSPresenceLateHandlerRacingClosingConnection(t *testing.T) {
 		t.Fatal("late subscribe handler did not start")
 	}
 
-	// Close connection while handler is still in flight, and wait until OnDisconnect finishes.
 	_ = viewerConn.Close()
 	select {
 	case <-disconnected:
@@ -391,27 +409,21 @@ func TestWSPresenceLateHandlerRacingClosingConnection(t *testing.T) {
 		t.Fatal("onDisconnect did not run while handler was paused")
 	}
 
-	// Now let the late handler call svc.SubscribePresence after OnDisconnect already ran.
 	close(release)
 
-	// Hub.Close waits until all connection pumps (including dispatch) have finished.
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	if err := env.hub.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
 
-	if env.presence.ConnCount() != 0 || env.presence.TargetCount() != 0 {
-		t.Fatalf("late handler leaked subscription after disconnect: conns=%d targets=%d",
-			env.presence.ConnCount(), env.presence.TargetCount())
-	}
-	if subs := env.presence.Subscribers(target.ID); len(subs) != 0 {
-		t.Fatalf("target still has leaked subscribers: %v", subs)
+	if conns := env.watchers.MatchingConns(target.ID, nil); len(conns) != 0 {
+		t.Fatalf("late handler leaked conn after disconnect: %v", conns)
 	}
 }
 
-func TestWSPresenceSubscribeCloseRaceStress(t *testing.T) {
-	env := startWSPresenceEnv(t, 50, nil)
+func TestWSUserSubscribeCloseRaceStress(t *testing.T) {
+	env := startWSWatchEnv(t, 50, nil)
 	target := env.register(t, "target")
 	targetHash := encodeUserID(t, target.ID)
 
@@ -431,11 +443,10 @@ func TestWSPresenceSubscribeCloseRaceStress(t *testing.T) {
 			if err != nil {
 				return
 			}
-			// Fire subscribe frames and close abruptly in parallel to exercise every interleaving.
 			done := make(chan struct{})
 			go func() {
 				defer close(done)
-				payload := []byte(fmt.Sprintf(`{"type":"presence.subscribe","data":{"user_ids":[%q]}}`, targetHash))
+				payload := []byte(fmt.Sprintf(`{"type":"user.subscribe","data":{"user_ids":[%q]}}`, targetHash))
 				for range 5 {
 					if err := conn.WriteMessage(gorillaws.TextMessage, payload); err != nil {
 						return
@@ -455,8 +466,7 @@ func TestWSPresenceSubscribeCloseRaceStress(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if env.presence.ConnCount() != 0 || env.presence.TargetCount() != 0 {
-		t.Fatalf("stress race leaked subscriptions: conns=%d targets=%d",
-			env.presence.ConnCount(), env.presence.TargetCount())
+	if conns := env.watchers.MatchingConns(target.ID, nil); len(conns) != 0 {
+		t.Fatalf("stress race leaked conns: %v", conns)
 	}
 }

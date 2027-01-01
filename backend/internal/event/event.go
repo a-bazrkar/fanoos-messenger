@@ -165,12 +165,19 @@ func (f *Factory) UserUpdated(u model.User) Event {
 }
 
 // UserPresenceChanged builds a user.presence_changed event.
-func (f *Factory) UserPresenceChanged(userID id.User, status constant.PresenceMode) Event {
-	return Event{Name: constant.EventUserPresenceChanged, Data: f.b.UserPresence(userID, string(status))}
+// A nil status signals that the target's presence is now hidden from the recipient.
+func (f *Factory) UserPresenceChanged(userID id.User, status *constant.PresenceMode) Event {
+	var raw *string
+	if status != nil {
+		s := string(*status)
+		raw = &s
+	}
+	return Event{Name: constant.EventUserPresenceChanged, Data: f.b.UserPresence(userID, raw)}
 }
 
 // UserLastSeenUpdated builds a user.last_seen_updated event.
-func (f *Factory) UserLastSeenUpdated(userID id.User, lastSeenAt timer.Millis) Event {
+// A nil lastSeenAt signals that the target's last seen is now hidden from the recipient.
+func (f *Factory) UserLastSeenUpdated(userID id.User, lastSeenAt *timer.Millis) Event {
 	return Event{Name: constant.EventUserLastSeenUpdated, Data: f.b.UserLastSeen(userID, lastSeenAt)}
 }
 

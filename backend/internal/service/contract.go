@@ -8,6 +8,7 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/constant"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/model"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/subscription"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
 )
 
@@ -17,10 +18,11 @@ import (
 //
 // ========================================================
 
-// Publisher pushes events to connected users.
+// Publisher pushes events to connected users or specific connections.
 type Publisher interface {
 	PublishEvent(to []id.User, e event.Event)
 	PublishEventToSession(user id.User, session id.Session, e event.Event)
+	PublishEventToConns(conns []string, e event.Event)
 }
 
 // Sessions manages a user's live websocket connections.
@@ -31,6 +33,21 @@ type Sessions interface {
 	ConnCount(user id.User) int
 	HasConn(user id.User, connID string) bool
 	CheckOnlineStatus(users []id.User) map[id.User]bool
+}
+
+// Watchers tracks live per-connection user subscriptions and their resolved WatchAccess.
+type Watchers interface {
+	MaxPerConn() int
+	Version() uint64
+	Subscribe(conn string, viewer id.User, items []subscription.Item[id.User, domain.WatchAccess], version uint64, alive func() bool) (int, error)
+	Unsubscribe(conn string, targets []id.User) int
+	UnsubscribeConn(conn string)
+	ListConn(conn string) []id.User
+	MatchingConns(target id.User, match func(domain.WatchAccess) bool) []string
+	BumpAndTargetViewers(target id.User) []id.User
+	BumpAndHasPair(target, viewer id.User) bool
+	UpdateTarget(target id.User, fn func(viewer id.User, old domain.WatchAccess) domain.WatchAccess) []subscription.Transition[id.User, domain.WatchAccess]
+	UpdatePair(target, viewer id.User, fn func(old domain.WatchAccess) domain.WatchAccess) []subscription.Transition[id.User, domain.WatchAccess]
 }
 
 // ========================================================
@@ -53,19 +70,21 @@ type UserRepository interface {
 	UpdatePassword(ctx context.Context, userID id.User, passwordHash string, updatedAt timer.Millis) (model.User, error)
 	UpdateDisplayName(ctx context.Context, userID id.User, displayName string, updatedAt timer.Millis) (model.User, error)
 	UpdateAvatar(ctx context.Context, userID id.User, avatarFileID *id.File, updatedAt timer.Millis) (model.User, error)
-	PresenceAudienceIDs(ctx context.Context, userID id.User, visibility constant.Visibility) ([]id.User, error)
+	AudienceIDs(ctx context.Context, userID id.User, visibility constant.Visibility) ([]id.User, error)
 	SoftDelete(ctx context.Context, userID id.User, at timer.Millis) error
 }
 
 type UserSettingsRepository interface {
 	Create(ctx context.Context, row *model.UserSettings) (model.UserSettings, error)
 	Get(ctx context.Context, userID id.User) (model.UserSettings, error)
+	GetByUserIDs(ctx context.Context, userIDs []id.User) ([]model.UserSettings, error)
 	Update(ctx context.Context, userID id.User, values map[string]any, updatedAt timer.Millis) (model.UserSettings, error)
 }
 
 type UserPresenceRepository interface {
 	Create(ctx context.Context, row *model.UserPresence) (model.UserPresence, error)
 	Get(ctx context.Context, userID id.User) (model.UserPresence, error)
+	GetByUserIDs(ctx context.Context, userIDs []id.User) ([]model.UserPresence, error)
 	UpdateLastSeen(ctx context.Context, userID id.User, lastSeenAt timer.Millis) (model.UserPresence, error)
 }
 
@@ -107,6 +126,7 @@ type UserFriendshipRepository interface {
 	ListByUser(ctx context.Context, userID id.User) ([]model.UserFriendship, error)
 	Accept(ctx context.Context, requesterID, addresseeID id.User, at timer.Millis) error
 	DeletePair(ctx context.Context, userID, otherID id.User) error
+	ListAcceptedFriendIDs(ctx context.Context, userID id.User) ([]id.User, error)
 	ListMutualFriendIDs(ctx context.Context, userID, otherID id.User) ([]id.User, error)
 }
 

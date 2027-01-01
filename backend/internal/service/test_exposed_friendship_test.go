@@ -30,6 +30,7 @@ func (p *relationshipPub) PublishEvent(to []id.User, e event.Event) {
 }
 
 func (p *relationshipPub) PublishEventToSession(id.User, id.Session, event.Event) {}
+func (p *relationshipPub) PublishEventToConns([]string, event.Event)              {}
 
 func TestSendFriendRequestCreatesPendingAndPublishes(t *testing.T) {
 	ctx := context.Background()

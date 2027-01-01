@@ -110,6 +110,20 @@ func (r *UserFriendship) DeletePair(ctx context.Context, userID, otherID id.User
 	return nil
 }
 
+// ListAcceptedFriendIDs returns all accepted friend user ids for userID.
+func (r *UserFriendship) ListAcceptedFriendIDs(ctx context.Context, userID id.User) ([]id.User, error) {
+	var friendIDs []id.User
+	err := r.db.GORM(ctx).Raw(`
+		SELECT addressee_id AS id FROM user_friendships WHERE status = ? AND requester_id = ?
+		UNION
+		SELECT requester_id AS id FROM user_friendships WHERE status = ? AND addressee_id = ?
+	`, constant.FriendshipStatusAccepted, userID, constant.FriendshipStatusAccepted, userID).Pluck("id", &friendIDs).Error
+	if err != nil {
+		return nil, dbutil.ClassifyError(ctx, err)
+	}
+	return friendIDs, nil
+}
+
 // ListMutualFriendIDs intersects accepted friend sets for two users.
 func (r *UserFriendship) ListMutualFriendIDs(ctx context.Context, userID, otherID id.User) ([]id.User, error) {
 	var friendIDs []id.User

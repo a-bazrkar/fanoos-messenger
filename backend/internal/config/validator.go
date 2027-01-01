@@ -18,8 +18,8 @@ func (c *Config) validate() error {
 	if err := c.MembersCache.Validate(); err != nil {
 		return err
 	}
-	if c.Presence.MaxSubscriptionsPerConn <= 0 {
-		return fmt.Errorf("PRESENCE_MAX_SUBSCRIPTIONS_PER_CONN must be > 0")
+	if err := c.Watch.Validate(); err != nil {
+		return err
 	}
 	return c.WebSocket.Validate()
 }

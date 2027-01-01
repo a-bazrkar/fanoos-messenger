@@ -9,6 +9,7 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/hashid"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/logger"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/storage"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/subscription"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/token"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/websocket"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/transport/rest"
@@ -19,7 +20,7 @@ type Config struct {
 	Debug           bool
 	Metrics         bool
 	Policy          PolicyConfig
-	Presence        PresenceConfig
+	Watch           subscription.Config
 	MembersCache    cache.Config
 	GeoIPPath       string
 	CleanupInterval time.Duration
@@ -30,11 +31,6 @@ type Config struct {
 	Token           token.Config
 	HashID          hashid.Config
 	WebSocket       websocket.Config
-}
-
-// PresenceConfig controls live presence subscription limits.
-type PresenceConfig struct {
-	MaxSubscriptionsPerConn int
 }
 
 // PolicyConfig is session lifetime, location storage, and reuse policy.

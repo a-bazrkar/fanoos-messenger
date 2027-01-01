@@ -192,20 +192,22 @@ Server pushes use `{"type","data"}` and no `id`. That key is the client's reques
 | `friendship.deleted` | both users | `{id, requester_id, addressee_id}` |
 | `block.added` | you only | block |
 | `block.removed` | you only | `{blocked_id}` |
-| `user.updated` | friends and direct peers | user |
-| `user.presence_changed` | presence audience filtered by `presence_visibility` (plus live subscribers when `everyone`) | `{user_id, status}` |
-| `user.last_seen_updated` | presence audience filtered by `last_seen_visibility` (plus live subscribers when `everyone`) | `{user_id, last_seen_at}` |
+| `user.updated` | watching connections (not blocked) | user |
+| `user.presence_changed` | watching connections with `Presence` access | `{user_id, status}` (`status` is `null` when hidden) |
+| `user.last_seen_updated` | watching connections with `LastSeen` access | `{user_id, last_seen_at}` (`last_seen_at` is `null` when hidden) |
 | `user.settings_updated` | you only | settings |
 | `session.revoked` | that device, then close it | `{device_id}` |
 | `typing` | members except the sender | `{conversation_id, user_id}` |
 
-### Presence subscriptions
+### User subscriptions
 
-Connections can subscribe to live `user.presence_changed` and `user.last_seen_updated` updates for users who are not accepted friends or direct-chat peers (e.g. search results or a group's member list):
+Delivery of `user.presence_changed` and `user.last_seen_updated` is per connection and subscription-driven. Each connection declares the users visible on its screen; the server resolves and keeps per-edge access policies in sync across settings, block, and friendship changes (see [watchers.md](watchers.md) and [watchers-contract.md](watchers-contract.md)):
 
-- `presence.subscribe` with `{"user_ids": ["<user_hashid>", ...]}` adds targets to this connection's watch list and replies with `{"count": <active_count>}` when `"id"` is set. Capped per connection by `PRESENCE_MAX_SUBSCRIPTIONS_PER_CONN`.
-- `presence.unsubscribe` with `{"user_ids": ["<user_hashid>", ...]}` removes targets from this connection's watch list and replies with `{"count": <remaining_count>}` when `"id"` is set.
-- Subscriptions are cleaned up automatically when the connection closes. Visibility rules (`everyone`, `friends`, `nobody`) and bidirectional blocks are still enforced on every publish.
+- `user.subscribe` with `{"user_ids": ["<user_hashid>", ...]}` adds targets to this connection and replies with `{"count": N, "limit": M, "items": [{"user_id": "...", "status": ..., "last_seen_at": ...}]}`. Exceeding `USER_WATCH_MAX_PER_CONN` returns `user.watch_limit_exceeded` and mutates nothing.
+- `user.unsubscribe` with `{"user_ids": ["<user_hashid>", ...]}` removes targets and replies with `{"count": N, "limit": M}`.
+- `user.clear` clears all subscriptions on this connection and replies with `{"count": 0, "limit": M}`.
+- `user.list` returns `{"count": N, "limit": M, "user_ids": [...]}` for this connection.
+- On live visibility downgrades, blocks, or unfriends, the server pushes `status: null` / `last_seen_at: null` immediately; on upgrades/unblocks/accepts, it pushes the current value. Subscriptions are cleaned up automatically on disconnect.
 
 `scope` on pin events is `conversation` or `personal`. Skip `user.updated`, `user.presence_changed`, and `user.last_seen_updated` recipients who have a block in either direction. `friends` means accepted friends only. A direct-chat peer who is not a friend is omitted when visibility is `friends`. Hidden presence or last seen is omitted; it is never replaced with a fake value.
 

@@ -67,7 +67,7 @@ func TestActiveAdminUserIDs(t *testing.T) {
 	assertUserIDs(t, got, owner.ID, admin.ID)
 }
 
-func TestPresenceAudienceIDs(t *testing.T) {
+func TestAudienceIDs(t *testing.T) {
 	ctx := context.Background()
 	db := openRecipientDB(t)
 	now := timer.Millis(1_700_000_000_000)
@@ -129,19 +129,19 @@ func TestPresenceAudienceIDs(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := NewUser(db).PresenceAudienceIDs(ctx, ali.ID, constant.VisibilityEveryone)
+	got, err := NewUser(db).AudienceIDs(ctx, ali.ID, constant.VisibilityEveryone)
 	if err != nil {
 		t.Fatal(err)
 	}
 	assertUserIDs(t, got, friend.ID, peer.ID)
 
-	friendsOnly, err := NewUser(db).PresenceAudienceIDs(ctx, ali.ID, constant.VisibilityFriends)
+	friendsOnly, err := NewUser(db).AudienceIDs(ctx, ali.ID, constant.VisibilityFriends)
 	if err != nil {
 		t.Fatal(err)
 	}
 	assertUserIDs(t, friendsOnly, friend.ID)
 
-	nobody, err := NewUser(db).PresenceAudienceIDs(ctx, ali.ID, constant.VisibilityNobody)
+	nobody, err := NewUser(db).AudienceIDs(ctx, ali.ID, constant.VisibilityNobody)
 	if err != nil {
 		t.Fatal(err)
 	}

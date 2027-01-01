@@ -18,6 +18,7 @@ type Hub struct {
 	mu           sync.RWMutex
 	live         sync.WaitGroup
 	conns        map[UserID]map[string]*Conn
+	byID         map[string]*Conn
 	connCount    int
 	closed       bool
 	onDisconnect OnDisconnect
@@ -40,6 +41,7 @@ func NewHub(cfg Config, log logger.Logger, keys Keys) (*Hub, error) {
 		log:   log,
 		keys:  keys,
 		conns: map[UserID]map[string]*Conn{},
+		byID:  map[string]*Conn{},
 	}, nil
 }
 
@@ -63,6 +65,7 @@ func (h *Hub) Add(c *Conn) error {
 		h.conns[c.userID] = set
 	}
 	set[c.id] = c
+	h.byID[c.id] = c
 	h.connCount++
 	h.mu.Unlock()
 	metrics.WSConnectionOpened()
@@ -105,14 +108,15 @@ func (h *Hub) rejectLocked(userID UserID) error {
 	return nil
 }
 
-func (h *Hub) remove(c *Conn) {
+func (h *Hub) remove(c *Conn) bool {
 	h.mu.Lock()
 	set := h.conns[c.userID]
 	if set[c.id] != c {
 		h.mu.Unlock()
-		return
+		return false
 	}
 	delete(set, c.id)
+	delete(h.byID, c.id)
 	if len(set) == 0 {
 		delete(h.conns, c.userID)
 	}
@@ -123,6 +127,7 @@ func (h *Hub) remove(c *Conn) {
 		Str("connection_id", c.id).
 		Int64("user_id", c.userID.Int64()).
 		Msg("websocket disconnected")
+	return true
 }
 
 // SendToUser sends ev to every open socket for userID.
@@ -152,6 +157,27 @@ func (h *Hub) SendToUsers(userIDs []UserID, ev Event) {
 // A zero session id sends nothing.
 func (h *Hub) SendToSession(userID UserID, sessionID SessionID, ev Event) {
 	h.publish(h.sessionConns(userID, sessionID), ev)
+}
+
+// SendToConns sends ev once to each open socket whose connection id is in connIDs.
+func (h *Hub) SendToConns(connIDs []string, ev Event) {
+	if len(connIDs) == 0 {
+		return
+	}
+	h.mu.RLock()
+	seen := make(map[string]struct{}, len(connIDs))
+	targets := make([]*Conn, 0, len(connIDs))
+	for _, connID := range connIDs {
+		if _, ok := seen[connID]; ok {
+			continue
+		}
+		seen[connID] = struct{}{}
+		if c := h.byID[connID]; c != nil {
+			targets = append(targets, c)
+		}
+	}
+	h.mu.RUnlock()
+	h.publish(targets, ev)
 }
 
 func (h *Hub) publish(targets []*Conn, ev Event) {

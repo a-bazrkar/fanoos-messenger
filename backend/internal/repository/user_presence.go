@@ -44,6 +44,19 @@ func (r *UserPresence) Get(ctx context.Context, userID id.User) (model.UserPrese
 	return presence, nil
 }
 
+// GetByUserIDs loads presence rows for the given user ids.
+func (r *UserPresence) GetByUserIDs(ctx context.Context, userIDs []id.User) ([]model.UserPresence, error) {
+	if len(userIDs) == 0 {
+		return nil, nil
+	}
+	var rows []model.UserPresence
+	err := r.db.GORM(ctx).Where("user_id IN ?", userIDs).Find(&rows).Error
+	if err != nil {
+		return nil, dbutil.ClassifyError(ctx, err)
+	}
+	return rows, nil
+}
+
 // UpdateLastSeen writes last_seen_at and returns the stored row.
 func (r *UserPresence) UpdateLastSeen(ctx context.Context, userID id.User, lastSeenAt timer.Millis) (model.UserPresence, error) {
 	var presence model.UserPresence

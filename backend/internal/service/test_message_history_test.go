@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/domain"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/domain/input"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/errs"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/constant"
@@ -17,6 +18,7 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/database"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/logger"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/subscription"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/repository"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/service/cache"
@@ -161,6 +163,7 @@ func openHistoryEnv(t *testing.T) historyEnv {
 		Transactor: transactor,
 		Repo:       repo,
 		Clock:      timer.New(),
+		Watchers:   subscription.New[id.User, domain.WatchAccess](200),
 		Cache: Caches{
 			Member: cache.NewMembers(repo.Member, pkgcache.Config{MaxSize: 100, TTL: time.Hour}),
 		},

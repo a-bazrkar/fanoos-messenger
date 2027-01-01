@@ -56,6 +56,7 @@ func TestFactoryNamesAndPayloads(t *testing.T) {
 	pinnedAt := now
 	lastRead := id.Message(11)
 
+	online := constant.PresenceModeOnline
 	cases := []struct {
 		name string
 		got  Event
@@ -90,8 +91,10 @@ func TestFactoryNamesAndPayloads(t *testing.T) {
 		{"block added", f.BlockAdded(block), constant.EventBlockAdded, []string{"blocker_id", "blocked_id"}},
 		{"block removed", f.BlockRemoved(77), constant.EventBlockRemoved, []string{"blocked_id"}},
 		{"user updated", f.UserUpdated(user), constant.EventUserUpdated, []string{"id", "username"}},
-		{"user presence", f.UserPresenceChanged(33, constant.PresenceModeOnline), constant.EventUserPresenceChanged, []string{"user_id", "status"}},
-		{"user last seen", f.UserLastSeenUpdated(33, now), constant.EventUserLastSeenUpdated, []string{"user_id", "last_seen_at"}},
+		{"user presence", f.UserPresenceChanged(33, &online), constant.EventUserPresenceChanged, []string{"user_id", "status"}},
+		{"user presence hidden", f.UserPresenceChanged(33, nil), constant.EventUserPresenceChanged, []string{"user_id", "status"}},
+		{"user last seen", f.UserLastSeenUpdated(33, &now), constant.EventUserLastSeenUpdated, []string{"user_id", "last_seen_at"}},
+		{"user last seen hidden", f.UserLastSeenUpdated(33, nil), constant.EventUserLastSeenUpdated, []string{"user_id", "last_seen_at"}},
 		{"user settings", f.UserSettingsUpdated(settings), constant.EventUserSettingsUpdated, []string{"presence_mode"}},
 		{"session revoked", f.SessionRevoked(99), constant.EventSessionRevoked, []string{"session_id"}},
 		{"typing", f.Typing(22, 33), constant.EventTyping, []string{"conversation_id", "user_id"}},

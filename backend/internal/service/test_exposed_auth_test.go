@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/domain"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/domain/input"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/errs"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/event"
@@ -23,6 +24,7 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/errcore"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/hashid"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/logger"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/subscription"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/token"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/repository"
@@ -34,6 +36,7 @@ type nopPublisher struct{}
 
 func (nopPublisher) PublishEvent([]id.User, event.Event)                    {}
 func (nopPublisher) PublishEventToSession(id.User, id.Session, event.Event) {}
+func (nopPublisher) PublishEventToConns([]string, event.Event)              {}
 
 type recordingAuthPub struct {
 	mu       sync.Mutex
@@ -53,6 +56,8 @@ func (p *recordingAuthPub) PublishEventToSession(user id.User, session id.Sessio
 	defer p.mu.Unlock()
 	p.sessions = append(p.sessions, publishedSession{user: user, session: session, event: e})
 }
+
+func (p *recordingAuthPub) PublishEventToConns([]string, event.Event) {}
 
 func (p *recordingAuthPub) snapshot() []publishedSession {
 	p.mu.Lock()
@@ -1089,6 +1094,7 @@ func openAuthEnvGrace(t *testing.T, grace time.Duration) authEnv {
 		Pub:      pub,
 		Events:   event.NewFactory(response.NewBuilder()),
 		Sessions: sessions,
+		Watchers: subscription.New[id.User, domain.WatchAccess](200),
 		Cache:    Caches{Revoked: revoked},
 		Log:      logger.Nop(),
 	}), db: db, pub: pub, sessions: sessions, revoked: revoked}

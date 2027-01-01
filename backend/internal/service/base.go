@@ -19,6 +19,7 @@ func NewService(deps Dependencies) *Service {
 		pub:        deps.Pub,
 		events:     deps.Events,
 		sessions:   deps.Sessions,
+		watchers:   deps.Watchers,
 		log:        deps.Log,
 	}
 	s.internal = newInternalOps(s)
@@ -38,6 +39,7 @@ func newSharedOps(s *Service) sharedOps {
 	return sharedOps{
 		policy:   sharedPolicy{svc: s},
 		presence: sharedPresence{svc: s},
+		watch:    sharedWatch{svc: s},
 		access:   sharedAccess{svc: s},
 	}
 }

@@ -91,6 +91,7 @@ func (s *Service) BlockUser(ctx context.Context, in input.BlockUser) (model.User
 		s.pub.PublishEvent([]id.User{dropped.RequesterID, dropped.AddresseeID}, s.events.FriendshipDeleted(dropped))
 	}
 	s.pub.PublishEvent([]id.User{in.UserID}, s.events.BlockAdded(block))
+	s.shared.watch.syncBlock(in.UserID, in.OtherID)
 	return block, nil
 }
 
@@ -122,5 +123,6 @@ func (s *Service) UnblockUser(ctx context.Context, in input.UnblockUser) error {
 	}
 
 	s.pub.PublishEvent([]id.User{in.UserID}, s.events.BlockRemoved(in.OtherID))
+	s.shared.watch.syncPair(ctx, in.UserID, in.OtherID)
 	return nil
 }

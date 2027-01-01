@@ -24,6 +24,9 @@ const (
 
 	UserNotAcceptingGroupInvitesCode errcore.Code = 10017
 	UserNotAcceptingGroupInvitesKey  errcore.Key  = "user.not_accepting_group_invites"
+
+	UserWatchLimitExceededCode errcore.Code = 10018
+	UserWatchLimitExceededKey  errcore.Key  = "user.watch_limit_exceeded"
 )
 
 // Auth codes

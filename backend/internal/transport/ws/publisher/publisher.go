@@ -32,3 +32,11 @@ func (p *Publisher) PublishEventToSession(user id.User, session id.Session, e ev
 		Data: e.Data,
 	})
 }
+
+// PublishEventToConns sends e once to each open socket whose connection id is in conns.
+func (p *Publisher) PublishEventToConns(conns []string, e event.Event) {
+	p.hub.SendToConns(conns, websocket.Event{
+		Type: string(e.Name),
+		Data: e.Data,
+	})
+}

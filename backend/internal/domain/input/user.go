@@ -2,8 +2,8 @@ package input
 
 import "github.com/a-bazrkar/fanoos-messenger/backend/internal/global/id"
 
-// PresenceSubscription mutates a connection's presence watch list.
-type PresenceSubscription struct {
+// UserSubscription mutates a connection's watched user list.
+type UserSubscription struct {
 	UserID    id.User
 	ConnID    string
 	TargetIDs []id.User

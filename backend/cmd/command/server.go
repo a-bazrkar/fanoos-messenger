@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/config"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/domain"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/errs"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/event"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/global/constant"
@@ -15,6 +16,7 @@ import (
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/geoip"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/hashid"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/logger"
+	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/subscription"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/timer"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/token"
 	"github.com/a-bazrkar/fanoos-messenger/backend/internal/packages/validation"
@@ -182,10 +184,12 @@ func (cmd *Server) main(ctx context.Context, cfg *config.Config) error {
 
 	// create caches
 	caches := service.Caches{
-		Member:   cache.NewMembers(repo.Member, cfg.MembersCache),
-		Revoked:  revoked,
-		Presence: cache.NewPresence(cfg.Presence.MaxSubscriptionsPerConn),
+		Member:  cache.NewMembers(repo.Member, cfg.MembersCache),
+		Revoked: revoked,
 	}
+
+	// create user watchers registry
+	watchers := subscription.New[id.User, domain.WatchAccess](cfg.Watch.MaxPerConn)
 
 	locator := geoip.Nop()
 	if cfg.GeoIPPath != "" {
@@ -219,13 +223,14 @@ func (cmd *Server) main(ctx context.Context, cfg *config.Config) error {
 		Pub:      pub,
 		Events:   factory,
 		Sessions: sessions,
+		Watchers: watchers,
 		Cache:    caches,
 		Log:      cmd.logger,
 	})
 
 	// create HTTP and WebSocket handlers
 	httpHandler := resthandler.NewHandler(validator, svc, builder)
-	socketHandler := wshandler.NewHandler(validator, svc)
+	socketHandler := wshandler.NewHandler(validator, svc, builder)
 
 	// load error catalogs and set debug mode for error handling
 	errcore.MustRegisterCategories(errs.Categories()...)
@@ -258,7 +263,12 @@ func (cmd *Server) main(ctx context.Context, cfg *config.Config) error {
 			return svc.HandleConnect(ctx, id.User(conn.UserID().Int64()))
 		}),
 		websocket.WithOnDisconnect(func(ctx context.Context, conn *websocket.Conn) {
-			_ = svc.HandleDisconnect(ctx, id.User(conn.UserID().Int64()), conn.ID())
+			if err := svc.HandleDisconnect(ctx, id.User(conn.UserID().Int64()), conn.ID()); err != nil {
+				cmd.logger.WithLevel(logger.Error).Err(err).
+					Int64("user_id", conn.UserID().Int64()).
+					Str("connection_id", conn.ID()).
+					Msg("websocket disconnect handling failed")
+			}
 		}),
 	)
 	if err != nil {

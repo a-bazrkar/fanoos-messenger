@@ -31,3 +31,7 @@ func (User) NotAcceptingFriendRequests() errcore.Definition {
 func (User) NotAcceptingGroupInvites() errcore.Definition {
 	return errcore.Def(UserNotAcceptingGroupInvitesCode, UserNotAcceptingGroupInvitesKey, AuthorizationCategory, "This user is not accepting group invites")
 }
+
+func (User) WatchLimitExceeded() errcore.Definition {
+	return errcore.Def(UserWatchLimitExceededCode, UserWatchLimitExceededKey, ValidationCategory, "Too many watched users")
+}
